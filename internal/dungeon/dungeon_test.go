@@ -26,6 +26,7 @@ func TestStandardLayout(t *testing.T) {
 
 func TestClosedDoorBlocksDashAndLine(t *testing.T) {
 	d := Standard()
+	d.Doors["hall_in"].Closed = true
 	from := protocol.Vec2{X: 0, Y: 11}
 	got := d.Move(from, protocol.Vec2{Y: 6}, .55)
 	if got.Y >= 13.5 {

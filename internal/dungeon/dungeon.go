@@ -88,13 +88,13 @@ func Standard() *Dungeon {
 			r.State = RoomIdle
 		}
 	}
-	d.addDoor("hall_in", 14, true)
+	d.addDoor("hall_in", 14, false)
 	d.addDoor("hall_out", 30, true)
-	d.addDoor("gallery_in", 58, true)
+	d.addDoor("gallery_in", 58, false)
 	d.addDoor("gallery_out", 76, true)
-	d.addDoor("crypt_in", 84, true)
+	d.addDoor("crypt_in", 84, false)
 	d.addDoor("crypt_out", 102, true)
-	d.addDoor("throne_in", 110, true)
+	d.addDoor("throne_in", 110, false)
 	d.Fountains = []Fountain{{ID: "fountain_1", Position: protocol.Vec2{X: 0, Y: 44}}}
 	return d
 }
