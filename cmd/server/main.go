@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"dungeonforge/internal/network"
+	"dungeonforge/internal/protocol"
 )
 
 func main() {
@@ -24,7 +25,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	log.Printf("%s; protocol %d; 30 ticks/s", server.String(), 1)
+	log.Printf("%s; protocol %d; 30 ticks/s", server.String(), protocol.Version)
 	if err := server.Serve(ctx); err != nil {
 		log.Printf("server: %v", err)
 	}

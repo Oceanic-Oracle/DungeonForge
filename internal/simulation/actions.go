@@ -112,9 +112,6 @@ func (w *World) useAbility(p *Player, slot protocol.AbilitySlot) error {
 	if p.Cooldowns[slot] > 0 {
 		return fmt.Errorf("%s is on cooldown", slot)
 	}
-	if p.Resources.Mana < ability.Mana {
-		return fmt.Errorf("not enough mana")
-	}
 	if p.Resources.Ordinary < ability.Ordinary {
 		return fmt.Errorf("not enough ordinary cells")
 	}
@@ -126,7 +123,6 @@ func (w *World) useAbility(p *Player, slot protocol.AbilitySlot) error {
 			return fmt.Errorf("no injured ally in range")
 		}
 	}
-	p.Resources.Mana -= ability.Mana
 	p.Resources.Ordinary -= ability.Ordinary
 	p.Resources.Heavy -= ability.Heavy
 	p.Cooldowns[slot] = ability.Cooldown

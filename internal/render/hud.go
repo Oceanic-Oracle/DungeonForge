@@ -41,14 +41,12 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 		return
 	}
 	resources := local.Resources
-	rl.DrawRectangle(15, 15, 300, 112, color.RGBA{R: 12, G: 14, B: 20, A: 220})
+	rl.DrawRectangle(15, 15, 300, 88, color.RGBA{R: 12, G: 14, B: 20, A: 220})
 	rl.DrawText(fmt.Sprintf("%s  %s  Level %d", local.Name, local.Class, local.Level), 25, 20, 20, white)
 	bar(25, 48, 270, 20, resources.HP, resources.MaxHP, color.RGBA{R: 190, G: 50, B: 50, A: 255})
 	rl.DrawText(fmt.Sprintf("HP %.0f / %.0f", resources.HP, resources.MaxHP), 30, 50, 16, white)
-	bar(25, 75, 270, 17, resources.Mana, resources.MaxMana, color.RGBA{R: 45, G: 100, B: 210, A: 255})
-	rl.DrawText(fmt.Sprintf("Mana %.0f / %.0f", resources.Mana, resources.MaxMana), 30, 75, 14, white)
-	rl.DrawText(fmt.Sprintf("Cells %d/%d  Heavy %d/%d  Dashes %d/%d", resources.Ordinary, resources.MaxOrdinary, resources.Heavy, resources.MaxHeavy, resources.Dashes, resources.MaxDashes), 25, 102, 17, white)
-	partyY := 145
+	rl.DrawText(fmt.Sprintf("Cells %d/%d  Heavy %d/%d  Dashes %d/%d", resources.Ordinary, resources.MaxOrdinary, resources.Heavy, resources.MaxHeavy, resources.Dashes, resources.MaxDashes), 25, 78, 17, white)
+	partyY := 120
 	for _, player := range snapshot.Players {
 		if player.ID == localID {
 			continue
@@ -112,7 +110,7 @@ func (r *Renderer) drawAbilities(local protocol.PlayerState) {
 			label = string(slot) + " LOCKED"
 		}
 		rl.DrawText(label, x+6, y+7, 16, white)
-		cost := fmt.Sprintf("M%.0f O%d H%d", ability.Mana, ability.Ordinary, ability.Heavy)
+		cost := fmt.Sprintf("O%d H%d", ability.Ordinary, ability.Heavy)
 		rl.DrawText(cost, x+6, y+32, 16, white)
 		cooldown := local.Cooldowns[slot]
 		if cooldown > 0 {

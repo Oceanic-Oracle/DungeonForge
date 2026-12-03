@@ -144,7 +144,7 @@ func (w *World) AddPlayer(id protocol.EntityID, name string, classID protocol.Cl
 	}
 	p := &Player{
 		ID: id, Name: name, Class: classID, Position: w.Checkpoint, Aim: protocol.Vec2{Y: 1}, RoomID: w.Dungeon.FindRoom(w.Checkpoint), Level: 1,
-		Resources: protocol.Resources{HP: definition.MaxHP, MaxHP: definition.MaxHP, Mana: definition.MaxMana, MaxMana: definition.MaxMana,
+		Resources: protocol.Resources{HP: definition.MaxHP, MaxHP: definition.MaxHP,
 			Ordinary: definition.Ordinary, MaxOrdinary: definition.Ordinary, Heavy: definition.Heavy, MaxHeavy: definition.Heavy, Dashes: definition.Dashes, MaxDashes: definition.Dashes},
 		Cooldowns: make(map[protocol.AbilitySlot]float32),
 	}
@@ -253,7 +253,6 @@ func (w *World) updatePlayers(dt float32) {
 				p.Cooldowns[slot] = cooldown
 			}
 		}
-		p.Resources.Mana = min32(p.Resources.MaxMana, p.Resources.Mana+config.ManaRegen*dt)
 		if p.Dead {
 			p.Velocity = protocol.Vec2{}
 			continue
@@ -416,7 +415,6 @@ func (w *World) checkGroupWipe() {
 		p.RoomID = w.Dungeon.FindRoom(w.Checkpoint)
 		p.Dead = false
 		p.Resources.HP = p.Resources.MaxHP
-		p.Resources.Mana = p.Resources.MaxMana
 		p.Resources.Ordinary = p.Resources.MaxOrdinary
 		p.Resources.Heavy = p.Resources.MaxHeavy
 		p.Resources.Dashes = p.Resources.MaxDashes
@@ -445,7 +443,6 @@ func (w *World) ActivateFountain(id protocol.EntityID) error {
 			continue
 		}
 		p.Resources.HP = p.Resources.MaxHP
-		p.Resources.Mana = p.Resources.MaxMana
 		p.Resources.Ordinary = p.Resources.MaxOrdinary
 		p.Resources.Heavy = p.Resources.MaxHeavy
 		p.Resources.Dashes = p.Resources.MaxDashes

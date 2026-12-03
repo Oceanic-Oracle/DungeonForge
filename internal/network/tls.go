@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const applicationProtocol = "dungeonforge/1"
+const applicationProtocol = "dungeonforge/2"
 
 func serverTLSConfig() (*tls.Config, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

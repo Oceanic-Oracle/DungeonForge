@@ -9,21 +9,19 @@ const (
 	DashDistance        = float32(4.0)
 	DashCooldown        = float32(1.2)
 	DashInvulnerability = float32(0.18)
-	ManaRegen           = float32(7.0)
 	InteractionRange    = float32(2.5)
 	InputTimeout        = float32(0.3)
 )
 
 type Ability struct {
 	Name            string
-	Mana            float32
 	Ordinary, Heavy int
 	Cooldown        float32
 }
 
 type Class struct {
 	Name                            string
-	MaxHP, MaxMana                  float32
+	MaxHP                           float32
 	Ordinary, Heavy, Dashes         int
 	AttackDamage, AttackRange       float32
 	AttackCooldown, ProjectileSpeed float32
@@ -32,37 +30,35 @@ type Class struct {
 
 var Classes = map[protocol.ClassID]Class{
 	protocol.Guardian: {
-		Name: "Guardian", MaxHP: 180, MaxMana: 100, Ordinary: 3, Heavy: 1, Dashes: 2,
+		Name: "Guardian", MaxHP: 180, Ordinary: 3, Heavy: 1, Dashes: 2,
 		AttackDamage: 22, AttackRange: 2.3, AttackCooldown: .65,
 		Abilities: map[protocol.AbilitySlot]Ability{
-			protocol.SlotQ: {Name: "Aegis", Mana: 25, Ordinary: 1, Cooldown: 8},
-			protocol.SlotE: {Name: "War shout", Mana: 20, Ordinary: 1, Cooldown: 10},
-			protocol.SlotR: {Name: "Bastion", Mana: 40, Heavy: 1, Cooldown: 18},
+			protocol.SlotQ: {Name: "Aegis", Ordinary: 1, Cooldown: 8},
+			protocol.SlotE: {Name: "War shout", Ordinary: 1, Cooldown: 10},
+			protocol.SlotR: {Name: "Bastion", Heavy: 1, Cooldown: 18},
 		},
 	},
 	protocol.Ranger: {
-		Name: "Ranger", MaxHP: 110, MaxMana: 110, Ordinary: 3, Heavy: 2, Dashes: 2,
+		Name: "Ranger", MaxHP: 110, Ordinary: 3, Heavy: 2, Dashes: 2,
 		AttackDamage: 15, AttackRange: 15, AttackCooldown: .5, ProjectileSpeed: 19,
 		Abilities: map[protocol.AbilitySlot]Ability{
-			protocol.SlotQ: {Name: "Power shot", Mana: 25, Heavy: 1, Cooldown: 5},
-			protocol.SlotE: {Name: "Snare", Mana: 20, Ordinary: 1, Cooldown: 8},
-			protocol.SlotR: {Name: "Arrow fan", Mana: 35, Heavy: 1, Cooldown: 12},
+			protocol.SlotQ: {Name: "Power shot", Heavy: 1, Cooldown: 5},
+			protocol.SlotE: {Name: "Snare", Ordinary: 1, Cooldown: 8},
+			protocol.SlotR: {Name: "Arrow fan", Heavy: 1, Cooldown: 12},
 		},
 	},
 	protocol.Cleric: {
-		Name: "Cleric", MaxHP: 125, MaxMana: 130, Ordinary: 4, Heavy: 1, Dashes: 2,
+		Name: "Cleric", MaxHP: 125, Ordinary: 4, Heavy: 1, Dashes: 2,
 		AttackDamage: 13, AttackRange: 14, AttackCooldown: .65, ProjectileSpeed: 17,
 		Abilities: map[protocol.AbilitySlot]Ability{
-			protocol.SlotQ: {Name: "Heal", Mana: 30, Ordinary: 1, Cooldown: 3},
-			protocol.SlotE: {Name: "Cleanse", Mana: 20, Ordinary: 1, Cooldown: 6},
-			protocol.SlotR: {Name: "Sanctuary", Mana: 40, Heavy: 1, Cooldown: 16},
+			protocol.SlotQ: {Name: "Heal", Ordinary: 1, Cooldown: 3},
+			protocol.SlotE: {Name: "Cleanse", Ordinary: 1, Cooldown: 6},
+			protocol.SlotR: {Name: "Sanctuary", Heavy: 1, Cooldown: 16},
 		},
 	},
 }
 
-type Monster struct {
-	MaxHP, Speed, Damage, Radius float32
-}
+type Monster struct{ MaxHP, Speed, Damage, Radius float32 }
 
 var Monsters = map[protocol.EnemyKind]Monster{
 	protocol.SkeletonWarrior: {MaxHP: 75, Speed: 3.2, Damage: 16, Radius: .55},

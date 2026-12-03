@@ -16,18 +16,13 @@ func newTestWorld(t *testing.T, class protocol.ClassID) (*World, *Player) {
 	return w, w.Players[1]
 }
 
-func TestAbilityRequiresManaAndCells(t *testing.T) {
+func TestAbilityRequiresCells(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Guardian)
 	p.Resources.Ordinary = 0
 	if err := w.useAbility(p, protocol.SlotQ); err == nil {
 		t.Fatal("ability used without cell")
 	}
 	p.Resources.Ordinary = 1
-	p.Resources.Mana = 0
-	if err := w.useAbility(p, protocol.SlotQ); err == nil {
-		t.Fatal("ability used without mana")
-	}
-	p.Resources.Mana = p.Resources.MaxMana
 	if err := w.useAbility(p, protocol.SlotQ); err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +39,6 @@ func TestAbilityCooldownAndRLock(t *testing.T) {
 	if err := w.useAbility(p, protocol.SlotQ); err != nil {
 		t.Fatal(err)
 	}
-	p.Resources.Mana = p.Resources.MaxMana
 	p.Resources.Heavy = p.Resources.MaxHeavy
 	if err := w.useAbility(p, protocol.SlotQ); err == nil {
 		t.Fatal("ignored cooldown")
