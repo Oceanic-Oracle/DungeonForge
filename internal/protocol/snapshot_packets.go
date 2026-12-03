@@ -1,0 +1,87 @@
+package protocol
+
+import (
+	"encoding/binary"
+	"fmt"
+)
+
+const snapshotChunkSize = MaxDatagramSize - 16
+
+var fragmentMagic = [4]byte{'D', 'F', 'R', '1'}
+
+func EncodeSnapshotPackets(snapshot Snapshot) ([][]byte, error) {
+	encoded, err := EncodeDatagram(Datagram{Snapshot: &snapshot})
+	if err != nil {
+		return nil, err
+	}
+	if len(encoded) <= MaxDatagramSize {
+		return [][]byte{encoded}, nil
+	}
+	count := (len(encoded) + snapshotChunkSize - 1) / snapshotChunkSize
+	if count > 64 {
+		return nil, fmt.Errorf("snapshot requires %d fragments", count)
+	}
+	packets := make([][]byte, 0, count)
+	for index := 0; index < count; index++ {
+		end := (index + 1) * snapshotChunkSize
+		if end > len(encoded) {
+			end = len(encoded)
+		}
+		packet := make([]byte, 16+end-index*snapshotChunkSize)
+		copy(packet[:4], fragmentMagic[:])
+		binary.BigEndian.PutUint64(packet[4:12], snapshot.Tick)
+		binary.BigEndian.PutUint16(packet[12:14], uint16(index))
+		binary.BigEndian.PutUint16(packet[14:16], uint16(count))
+		copy(packet[16:], encoded[index*snapshotChunkSize:end])
+		packets = append(packets, packet)
+	}
+	return packets, nil
+}
+
+func decodeSnapshotFragment(data []byte) (*SnapshotFragment, bool, error) {
+	if len(data) < 4 || string(data[:4]) != string(fragmentMagic[:]) {
+		return nil, false, nil
+	}
+	if len(data) < 16 {
+		return nil, true, fmt.Errorf("short snapshot fragment")
+	}
+	fragment := &SnapshotFragment{Tick: binary.BigEndian.Uint64(data[4:12]), Index: binary.BigEndian.Uint16(data[12:14]), Count: binary.BigEndian.Uint16(data[14:16]), Data: append([]byte(nil), data[16:]...)}
+	return fragment, true, nil
+}
+
+type SnapshotAssembler struct {
+	tick     uint64
+	parts    [][]byte
+	received int
+}
+
+func (a *SnapshotAssembler) Push(fragment SnapshotFragment) (*Snapshot, bool, error) {
+	if fragment.Count == 0 || fragment.Count > 64 || fragment.Index >= fragment.Count {
+		return nil, false, fmt.Errorf("invalid snapshot fragment")
+	}
+	if a.tick != fragment.Tick || len(a.parts) != int(fragment.Count) {
+		a.tick = fragment.Tick
+		a.parts = make([][]byte, fragment.Count)
+		a.received = 0
+	}
+	if a.parts[fragment.Index] != nil {
+		return nil, false, nil
+	}
+	a.parts[fragment.Index] = append([]byte(nil), fragment.Data...)
+	a.received++
+	if a.received != len(a.parts) {
+		return nil, false, nil
+	}
+	var encoded []byte
+	for _, part := range a.parts {
+		encoded = append(encoded, part...)
+	}
+	datagram, err := DecodeDatagram(encoded)
+	if err != nil {
+		return nil, false, err
+	}
+	if datagram.Snapshot == nil {
+		return nil, false, fmt.Errorf("fragmented datagram has no snapshot")
+	}
+	return datagram.Snapshot, true, nil
+}

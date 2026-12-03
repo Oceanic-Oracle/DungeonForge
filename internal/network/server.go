@@ -38,6 +38,7 @@ type serverClient struct {
 	conn      quic.Connection
 	stream    quic.Stream
 	reliable  chan protocol.Message
+	done      chan struct{}
 	lastSeen  atomic.Int64
 	lastInput atomic.Int64
 	actionMu  sync.Mutex
@@ -179,9 +180,9 @@ func (s *Server) handleConnection(ctx context.Context, conn quic.Connection) {
 		_ = conn.CloseWithError(5, "join rejected")
 		return
 	}
-	client := &serverClient{id: id, conn: conn, stream: stream, reliable: make(chan protocol.Message, 128)}
+	client := &serverClient{id: id, conn: conn, stream: stream, reliable: make(chan protocol.Message, 128), done: make(chan struct{})}
 	client.lastSeen.Store(time.Now().UnixNano())
-	if err = protocol.WriteMessage(stream, protocol.Message{Kind: protocol.MessageWelcome, Welcome: &protocol.Welcome{ClientID: id, PlayerID: id, Tick: s.world.Tick, Seed: s.world.Seed()}}); err != nil {
+	if err = protocol.WriteMessage(stream, protocol.Message{Kind: protocol.MessageWelcome, Welcome: &protocol.Welcome{ClientID: id, PlayerID: id, Seed: s.world.Seed()}}); err != nil {
 		s.enqueue(command{kind: commandRemove, id: id})
 		return
 	}
@@ -194,12 +195,14 @@ func (s *Server) handleConnection(ctx context.Context, conn quic.Connection) {
 }
 
 func (s *Server) reliableWriter(client *serverClient) {
-	for message := range client.reliable {
-		if err := protocol.WriteMessage(client.stream, message); err != nil {
-			client.closeOnce.Do(func() {
-				s.enqueue(command{kind: commandRemove, id: client.id})
-				_ = client.conn.CloseWithError(6, "write failed")
-			})
+	for {
+		select {
+		case message := <-client.reliable:
+			if err := protocol.WriteMessage(client.stream, message); err != nil {
+				s.disconnect(client, 6, "write failed")
+				return
+			}
+		case <-client.done:
 			return
 		}
 	}
@@ -209,10 +212,7 @@ func (s *Server) reliableReader(client *serverClient) {
 	for {
 		message, err := protocol.ReadMessage(client.stream)
 		if err != nil {
-			client.closeOnce.Do(func() {
-				s.enqueue(command{kind: commandRemove, id: client.id})
-				_ = client.conn.CloseWithError(0, "closed")
-			})
+			s.disconnect(client, 0, "closed")
 			return
 		}
 		client.lastSeen.Store(time.Now().UnixNano())
@@ -310,7 +310,7 @@ func (s *Server) broadcastEvents() {
 
 func (s *Server) broadcastSnapshot() {
 	snapshot := s.world.Snapshot()
-	data, err := protocol.EncodeDatagram(protocol.Datagram{Snapshot: &snapshot})
+	packets, err := protocol.EncodeSnapshotPackets(snapshot)
 	if err != nil {
 		return
 	}
@@ -318,10 +318,15 @@ func (s *Server) broadcastSnapshot() {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, client := range s.clients {
-		if len(data) <= protocol.MaxDatagramSize {
-			if err = client.conn.SendDatagram(data); err == nil {
-				continue
+		sent := true
+		for _, packet := range packets {
+			if err = client.conn.SendDatagram(packet); err != nil {
+				sent = false
+				break
 			}
+		}
+		if sent {
+			continue
 		}
 		select {
 		case client.reliable <- message:
@@ -357,6 +362,7 @@ func (s *Server) sendTo(id protocol.EntityID, message protocol.Message) {
 
 func (s *Server) disconnect(client *serverClient, code quic.ApplicationErrorCode, reason string) {
 	client.closeOnce.Do(func() {
+		close(client.done)
 		s.enqueue(command{kind: commandRemove, id: client.id})
 		_ = client.conn.CloseWithError(code, reason)
 	})
@@ -377,7 +383,7 @@ func (s *Server) closeAll() {
 	s.clients = make(map[protocol.EntityID]*serverClient)
 	s.mu.Unlock()
 	for _, client := range clients {
-		_ = client.conn.CloseWithError(0, "server closed")
+		s.disconnect(client, 0, "server closed")
 	}
 }
 

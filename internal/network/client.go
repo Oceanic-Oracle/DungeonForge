@@ -21,6 +21,7 @@ type Client struct {
 	errors    chan error
 	done      chan struct{}
 	cancel    context.CancelFunc
+	assembler protocol.SnapshotAssembler
 	closeOnce sync.Once
 }
 
@@ -132,8 +133,17 @@ func (c *Client) datagramReader(ctx context.Context) {
 			return
 		}
 		datagram, err := protocol.DecodeDatagram(data)
-		if err == nil && datagram.Snapshot != nil {
+		if err != nil {
+			continue
+		}
+		if datagram.Snapshot != nil {
 			c.offerSnapshot(*datagram.Snapshot)
+		}
+		if datagram.Fragment != nil {
+			snapshot, complete, assemblyErr := c.assembler.Push(*datagram.Fragment)
+			if assemblyErr == nil && complete {
+				c.offerSnapshot(*snapshot)
+			}
 		}
 	}
 }

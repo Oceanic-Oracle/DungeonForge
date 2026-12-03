@@ -65,6 +65,10 @@ func EncodeDatagram(datagram Datagram) ([]byte, error) {
 
 func DecodeDatagram(data []byte) (Datagram, error) {
 	var datagram Datagram
+	if fragment, ok, err := decodeSnapshotFragment(data); ok {
+		datagram.Fragment = fragment
+		return datagram, err
+	}
 	zr, err := zlib.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return datagram, err

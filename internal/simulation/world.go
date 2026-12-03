@@ -39,6 +39,7 @@ type Player struct {
 	FountainUsed            bool
 	Input                   protocol.Input
 	InputAge                float32
+	LastActionSequence      uint32
 	WasControlled           bool
 }
 
@@ -78,11 +79,12 @@ type Trap struct {
 }
 
 type savedPlayer struct {
-	Resources    protocol.Resources
-	Level        int
-	RUnlocked    bool
-	RPower       int
-	FountainUsed bool
+	Resources      protocol.Resources
+	Level          int
+	RUnlocked      bool
+	RPower         int
+	FountainUsed   bool
+	PendingUpgrade bool
 }
 
 type World struct {
@@ -160,6 +162,7 @@ func (w *World) AddPlayer(id protocol.EntityID, name string, classID protocol.Cl
 		p.RUnlocked = saved.RUnlocked
 		p.RPower = saved.RPower
 		p.FountainUsed = saved.FountainUsed
+		p.PendingUpgrade = saved.PendingUpgrade
 		if p.Resources.HP <= 0 {
 			p.Resources.HP = 1
 		}
@@ -174,7 +177,7 @@ func (w *World) RemovePlayer(id protocol.EntityID) {
 	if !ok {
 		return
 	}
-	w.saved[p.Name] = savedPlayer{Resources: p.Resources, Level: p.Level, RUnlocked: p.RUnlocked, RPower: p.RPower, FountainUsed: p.FountainUsed}
+	w.saved[p.Name] = savedPlayer{Resources: p.Resources, Level: p.Level, RUnlocked: p.RUnlocked, RPower: p.RPower, FountainUsed: p.FountainUsed, PendingUpgrade: p.PendingUpgrade}
 	delete(w.Players, id)
 	w.emit(protocol.Event{Kind: protocol.EventInfo, Text: fmt.Sprintf("%s left", p.Name), PlayerID: id})
 	if len(w.Players) == 0 {

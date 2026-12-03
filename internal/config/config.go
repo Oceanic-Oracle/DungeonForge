@@ -32,30 +32,30 @@ type Class struct {
 
 var Classes = map[protocol.ClassID]Class{
 	protocol.Guardian: {
-		Name: "Страж", MaxHP: 180, MaxMana: 100, Ordinary: 3, Heavy: 1, Dashes: 2,
+		Name: "Guardian", MaxHP: 180, MaxMana: 100, Ordinary: 3, Heavy: 1, Dashes: 2,
 		AttackDamage: 22, AttackRange: 2.3, AttackCooldown: .65,
 		Abilities: map[protocol.AbilitySlot]Ability{
-			protocol.SlotQ: {Name: "Опека", Mana: 25, Ordinary: 1, Cooldown: 8},
-			protocol.SlotE: {Name: "Клич", Mana: 20, Ordinary: 1, Cooldown: 10},
-			protocol.SlotR: {Name: "Бастион", Mana: 40, Heavy: 1, Cooldown: 18},
+			protocol.SlotQ: {Name: "Aegis", Mana: 25, Ordinary: 1, Cooldown: 8},
+			protocol.SlotE: {Name: "War shout", Mana: 20, Ordinary: 1, Cooldown: 10},
+			protocol.SlotR: {Name: "Bastion", Mana: 40, Heavy: 1, Cooldown: 18},
 		},
 	},
 	protocol.Ranger: {
-		Name: "Следопыт", MaxHP: 110, MaxMana: 110, Ordinary: 3, Heavy: 2, Dashes: 2,
+		Name: "Ranger", MaxHP: 110, MaxMana: 110, Ordinary: 3, Heavy: 2, Dashes: 2,
 		AttackDamage: 15, AttackRange: 15, AttackCooldown: .5, ProjectileSpeed: 19,
 		Abilities: map[protocol.AbilitySlot]Ability{
-			protocol.SlotQ: {Name: "Мощный выстрел", Mana: 25, Heavy: 1, Cooldown: 5},
-			protocol.SlotE: {Name: "Силки", Mana: 20, Ordinary: 1, Cooldown: 8},
-			protocol.SlotR: {Name: "Веер стрел", Mana: 35, Heavy: 1, Cooldown: 12},
+			protocol.SlotQ: {Name: "Power shot", Mana: 25, Heavy: 1, Cooldown: 5},
+			protocol.SlotE: {Name: "Snare", Mana: 20, Ordinary: 1, Cooldown: 8},
+			protocol.SlotR: {Name: "Arrow fan", Mana: 35, Heavy: 1, Cooldown: 12},
 		},
 	},
 	protocol.Cleric: {
-		Name: "Клирик", MaxHP: 125, MaxMana: 130, Ordinary: 4, Heavy: 1, Dashes: 2,
+		Name: "Cleric", MaxHP: 125, MaxMana: 130, Ordinary: 4, Heavy: 1, Dashes: 2,
 		AttackDamage: 13, AttackRange: 14, AttackCooldown: .65, ProjectileSpeed: 17,
 		Abilities: map[protocol.AbilitySlot]Ability{
-			protocol.SlotQ: {Name: "Исцеление", Mana: 30, Ordinary: 1, Cooldown: 3},
-			protocol.SlotE: {Name: "Очищение", Mana: 20, Ordinary: 1, Cooldown: 6},
-			protocol.SlotR: {Name: "Святилище", Mana: 40, Heavy: 1, Cooldown: 16},
+			protocol.SlotQ: {Name: "Heal", Mana: 30, Ordinary: 1, Cooldown: 3},
+			protocol.SlotE: {Name: "Cleanse", Mana: 20, Ordinary: 1, Cooldown: 6},
+			protocol.SlotR: {Name: "Sanctuary", Mana: 40, Heavy: 1, Cooldown: 16},
 		},
 	},
 }

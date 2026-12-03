@@ -239,7 +239,14 @@ type Message struct {
 	Error    string
 }
 
+type SnapshotFragment struct {
+	Tick         uint64
+	Index, Count uint16
+	Data         []byte
+}
+
 type Datagram struct {
 	Input    *Input
 	Snapshot *Snapshot
+	Fragment *SnapshotFragment
 }

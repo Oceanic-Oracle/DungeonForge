@@ -14,6 +14,10 @@ func (w *World) ApplyAction(id protocol.EntityID, action protocol.Action) error 
 	if !ok {
 		return fmt.Errorf("unknown player")
 	}
+	if action.Sequence <= p.LastActionSequence {
+		return fmt.Errorf("stale action")
+	}
+	p.LastActionSequence = action.Sequence
 	if action.Kind != protocol.ActionUpgrade && p.Dead {
 		return fmt.Errorf("dead players cannot act")
 	}
