@@ -3,7 +3,6 @@ package render
 import (
 	"fmt"
 	"image/color"
-	"math"
 	"time"
 
 	"dungeonforge/internal/dungeon"
@@ -257,78 +256,11 @@ func (r *Renderer) drawEntities(snapshot protocol.Snapshot) {
 		r.drawProjectile(projectile)
 	}
 	for _, enemy := range snapshot.Enemies {
-		r.drawEnemy(enemy)
+		r.drawSkeletonModel(enemy)
 	}
 	for _, player := range snapshot.Players {
-		r.drawPlayer(player, snapshot.Tick)
+		r.drawPlayerModel(player, snapshot.Tick)
 	}
-}
-func (r *Renderer) drawPlayer(player protocol.PlayerState, tick uint64) {
-	position := worldPosition(player.Position, 0)
-	tint := classColor(player.Class)
-	if player.Dead {
-		tint = color.RGBA{R: 85, G: 85, B: 90, A: 255}
-	}
-	rl.DrawCircle3D(rl.Vector3Add(position, rl.Vector3{Y: .02}), .65, rl.Vector3{X: 1}, 90, color.RGBA{R: 15, G: 15, B: 18, A: 180})
-	yaw := float32(math.Atan2(float64(player.Aim.X), float64(player.Aim.Y)))
-	if player.Class == protocol.Guardian {
-		r.geometry.Draw(ShapeCube, rl.Vector3Add(position, rl.Vector3{Y: .75}), rl.Vector3{X: 1.05, Y: 1.35, Z: .8}, yaw, tint)
-		shieldOffset := view.OrbitOffset(yaw, .65, .12)
-		shieldPosition := rl.Vector3Add(position, rl.Vector3{X: shieldOffset.X, Y: .75, Z: shieldOffset.Y})
-		r.geometry.Draw(ShapeCube, shieldPosition, rl.Vector3{X: .18, Y: 1.1, Z: .85}, yaw, color.RGBA{R: 130, G: 175, B: 220, A: 255})
-		progress, attacking := r.guardianAttackProgress(player)
-		r.drawMeleeWeapon(position, yaw, -.55, progress, attacking, color.RGBA{R: 220, G: 220, B: 225, A: 255})
-	} else {
-		r.geometry.Draw(ShapeCylinder, rl.Vector3Add(position, rl.Vector3{Y: .7}), rl.Vector3{X: 1, Y: 1.3, Z: 1}, yaw, tint)
-		if player.Class == protocol.Ranger {
-			r.drawArcherBow(position, yaw, "")
-		} else {
-			r.drawHealingStaff(position, yaw, player.DamageBuffUntil > float32(tick)/30)
-		}
-	}
-	r.geometry.Draw(ShapeSphere, rl.Vector3Add(position, rl.Vector3{Y: 1.65}), rl.Vector3{X: .72, Y: .72, Z: .72}, 0, tint)
-	if player.ShieldUntil > float32(tick)/30 {
-		rl.DrawSphereWires(rl.Vector3Add(position, rl.Vector3{Y: .9}), 1.1, 8, 12, color.RGBA{R: 70, G: 190, B: 245, A: 170})
-	}
-	if player.RootedUntil > float32(tick)/30 {
-		rl.DrawCircle3D(rl.Vector3Add(position, rl.Vector3{Y: .08}), .9, rl.Vector3{X: 1}, 90, color.RGBA{R: 150, G: 80, B: 200, A: 255})
-	}
-	if player.StunnedUntil > float32(tick)/30 {
-		rl.DrawCircle3D(rl.Vector3Add(position, rl.Vector3{Y: 1.9}), .45, rl.Vector3{X: 1}, 90, color.RGBA{R: 250, G: 200, B: 65, A: 255})
-	}
-}
-func (r *Renderer) drawEnemy(enemy protocol.EnemyState) {
-	position := worldPosition(enemy.Position, 0)
-	if enemy.Dead {
-		delete(r.attackStarted, enemy.ID)
-		r.geometry.Draw(ShapeCube, rl.Vector3Add(position, rl.Vector3{Y: .15}), rl.Vector3{X: 1.2, Y: .25, Z: .5}, 0, color.RGBA{R: 90, G: 85, B: 75, A: 255})
-		return
-	}
-	yaw := float32(math.Atan2(float64(enemy.Aim.X-enemy.Position.X), float64(enemy.Aim.Y-enemy.Position.Y)))
-	r.geometry.Draw(ShapeCylinder, rl.Vector3Add(position, rl.Vector3{Y: .7}), rl.Vector3{X: .75, Y: 1.25, Z: .75}, yaw, boneColor)
-	r.geometry.Draw(ShapeSphere, rl.Vector3Add(position, rl.Vector3{Y: 1.55}), rl.Vector3{X: .65, Y: .65, Z: .65}, 0, boneColor)
-	if enemy.Kind == protocol.SkeletonArcher {
-		r.drawArcherBow(position, yaw, enemy.State)
-		return
-	}
-	if enemy.Kind == protocol.SkeletonCleric {
-		r.geometry.Draw(ShapeCylinder, rl.Vector3Add(position, rl.Vector3{Y: .55}), rl.Vector3{X: .95, Y: 1.0, Z: .95}, yaw, color.RGBA{R: 45, G: 120, B: 95, A: 255})
-		r.drawHealingStaff(position, yaw, enemy.State == "heal")
-		return
-	}
-	progress := float32(0)
-	attacking := enemy.State == "attack" || enemy.State == "stun_attack"
-	if attacking {
-		start, ok := r.attackStarted[enemy.ID]
-		if !ok {
-			start = time.Now()
-			r.attackStarted[enemy.ID] = start
-		}
-		progress = float32(time.Since(start).Seconds()) / .65
-	} else {
-		delete(r.attackStarted, enemy.ID)
-	}
-	r.drawMeleeWeapon(position, yaw, .55, progress, attacking, color.RGBA{R: 220, G: 220, B: 215, A: 255})
 }
 func (r *Renderer) drawProjectile(projectile protocol.ProjectileState) {
 	tint := color.RGBA{R: 235, G: 195, B: 95, A: 255}

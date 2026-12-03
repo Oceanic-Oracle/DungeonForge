@@ -1,0 +1,40 @@
+package render
+
+import (
+	"dungeonforge/internal/protocol"
+	"dungeonforge/internal/render/view"
+	rl "github.com/gen2brain/raylib-go/raylib"
+	"image/color"
+	"math"
+	"time"
+)
+
+var voxelDark = color.RGBA{R: 24, G: 27, B: 32, A: 255}
+
+func modelPoint(base rl.Vector3, yaw, side, up, forward float32) rl.Vector3 {
+	offset := view.OrbitOffset(yaw, side, forward)
+	return rl.Vector3Add(base, rl.Vector3{X: offset.X, Y: up, Z: offset.Y})
+}
+func (r *Renderer) modelCube(base rl.Vector3, yaw, side, up, forward, width, height, depth float32, tint color.RGBA) {
+	r.geometry.Draw(ShapeCube, modelPoint(base, yaw, side, up, forward), rl.Vector3{X: width, Y: height, Z: depth}, yaw, tint)
+}
+func modelBob(velocity protocol.Vec2, id protocol.EntityID) float32 {
+	if velocity.Length() < .1 {
+		return 0
+	}
+	return float32(math.Sin(float64(time.Now().UnixNano())/90000000+float64(id))) * .045
+}
+func (r *Renderer) drawHumanHead(base rl.Vector3, yaw float32, skin color.RGBA) {
+	r.modelCube(base, yaw, 0, 1.58, 0, .46, .46, .42, skin)
+	for _, side := range []float32{-.105, .105} {
+		r.modelCube(base, yaw, side, 1.63, .222, .075, .075, .035, voxelDark)
+	}
+	r.modelCube(base, yaw, 0, 1.48, .225, .09, .07, .04, color.RGBA{R: 170, G: 115, B: 85, A: 255})
+}
+func (r *Renderer) drawQuiver(base rl.Vector3, yaw float32, tint color.RGBA) {
+	r.modelCube(base, yaw, -.22, 1.03, -.3, .24, .65, .24, tint)
+	for index := -1; index <= 1; index++ {
+		position := modelPoint(base, yaw, -.22+float32(index)*.065, 1.55, -.3)
+		rl.DrawCylinderEx(position, rl.Vector3Add(position, rl.Vector3{Y: .38}), .025, .025, 5, color.RGBA{R: 210, G: 180, B: 105, A: 255})
+	}
+}
