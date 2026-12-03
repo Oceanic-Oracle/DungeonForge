@@ -289,7 +289,6 @@ func (r *Renderer) drawEnemy(enemy protocol.EnemyState) {
 	}
 }
 func (r *Renderer) drawProjectile(projectile protocol.ProjectileState) {
-	yaw := float32(math.Atan2(float64(projectile.Velocity.X), float64(projectile.Velocity.Y)))
 	tint := color.RGBA{R: 235, G: 195, B: 95, A: 255}
 	if projectile.Hostile {
 		tint = color.RGBA{R: 245, G: 85, B: 55, A: 255}
@@ -297,13 +296,15 @@ func (r *Renderer) drawProjectile(projectile protocol.ProjectileState) {
 	if projectile.Kind == protocol.Bolt {
 		tint = color.RGBA{R: 100, G: 190, B: 245, A: 255}
 	}
-	shape := ShapeCube
-	scale := rl.Vector3{X: .1, Y: .1, Z: .75}
 	if projectile.Kind == protocol.Net {
-		scale = rl.Vector3{X: .65, Y: .15, Z: .65}
-		tint = color.RGBA{R: 170, G: 95, B: 200, A: 255}
+		r.geometry.Draw(ShapeCube, worldPosition(projectile.Position, .65), rl.Vector3{X: .65, Y: .15, Z: .65}, 0, color.RGBA{R: 170, G: 95, B: 200, A: 255})
+		return
 	}
-	r.geometry.Draw(shape, worldPosition(projectile.Position, .65), scale, yaw, tint)
+	tail, head := view.ProjectileEndpoints(projectile.Position, projectile.Velocity, .4)
+	tail3, head3 := worldPosition(tail, .65), worldPosition(head, .65)
+	rl.DrawCylinderEx(tail3, head3, .055, .055, 6, tint)
+	direction := rl.Vector3Normalize(rl.Vector3Subtract(head3, tail3))
+	rl.DrawCylinderEx(head3, rl.Vector3Add(head3, rl.Vector3Scale(direction, .22)), .16, 0, 6, tint)
 }
 func (r *Renderer) DrawClassSelection(status string) {
 	rl.BeginDrawing()

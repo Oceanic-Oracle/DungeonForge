@@ -293,7 +293,7 @@ func (w *World) updateRoomActivation() {
 				continue
 			}
 			living++
-			if p.RoomID != room.ID {
+			if p.RoomID != room.ID || !w.playerClearOfDoors(p, room) {
 				allInside = false
 				break
 			}
@@ -303,6 +303,17 @@ func (w *World) updateRoomActivation() {
 			return
 		}
 	}
+}
+
+func (w *World) playerClearOfDoors(player *Player, room *dungeon.Room) bool {
+	const clearance = float32(1.0)
+	for _, id := range room.DoorIDs {
+		door := w.Dungeon.Doors[id]
+		if math.Abs(float64(player.Position.X-door.Position.X)) <= float64(door.Width/2+config.PlayerRadius) && math.Abs(float64(player.Position.Y-door.Position.Y)) < float64(clearance) {
+			return false
+		}
+	}
+	return true
 }
 
 func (w *World) startRoom(room *dungeon.Room) {
