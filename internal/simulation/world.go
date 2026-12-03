@@ -230,6 +230,7 @@ func (w *World) Step(dt float32) {
 	w.updatePlayers(dt)
 	w.updateRoomActivation()
 	w.updateEnemies(dt)
+	w.resolveEnemyCollisions()
 	w.updateProjectiles(dt)
 	w.updateTraps(dt)
 	w.checkCombatEnd()

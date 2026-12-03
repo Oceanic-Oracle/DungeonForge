@@ -53,9 +53,6 @@ func (i *Interpolator) Sample(localID protocol.EntityID, now time.Time) protocol
 	result.Players = append([]protocol.PlayerState(nil), i.latest.Players...)
 	for index := range result.Players {
 		current := &result.Players[index]
-		if current.ID == localID {
-			continue
-		}
 		for _, old := range i.previous.Players {
 			if old.ID == current.ID {
 				current.Position = lerp(old.Position, current.Position, alpha)
@@ -65,7 +62,7 @@ func (i *Interpolator) Sample(localID protocol.EntityID, now time.Time) protocol
 		}
 	}
 	result.Enemies = interpolateEnemies(i.previous.Enemies, i.latest.Enemies, alpha)
-	result.Projectiles = interpolateProjectiles(i.previous.Projectiles, i.latest.Projectiles, alpha)
+	result.Projectiles = interpolateProjectiles(i.previous.Projectiles, i.latest.Projectiles, alpha, i.previous.Players, i.previous.Enemies)
 	return result
 }
 func lerp(a, b protocol.Vec2, t float32) protocol.Vec2 { return a.Add(b.Sub(a).Mul(t)) }
@@ -81,15 +78,36 @@ func interpolateEnemies(old, current []protocol.EnemyState, alpha float32) []pro
 	}
 	return result
 }
-func interpolateProjectiles(old, current []protocol.ProjectileState, alpha float32) []protocol.ProjectileState {
+func interpolateProjectiles(old, current []protocol.ProjectileState, alpha float32, players []protocol.PlayerState, enemies []protocol.EnemyState) []protocol.ProjectileState {
 	result := append([]protocol.ProjectileState(nil), current...)
 	for index := range result {
+		found := false
 		for _, before := range old {
 			if before.ID == result[index].ID {
 				result[index].Position = lerp(before.Position, result[index].Position, alpha)
+				found = true
 				break
+			}
+		}
+		if !found {
+			origin, ok := projectileOwnerPosition(result[index].OwnerID, players, enemies)
+			if ok {
+				result[index].Position = lerp(origin, result[index].Position, alpha)
 			}
 		}
 	}
 	return result
+}
+func projectileOwnerPosition(id protocol.EntityID, players []protocol.PlayerState, enemies []protocol.EnemyState) (protocol.Vec2, bool) {
+	for _, player := range players {
+		if player.ID == id {
+			return player.Position, true
+		}
+	}
+	for _, enemy := range enemies {
+		if enemy.ID == id {
+			return enemy.Position, true
+		}
+	}
+	return protocol.Vec2{}, false
 }
