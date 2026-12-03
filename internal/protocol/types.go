@@ -185,12 +185,19 @@ type FountainState struct {
 	Active   bool
 }
 
+type DashEffect struct {
+	EntityID  EntityID
+	From, To  Vec2
+	StartTick uint64
+}
+
 type Snapshot struct {
 	Tick        uint64
 	Players     []PlayerState
 	Enemies     []EnemyState
 	Projectiles []ProjectileState
 	Traps       []TrapState
+	Dashes      []DashEffect
 	Doors       []DoorState
 	Rooms       []RoomState
 	Fountains   []FountainState

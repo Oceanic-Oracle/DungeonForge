@@ -59,6 +59,9 @@ type Enemy struct {
 	TargetCooldown            float32
 	AttackCooldown            float32
 	AttackPending             bool
+	DodgeCooldown             float32
+	DodgeTime                 float32
+	DodgeDirection            protocol.Vec2
 }
 
 type Projectile struct {
@@ -95,6 +98,7 @@ type World struct {
 	Enemies     map[protocol.EntityID]*Enemy
 	Projectiles map[protocol.EntityID]*Projectile
 	Traps       map[protocol.EntityID]*Trap
+	DashEffects []protocol.DashEffect
 	Victory     bool
 	Checkpoint  protocol.Vec2
 
@@ -228,6 +232,7 @@ func (w *World) Step(dt float32) {
 	}
 	w.Tick++
 	w.Time = float32(w.Tick) * config.FixedDelta
+	w.updateDashEffects()
 	w.updatePlayers(dt)
 	w.updateRoomActivation()
 	w.updateEnemies(dt)
@@ -507,7 +512,7 @@ func (w *World) sortedPlayers() []*Player {
 }
 
 func (w *World) Snapshot() protocol.Snapshot {
-	s := protocol.Snapshot{Tick: w.Tick, Victory: w.Victory}
+	s := protocol.Snapshot{Tick: w.Tick, Victory: w.Victory, Dashes: append([]protocol.DashEffect(nil), w.DashEffects...)}
 	for _, p := range w.sortedPlayers() {
 		s.Players = append(s.Players, playerState(p))
 	}

@@ -123,6 +123,7 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	rl.BeginMode3D(r.camera)
 	r.drawDungeon(snapshot)
 	r.drawTelegraphs(snapshot)
+	r.drawDashEffects(snapshot)
 	r.drawFountains(snapshot)
 	r.drawTraps(snapshot)
 	r.drawEntities(snapshot)
@@ -287,11 +288,7 @@ func (r *Renderer) drawEnemy(enemy protocol.EnemyState) {
 	r.geometry.Draw(ShapeCylinder, rl.Vector3Add(position, rl.Vector3{Y: .7}), rl.Vector3{X: .75, Y: 1.25, Z: .75}, yaw, boneColor)
 	r.geometry.Draw(ShapeSphere, rl.Vector3Add(position, rl.Vector3{Y: 1.55}), rl.Vector3{X: .65, Y: .65, Z: .65}, 0, boneColor)
 	if enemy.Kind == protocol.SkeletonArcher {
-		bowPosition := rl.Vector3Add(position, rl.Vector3{Y: 1.8})
-		if enemy.State == "shoot" || enemy.State == "throw_net" {
-			bowPosition.Y += .18
-		}
-		r.geometry.Draw(ShapeCube, bowPosition, rl.Vector3{X: .85, Y: .25, Z: .85}, yaw, color.RGBA{R: 100, G: 55, B: 75, A: 255})
+		r.drawArcherBow(position, yaw, enemy.State)
 		return
 	}
 	swordPosition := rl.Vector3Add(position, rl.Vector3{X: .55, Y: .85})

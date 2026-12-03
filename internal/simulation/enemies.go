@@ -20,6 +20,9 @@ func (w *World) updateEnemies(dt float32) {
 		if e.AttackCooldown > 0 {
 			e.AttackCooldown -= dt
 		}
+		if e.DodgeCooldown > 0 {
+			e.DodgeCooldown -= dt
+		}
 		e.TargetCooldown -= dt
 		if e.State == "stunned" {
 			e.StateLeft -= dt
@@ -106,6 +109,11 @@ func (w *World) updateWarrior(e *Enemy, target *Player, dt float32) {
 	}
 	direction := target.Position.Sub(e.Position).Normalize()
 	e.State = "move"
+	if dodge := w.evadeDirection(e, dt); dodge != (protocol.Vec2{}) {
+		direction = dodge
+		speed *= 1.25
+		e.State = "dodge"
+	}
 	e.Velocity = direction.Mul(speed)
 	e.Position = w.Dungeon.Move(e.Position, e.Velocity.Mul(dt), e.Radius)
 }
@@ -125,14 +133,14 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 				e.Position = w.Dungeon.Move(old, away.Perp().Mul(-4), e.Radius)
 			}
 		}
+		w.recordDash(e.ID, old, e.Position)
+	}
+	if decision.State == ai.PlaceTrap {
+		e.Aim = e.Position
 	}
 	if decision.PlaceTrap {
-		position := e.Aim
-		if e.Position.Distance(position) > 8 || !w.Dungeon.CanOccupy(position, .3) || !w.Dungeon.LineClear(e.Position, position) {
-			position = e.Position
-		}
 		id := w.newID()
-		w.Traps[id] = &Trap{ID: id, OwnerID: e.ID, Position: position, Hostile: true, ArmTime: .8, Life: 20}
+		w.Traps[id] = &Trap{ID: id, OwnerID: e.ID, Position: e.Position, Hostile: true, ArmTime: .8, Life: 20}
 	}
 	if decision.ThrowNet {
 		direction := e.Aim.Sub(e.Position).Normalize()
@@ -159,6 +167,15 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 	}
 	if decision.State == ai.Shoot {
 		speed *= .65
+	}
+	if decision.State != ai.Retreat && decision.State != ai.PlaceTrap && decision.State != ai.ThrowNet {
+		if dodge := w.evadeDirection(e, dt); dodge != (protocol.Vec2{}) {
+			decision.Move = dodge
+			speed *= 1.3
+			if decision.State != ai.Shoot {
+				e.State = "dodge"
+			}
+		}
 	}
 	e.Velocity = decision.Move.Mul(speed)
 	e.Position = w.Dungeon.Move(e.Position, e.Velocity.Mul(dt), e.Radius)

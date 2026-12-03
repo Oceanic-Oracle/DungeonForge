@@ -93,7 +93,9 @@ func (w *World) dash(p *Player) error {
 	if direction == (protocol.Vec2{}) {
 		direction = protocol.Vec2{Y: 1}
 	}
+	oldPosition := p.Position
 	p.Position = w.Dungeon.Move(p.Position, direction.Mul(config.DashDistance), config.PlayerRadius)
+	w.recordDash(p.ID, oldPosition, p.Position)
 	p.RoomID = w.Dungeon.FindRoom(p.Position)
 	p.Resources.Dashes--
 	p.DashCooldown = config.DashCooldown
