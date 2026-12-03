@@ -6,6 +6,7 @@ import (
 
 	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
+	"dungeonforge/internal/render/view"
 	rl "github.com/gen2brain/raylib-go/raylib"
 )
 
@@ -100,6 +101,7 @@ func (r *Renderer) drawAbilities(local protocol.PlayerState) {
 	definition := config.Classes[local.Class]
 	slots := []protocol.AbilitySlot{protocol.SlotQ, protocol.SlotE, protocol.SlotR}
 	y := int32(rl.GetScreenHeight()) - 92
+	mouse := rl.GetMousePosition()
 	for index, slot := range slots {
 		x := int32(400 + index*150)
 		ability := definition.Abilities[slot]
@@ -115,6 +117,11 @@ func (r *Renderer) drawAbilities(local protocol.PlayerState) {
 		cooldown := local.Cooldowns[slot]
 		if cooldown > 0 {
 			rl.DrawText(fmt.Sprintf("%.1fs", cooldown), x+48, y+48, 20, color.RGBA{R: 245, G: 145, B: 75, A: 255})
+		}
+		if int32(mouse.X) >= x && int32(mouse.X) <= x+140 && int32(mouse.Y) >= y && int32(mouse.Y) <= y+72 {
+			tooltipX := x - 100
+			rl.DrawRectangle(tooltipX, y-58, 640, 48, color.RGBA{R: 12, G: 16, B: 24, A: 245})
+			rl.DrawText(view.AbilityDescription(local.Class, slot), tooltipX+8, y-44, 16, white)
 		}
 	}
 	rl.DrawText("LMB attack | Space/Shift dash | E ability | F fountain | Esc menu", 400, y+78, 17, white)

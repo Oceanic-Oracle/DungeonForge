@@ -90,10 +90,11 @@ func interpolateProjectiles(old, current []protocol.ProjectileState, alpha float
 			}
 		}
 		if !found {
-			origin, ok := projectileOwnerPosition(result[index].OwnerID, players, enemies)
-			if ok {
-				result[index].Position = lerp(origin, result[index].Position, alpha)
+			origin := result[index].SpawnPosition
+			if origin == (protocol.Vec2{}) {
+				origin, _ = projectileOwnerPosition(result[index].OwnerID, players, enemies)
 			}
+			result[index].Position = lerp(origin, result[index].Position, alpha)
 		}
 	}
 	return result

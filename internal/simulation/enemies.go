@@ -23,8 +23,8 @@ func (w *World) updateEnemies(dt float32) {
 		if e.DodgeCooldown > 0 {
 			e.DodgeCooldown -= dt
 		}
-		if e.GapDashCooldown > 0 {
-			e.GapDashCooldown -= dt
+		if e.StunCooldown > 0 {
+			e.StunCooldown -= dt
 		}
 		if e.HealCooldown > 0 {
 			e.HealCooldown -= dt
@@ -88,13 +88,15 @@ func (w *World) selectTarget(e *Enemy) *Player {
 func (w *World) updateWarrior(e *Enemy, target *Player, dt float32) {
 	speed := config.Monsters[e.Kind].Speed
 	if e.Elite {
-		speed *= 1.05
+		speed *= 1.15
 	}
 	if e.SlowUntil > w.Time {
 		speed *= .45
 	}
 	if e.AttackPending {
-		e.State = "attack"
+		if !e.AttackStuns {
+			e.State = "attack"
+		}
 		e.StateLeft -= dt
 		e.Velocity = protocol.Vec2{}
 		if e.StateLeft <= 0 {
@@ -102,7 +104,11 @@ func (w *World) updateWarrior(e *Enemy, target *Player, dt float32) {
 			e.State = "move"
 			if !target.Dead && e.Position.Distance(target.Position) < 2.2 && w.Dungeon.LineClear(e.Position, target.Position) {
 				w.damagePlayer(target, e.Damage)
+				if e.AttackStuns {
+					w.applyStunToPlayer(target, .75)
+				}
 			}
+			e.AttackStuns = false
 		}
 		return
 	}
@@ -110,36 +116,20 @@ func (w *World) updateWarrior(e *Enemy, target *Player, dt float32) {
 	e.Aim = target.Position
 	if distance < 1.75 && e.AttackCooldown <= 0 && w.Dungeon.LineClear(e.Position, target.Position) {
 		e.AttackPending = true
+		e.AttackStuns = e.StunCooldown <= 0
 		e.State = "attack"
 		e.StateLeft = .65
+		if e.AttackStuns {
+			e.StunCooldown = 7
+			e.State = "stun_attack"
+			e.StateLeft = .85
+		}
 		e.AttackCooldown = 1.5
 		e.Velocity = protocol.Vec2{}
 		return
 	}
-	direction := target.Position.Sub(e.Position).Normalize()
+	direction := w.warriorPackDirection(e, target)
 	e.State = "move"
-	if distance > 3 && distance < 10 && w.Dungeon.LineClear(e.Position, target.Position) {
-		e.ChaseTime += dt
-	} else {
-		e.ChaseTime = 0
-	}
-	if e.ChaseTime > .65 && e.GapDashCooldown <= 0 {
-		dashDistance := min32(4, distance-1.4)
-		old := e.Position
-		e.Position = w.Dungeon.Move(old, direction.Mul(dashDistance), e.Radius)
-		if e.Position.Distance(old) > .5 {
-			w.recordDash(e.ID, old, e.Position)
-			e.GapDashCooldown = 4
-			e.ChaseTime = 0
-			e.State = "dash"
-			return
-		}
-	}
-	if dodge := w.evadeDirection(e, dt); dodge != (protocol.Vec2{}) {
-		direction = dodge
-		speed *= 1.25
-		e.State = "dodge"
-	}
 	e.Velocity = direction.Mul(speed)
 	e.Position = w.Dungeon.Move(e.Position, e.Velocity.Mul(dt), e.Radius)
 }
@@ -150,16 +140,7 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 	e.State = string(decision.State)
 	e.Aim = decision.Aim
 	if decision.Retreat {
-		away := e.Position.Sub(target.Position).Normalize()
-		old := e.Position
-		e.Position = w.Dungeon.Move(e.Position, away.Mul(5), e.Radius)
-		if e.Position.Distance(old) < 1 {
-			e.Position = w.Dungeon.Move(old, away.Perp().Mul(4), e.Radius)
-			if e.Position.Distance(old) < 1 {
-				e.Position = w.Dungeon.Move(old, away.Perp().Mul(-4), e.Radius)
-			}
-		}
-		w.recordDash(e.ID, old, e.Position)
+		w.archerRetreat(e, target)
 	}
 	if decision.State == ai.PlaceTrap {
 		e.Aim = e.Position
@@ -170,18 +151,23 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 	}
 	if decision.ThrowNet {
 		direction := e.Aim.Sub(e.Position).Normalize()
-		w.spawnProjectile(protocol.Net, e.ID, true, e.Position.Add(direction.Mul(.7)), direction, 12, 0, .25, 2)
+		origin, height := weaponMuzzle(e.Position, direction, protocol.Ranger)
+		projectile := w.spawnProjectile(protocol.Net, e.ID, true, origin, direction, 12, 0, .25, 2)
+		projectile.Height = height
 	}
 	if decision.Fire {
 		direction := e.Aim.Sub(e.Position).Normalize()
 		errorAngle := (w.rng.Float32() - .5) * .11
 		direction = combat.Rotate(direction, errorAngle)
+		origin, height := weaponMuzzle(e.Position, direction, protocol.Ranger)
 		if decision.Mode == ai.AimFan {
 			for _, angle := range []float32{-.14, 0, .14} {
-				w.spawnProjectile(protocol.Arrow, e.ID, true, e.Position.Add(direction.Mul(.65)), combat.Rotate(direction, angle), 15, e.Damage, .18, 3)
+				projectile := w.spawnProjectile(protocol.Arrow, e.ID, true, origin, combat.Rotate(direction, angle), 15, e.Damage, .18, 3)
+				projectile.Height = height
 			}
 		} else {
-			w.spawnProjectile(protocol.Arrow, e.ID, true, e.Position.Add(direction.Mul(.65)), direction, 15, e.Damage, .18, 3)
+			projectile := w.spawnProjectile(protocol.Arrow, e.ID, true, origin, direction, 15, e.Damage, .18, 3)
+			projectile.Height = height
 		}
 	}
 	speed := config.Monsters[e.Kind].Speed

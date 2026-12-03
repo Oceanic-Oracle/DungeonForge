@@ -126,7 +126,7 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	r.drawTelegraphs(snapshot)
 	r.drawDashEffects(snapshot)
 	r.drawFountains(snapshot)
-	r.drawTraps(snapshot)
+	r.drawTraps(snapshot, localID)
 	r.drawEntities(snapshot)
 	r.drawAim(aim)
 	rl.EndMode3D()
@@ -211,6 +211,8 @@ func (r *Renderer) drawTelegraphs(snapshot protocol.Snapshot) {
 			rl.DrawCircle3D(worldPosition(enemy.Aim, .12), .65, rl.Vector3{X: 1}, 90, color.RGBA{R: 240, G: 100, B: 45, A: 220})
 		case "retreat":
 			rl.DrawCircle3D(origin, .9, rl.Vector3{X: 1}, 90, color.RGBA{R: 240, G: 160, B: 45, A: 180})
+		case "stun_attack":
+			rl.DrawCircle3D(origin, 1.15, rl.Vector3{X: 1}, 90, color.RGBA{R: 250, G: 190, B: 55, A: 240})
 		case "heal":
 			rl.DrawCircle3D(origin, 1.1, rl.Vector3{X: 1}, 90, color.RGBA{R: 80, G: 230, B: 145, A: 220})
 			rl.DrawCircle3D(worldPosition(enemy.Aim, .15), 1.2, rl.Vector3{X: 1}, 90, color.RGBA{R: 110, G: 250, B: 170, A: 220})
@@ -228,9 +230,9 @@ func (r *Renderer) drawFountains(snapshot protocol.Snapshot) {
 		rl.DrawCircle3D(rl.Vector3Add(position, rl.Vector3{Y: .04}), 1.5, rl.Vector3{X: 1}, 90, color.RGBA{R: 60, G: 190, B: 240, A: 180})
 	}
 }
-func (r *Renderer) drawTraps(snapshot protocol.Snapshot) {
+func (r *Renderer) drawTraps(snapshot protocol.Snapshot, localID protocol.EntityID) {
 	for _, trap := range snapshot.Traps {
-		if trap.ArmTime <= 0 && !trap.Triggered {
+		if !view.TrapVisible(trap, localID) {
 			continue
 		}
 		tint := color.RGBA{R: 220, G: 170, B: 45, A: 220}
@@ -239,6 +241,8 @@ func (r *Renderer) drawTraps(snapshot protocol.Snapshot) {
 		}
 		if trap.Triggered {
 			tint.A = 255
+		} else if trap.ArmTime <= 0 && trap.OwnerID == localID {
+			tint.A = 120
 		}
 		position := worldPosition(trap.Position, .06)
 		r.geometry.Draw(ShapeCylinder, position, rl.Vector3{X: 1.1, Y: .1, Z: 1.1}, 0, tint)
@@ -289,6 +293,9 @@ func (r *Renderer) drawPlayer(player protocol.PlayerState, tick uint64) {
 	if player.RootedUntil > float32(tick)/30 {
 		rl.DrawCircle3D(rl.Vector3Add(position, rl.Vector3{Y: .08}), .9, rl.Vector3{X: 1}, 90, color.RGBA{R: 150, G: 80, B: 200, A: 255})
 	}
+	if player.StunnedUntil > float32(tick)/30 {
+		rl.DrawCircle3D(rl.Vector3Add(position, rl.Vector3{Y: 1.9}), .45, rl.Vector3{X: 1}, 90, color.RGBA{R: 250, G: 200, B: 65, A: 255})
+	}
 }
 func (r *Renderer) drawEnemy(enemy protocol.EnemyState) {
 	position := worldPosition(enemy.Position, 0)
@@ -310,7 +317,7 @@ func (r *Renderer) drawEnemy(enemy protocol.EnemyState) {
 		return
 	}
 	progress := float32(0)
-	attacking := enemy.State == "attack"
+	attacking := enemy.State == "attack" || enemy.State == "stun_attack"
 	if attacking {
 		start, ok := r.attackStarted[enemy.ID]
 		if !ok {
@@ -335,8 +342,12 @@ func (r *Renderer) drawProjectile(projectile protocol.ProjectileState) {
 		r.drawNet(projectile)
 		return
 	}
+	height := projectile.Height
+	if height <= 0 {
+		height = .65
+	}
 	tail, head := view.ProjectileEndpoints(projectile.Position, projectile.Velocity, .4)
-	tail3, head3 := worldPosition(tail, .65), worldPosition(head, .65)
+	tail3, head3 := worldPosition(tail, height), worldPosition(head, height)
 	rl.DrawCylinderEx(tail3, head3, .055, .055, 6, tint)
 	direction := rl.Vector3Normalize(rl.Vector3Subtract(head3, tail3))
 	rl.DrawCylinderEx(head3, rl.Vector3Add(head3, rl.Vector3Scale(direction, .22)), .16, 0, 6, tint)

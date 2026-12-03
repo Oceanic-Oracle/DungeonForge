@@ -42,7 +42,9 @@ func (w *World) updateCleric(cleric *Enemy, target *Player, dt float32) {
 	cleric.Aim = target.Position
 	if distance < 14 && cleric.AttackCooldown <= 0 && w.Dungeon.LineClear(cleric.Position, target.Position) {
 		direction := target.Position.Sub(cleric.Position).Normalize()
-		w.spawnProjectile(protocol.Bolt, cleric.ID, true, cleric.Position.Add(direction.Mul(.4)), direction, 12, cleric.Damage, .2, 3)
+		origin, height := weaponMuzzle(cleric.Position, direction, protocol.Cleric)
+		projectile := w.spawnProjectile(protocol.Bolt, cleric.ID, true, origin, direction, 12, cleric.Damage, .2, 3)
+		projectile.Height = height
 		cleric.AttackCooldown = 2.1
 	}
 	direction := protocol.Vec2{}

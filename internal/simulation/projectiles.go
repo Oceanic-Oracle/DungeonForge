@@ -5,13 +5,15 @@ import (
 	"dungeonforge/internal/protocol"
 )
 
-func (w *World) spawnProjectile(kind protocol.ProjectileKind, owner protocol.EntityID, hostile bool, position, direction protocol.Vec2, speed, damage, radius, life float32) {
+func (w *World) spawnProjectile(kind protocol.ProjectileKind, owner protocol.EntityID, hostile bool, position, direction protocol.Vec2, speed, damage, radius, life float32) *Projectile {
 	direction = direction.Normalize()
 	if direction == (protocol.Vec2{}) {
 		direction = protocol.Vec2{Y: 1}
 	}
 	id := w.newID()
-	w.Projectiles[id] = &Projectile{ID: id, Kind: kind, OwnerID: owner, Hostile: hostile, Position: position, Velocity: direction.Mul(speed), Radius: radius, Life: life, Damage: damage}
+	projectile := &Projectile{ID: id, Kind: kind, OwnerID: owner, Hostile: hostile, Position: position, SpawnPosition: position, Height: .65, Velocity: direction.Mul(speed), Radius: radius, Life: life, Damage: damage}
+	w.Projectiles[id] = projectile
+	return projectile
 }
 
 func (w *World) updateProjectiles(dt float32) {

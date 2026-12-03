@@ -112,7 +112,7 @@ type PlayerState struct {
 	Cooldowns                             map[AbilitySlot]float32
 	AttackCooldown, DashCooldown          float32
 	ShieldUntil, DamageBuffUntil          float32
-	SlowUntil, RootedUntil                float32
+	SlowUntil, RootedUntil, StunnedUntil  float32
 	ControlImmuneUntil, InvulnerableUntil float32
 	RUnlocked                             bool
 	RPower                                int
@@ -156,6 +156,8 @@ type ProjectileState struct {
 	OwnerID            EntityID
 	Hostile            bool
 	Position, Velocity Vec2
+	SpawnPosition      Vec2
+	Height             float32
 	Radius, Life       float32
 }
 

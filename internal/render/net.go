@@ -11,7 +11,11 @@ func (r *Renderer) drawNet(projectile protocol.ProjectileState) {
 	yaw := math.Atan2(float64(projectile.Velocity.X), float64(projectile.Velocity.Y))
 	forward := rl.Vector3{X: float32(math.Sin(yaw)), Z: float32(math.Cos(yaw))}
 	right := rl.Vector3{X: float32(math.Cos(yaw)), Z: -float32(math.Sin(yaw))}
-	center := worldPosition(projectile.Position, .65)
+	height := projectile.Height
+	if height <= 0 {
+		height = .65
+	}
+	center := worldPosition(projectile.Position, height)
 	tint := color.RGBA{R: 190, G: 110, B: 220, A: 255}
 	for index := -2; index <= 2; index++ {
 		offset := float32(index) * .2

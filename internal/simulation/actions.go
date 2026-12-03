@@ -21,6 +21,9 @@ func (w *World) ApplyAction(id protocol.EntityID, action protocol.Action) error 
 	if action.Kind != protocol.ActionUpgrade && p.Dead {
 		return fmt.Errorf("dead players cannot act")
 	}
+	if action.Kind != protocol.ActionUpgrade && p.StunnedUntil > w.Time {
+		return fmt.Errorf("you are stunned")
+	}
 	var err error
 	switch action.Kind {
 	case protocol.ActionAttack:
@@ -72,7 +75,9 @@ func (w *World) attack(p *Player) error {
 	if p.Class == protocol.Cleric {
 		kind = protocol.Bolt
 	}
-	w.spawnProjectile(kind, p.ID, false, p.Position.Add(direction.Mul(.7)), direction, definition.ProjectileSpeed, damage, .18, 3)
+	origin, height := weaponMuzzle(p.Position, direction, p.Class)
+	projectile := w.spawnProjectile(kind, p.ID, false, origin, direction, definition.ProjectileSpeed, damage, .18, 3)
+	projectile.Height = height
 	return nil
 }
 
@@ -173,15 +178,18 @@ func (w *World) rangerAbility(p *Player, slot protocol.AbilitySlot, power float3
 	if direction == (protocol.Vec2{}) {
 		direction = protocol.Vec2{Y: 1}
 	}
+	origin, height := weaponMuzzle(p.Position, direction, protocol.Ranger)
 	switch slot {
 	case protocol.SlotQ:
-		w.spawnProjectile(protocol.PowerArrow, p.ID, false, p.Position.Add(direction.Mul(.7)), direction, 22, 55*power, .24, 3)
+		projectile := w.spawnProjectile(protocol.PowerArrow, p.ID, false, origin, direction, 22, 55*power, .24, 3)
+		projectile.Height = height
 	case protocol.SlotE:
 		position := w.Dungeon.Move(p.Position, direction.Mul(3), .2)
 		w.Traps[w.newID()] = &Trap{ID: w.nextID, OwnerID: p.ID, Position: position, Hostile: false, ArmTime: .7, Life: 25}
 	case protocol.SlotR:
 		for i := -3; i <= 3; i++ {
-			w.spawnProjectile(protocol.Arrow, p.ID, false, p.Position.Add(direction.Mul(.7)), combat.Rotate(direction, float32(i)*.12), 20, 20*power, .18, 3)
+			projectile := w.spawnProjectile(protocol.Arrow, p.ID, false, origin, combat.Rotate(direction, float32(i)*.12), 20, 20*power, .18, 3)
+			projectile.Height = height
 		}
 	}
 }
@@ -198,6 +206,7 @@ func (w *World) clericAbility(p *Player, slot protocol.AbilitySlot, power float3
 			if !ally.Dead && ally.Position.Distance(p.Position) <= 6 {
 				ally.SlowUntil = 0
 				ally.RootedUntil = 0
+				ally.StunnedUntil = 0
 				ally.ControlImmuneUntil = w.Time + 2
 				ally.DamageBuffUntil = w.Time + 4
 			}
@@ -208,6 +217,7 @@ func (w *World) clericAbility(p *Player, slot protocol.AbilitySlot, power float3
 				ally.ShieldUntil = w.Time + 5*power
 				ally.SlowUntil = 0
 				ally.RootedUntil = 0
+				ally.StunnedUntil = 0
 				ally.ControlImmuneUntil = w.Time + 2
 			}
 		}

@@ -4,6 +4,7 @@ import (
 	rl "github.com/gen2brain/raylib-go/raylib"
 	"image/color"
 	"math"
+	"time"
 )
 
 func (r *Renderer) drawHealingStaff(position rl.Vector3, yaw float32, active bool) {
@@ -11,9 +12,23 @@ func (r *Renderer) drawHealingStaff(position rl.Vector3, yaw float32, active boo
 	base := rl.Vector3Add(position, rl.Vector3Add(rl.Vector3Scale(right, .55), rl.Vector3{Y: .25}))
 	top := rl.Vector3Add(base, rl.Vector3{Y: 1.65})
 	rl.DrawCylinderEx(base, top, .055, .055, 7, color.RGBA{R: 110, G: 75, B: 45, A: 255})
-	orb := color.RGBA{R: 80, G: 190, B: 145, A: 255}
+	pulse := float32(1)
 	if active {
-		orb = color.RGBA{R: 120, G: 245, B: 180, A: 255}
+		pulse += float32(math.Sin(float64(time.Now().UnixNano())/120000000) * .15)
 	}
-	r.geometry.Draw(ShapeSphere, top, rl.Vector3{X: .38, Y: .38, Z: .38}, 0, orb)
+	glowSize := float32(.68) * pulse
+	if active {
+		glowSize = .9 * pulse
+	}
+	glow := color.RGBA{R: 65, G: 235, B: 160, A: 65}
+	if active {
+		glow.A = 100
+	}
+	r.geometry.Draw(ShapeSphere, top, rl.Vector3{X: glowSize, Y: glowSize, Z: glowSize}, 0, glow)
+	core := color.RGBA{R: 145, G: 255, B: 205, A: 255}
+	r.geometry.Draw(ShapeSphere, top, rl.Vector3{X: .34, Y: .34, Z: .34}, 0, core)
+	rl.DrawSphereWires(top, glowSize*.55, 6, 10, color.RGBA{R: 100, G: 250, B: 185, A: 180})
+	if active {
+		rl.DrawCircle3D(rl.Vector3Add(position, rl.Vector3{Y: .05}), 1, rl.Vector3{X: 1}, 90, color.RGBA{R: 80, G: 230, B: 155, A: 180})
+	}
 }

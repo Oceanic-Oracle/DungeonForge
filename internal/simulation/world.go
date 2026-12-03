@@ -30,6 +30,7 @@ type Player struct {
 	DamageBuffUntil         float32
 	SlowUntil               float32
 	RootedUntil             float32
+	StunnedUntil            float32
 	ControlImmuneUntil      float32
 	InvulnerableUntil       float32
 	RUnlocked               bool
@@ -60,8 +61,8 @@ type Enemy struct {
 	AttackCooldown            float32
 	AttackPending             bool
 	DodgeCooldown             float32
-	GapDashCooldown           float32
-	ChaseTime                 float32
+	StunCooldown              float32
+	AttackStuns               bool
 	HealCooldown              float32
 	HealCharges               int
 	HealTargetID              protocol.EntityID
@@ -73,6 +74,8 @@ type Projectile struct {
 	OwnerID              protocol.EntityID
 	Hostile              bool
 	Position, Velocity   protocol.Vec2
+	SpawnPosition        protocol.Vec2
+	Height               float32
 	Radius, Life, Damage float32
 }
 
@@ -267,13 +270,13 @@ func (w *World) updatePlayers(dt float32) {
 			continue
 		}
 		p.InputAge += dt
-		controlled := p.SlowUntil > w.Time || p.RootedUntil > w.Time
+		controlled := p.SlowUntil > w.Time || p.RootedUntil > w.Time || p.StunnedUntil > w.Time
 		if p.WasControlled && !controlled {
 			p.ControlImmuneUntil = w.Time + 2
 		}
 		p.WasControlled = controlled
 		move := protocol.Vec2{}
-		if p.InputAge <= config.InputTimeout && p.RootedUntil <= w.Time {
+		if p.InputAge <= config.InputTimeout && p.RootedUntil <= w.Time && p.StunnedUntil <= w.Time {
 			move = p.Input.Move
 		}
 		speed := config.PlayerSpeed
@@ -434,6 +437,7 @@ func (w *World) checkGroupWipe() {
 		p.Cooldowns = make(map[protocol.AbilitySlot]float32)
 		p.SlowUntil = 0
 		p.RootedUntil = 0
+		p.StunnedUntil = 0
 		p.ShieldUntil = 0
 		p.DamageBuffUntil = 0
 		p.InvulnerableUntil = 0
@@ -532,7 +536,7 @@ func (w *World) Snapshot() protocol.Snapshot {
 		s.Enemies = append(s.Enemies, protocol.EnemyState{ID: e.ID, RoomID: e.RoomID, Kind: e.Kind, Position: e.Position, Velocity: e.Velocity, Aim: e.Aim, HP: e.HP, MaxHP: e.MaxHP, State: e.State, TargetID: e.TargetID, HealTargetID: e.HealTargetID, Dead: e.Dead, SlowUntil: e.SlowUntil})
 	}
 	for _, p := range w.Projectiles {
-		s.Projectiles = append(s.Projectiles, protocol.ProjectileState{ID: p.ID, Kind: p.Kind, OwnerID: p.OwnerID, Hostile: p.Hostile, Position: p.Position, Velocity: p.Velocity, Radius: p.Radius, Life: p.Life})
+		s.Projectiles = append(s.Projectiles, protocol.ProjectileState{ID: p.ID, Kind: p.Kind, OwnerID: p.OwnerID, Hostile: p.Hostile, Position: p.Position, Velocity: p.Velocity, SpawnPosition: p.SpawnPosition, Height: p.Height, Radius: p.Radius, Life: p.Life})
 	}
 	for _, t := range w.Traps {
 		s.Traps = append(s.Traps, protocol.TrapState{ID: t.ID, OwnerID: t.OwnerID, Position: t.Position, Hostile: t.Hostile, Armed: t.ArmTime <= 0, Triggered: t.Triggered, ArmTime: t.ArmTime, Life: t.Life})
@@ -562,7 +566,7 @@ func playerState(p *Player) protocol.PlayerState {
 		cooldowns[slot] = value
 	}
 	return protocol.PlayerState{ID: p.ID, Name: p.Name, Class: p.Class, Position: p.Position, Velocity: p.Velocity, Aim: p.Aim, RoomID: p.RoomID, Resources: p.Resources, Level: p.Level, Dead: p.Dead, Cooldowns: cooldowns,
-		AttackCooldown: p.AttackCooldown, DashCooldown: p.DashCooldown, ShieldUntil: p.ShieldUntil, DamageBuffUntil: p.DamageBuffUntil, SlowUntil: p.SlowUntil, RootedUntil: p.RootedUntil, ControlImmuneUntil: p.ControlImmuneUntil, InvulnerableUntil: p.InvulnerableUntil,
+		AttackCooldown: p.AttackCooldown, DashCooldown: p.DashCooldown, ShieldUntil: p.ShieldUntil, DamageBuffUntil: p.DamageBuffUntil, SlowUntil: p.SlowUntil, RootedUntil: p.RootedUntil, StunnedUntil: p.StunnedUntil, ControlImmuneUntil: p.ControlImmuneUntil, InvulnerableUntil: p.InvulnerableUntil,
 		RUnlocked: p.RUnlocked, RPower: p.RPower, PendingUpgrade: p.PendingUpgrade, FountainUsed: p.FountainUsed}
 }
 
