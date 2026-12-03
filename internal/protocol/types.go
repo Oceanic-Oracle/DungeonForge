@@ -161,6 +161,7 @@ type TrapState struct {
 	ID, OwnerID    EntityID
 	Position       Vec2
 	Hostile, Armed bool
+	Triggered      bool
 	ArmTime, Life  float32
 }
 

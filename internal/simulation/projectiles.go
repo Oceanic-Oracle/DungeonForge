@@ -68,7 +68,7 @@ func (w *World) updateTraps(dt float32) {
 			delete(w.Traps, id)
 			continue
 		}
-		if t.ArmTime > 0 {
+		if t.ArmTime > 0 || t.Triggered {
 			continue
 		}
 		triggered := false
@@ -90,7 +90,8 @@ func (w *World) updateTraps(dt float32) {
 			}
 		}
 		if triggered {
-			delete(w.Traps, id)
+			t.Triggered = true
+			t.Life = .45
 		}
 	}
 }

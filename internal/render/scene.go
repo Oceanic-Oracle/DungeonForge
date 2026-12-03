@@ -27,10 +27,11 @@ type Renderer struct {
 	interpolation *view.Interpolator
 	cameraTarget  rl.Vector3
 	distance      float32
+	attackStarted map[protocol.EntityID]time.Time
 }
 
 func New() *Renderer {
-	r := &Renderer{geometry: NewPrimitiveGeometry(), dungeon: dungeon.Standard(), interpolation: view.NewInterpolator(), distance: 21}
+	r := &Renderer{geometry: NewPrimitiveGeometry(), dungeon: dungeon.Standard(), interpolation: view.NewInterpolator(), distance: 21, attackStarted: make(map[protocol.EntityID]time.Time)}
 	r.camera = rl.NewCamera3D(rl.Vector3{X: 10, Y: 17, Z: 14}, rl.Vector3{}, rl.Vector3{Y: 1}, 48, rl.CameraPerspective)
 	return r
 }
@@ -204,14 +205,10 @@ func (r *Renderer) drawTelegraphs(snapshot protocol.Snapshot) {
 		}
 		origin := worldPosition(enemy.Position, .12)
 		switch enemy.State {
-		case "shoot", "throw_net", "attack", "retreat", "place_trap":
-			target := worldPosition(enemy.Aim, .12)
-			tint := color.RGBA{R: 240, G: 70, B: 45, A: 220}
-			if enemy.State == "retreat" {
-				tint = color.RGBA{R: 240, G: 160, B: 45, A: 220}
-			}
-			rl.DrawLine3D(origin, target, tint)
-			rl.DrawCircle3D(target, .65, rl.Vector3{X: 1}, 90, tint)
+		case "place_trap":
+			rl.DrawCircle3D(worldPosition(enemy.Aim, .12), .65, rl.Vector3{X: 1}, 90, color.RGBA{R: 240, G: 100, B: 45, A: 220})
+		case "retreat":
+			rl.DrawCircle3D(origin, .9, rl.Vector3{X: 1}, 90, color.RGBA{R: 240, G: 160, B: 45, A: 180})
 		case "stunned":
 			rl.DrawCircle3D(origin, 1, rl.Vector3{X: 1}, 90, color.RGBA{R: 90, G: 170, B: 250, A: 255})
 		}
@@ -228,9 +225,15 @@ func (r *Renderer) drawFountains(snapshot protocol.Snapshot) {
 }
 func (r *Renderer) drawTraps(snapshot protocol.Snapshot) {
 	for _, trap := range snapshot.Traps {
-		tint := color.RGBA{R: 220, G: 170, B: 45, A: 255}
+		if trap.ArmTime <= 0 && !trap.Triggered {
+			continue
+		}
+		tint := color.RGBA{R: 220, G: 170, B: 45, A: 220}
 		if trap.Hostile {
-			tint = color.RGBA{R: 220, G: 65, B: 45, A: 255}
+			tint = color.RGBA{R: 220, G: 65, B: 45, A: 220}
+		}
+		if trap.Triggered {
+			tint.A = 255
 		}
 		position := worldPosition(trap.Position, .06)
 		r.geometry.Draw(ShapeCylinder, position, rl.Vector3{X: 1.1, Y: .1, Z: 1.1}, 0, tint)
@@ -276,6 +279,7 @@ func (r *Renderer) drawPlayer(player protocol.PlayerState, tick uint64) {
 func (r *Renderer) drawEnemy(enemy protocol.EnemyState) {
 	position := worldPosition(enemy.Position, 0)
 	if enemy.Dead {
+		delete(r.attackStarted, enemy.ID)
 		r.geometry.Draw(ShapeCube, rl.Vector3Add(position, rl.Vector3{Y: .15}), rl.Vector3{X: 1.2, Y: .25, Z: .5}, 0, color.RGBA{R: 90, G: 85, B: 75, A: 255})
 		return
 	}
@@ -283,10 +287,32 @@ func (r *Renderer) drawEnemy(enemy protocol.EnemyState) {
 	r.geometry.Draw(ShapeCylinder, rl.Vector3Add(position, rl.Vector3{Y: .7}), rl.Vector3{X: .75, Y: 1.25, Z: .75}, yaw, boneColor)
 	r.geometry.Draw(ShapeSphere, rl.Vector3Add(position, rl.Vector3{Y: 1.55}), rl.Vector3{X: .65, Y: .65, Z: .65}, 0, boneColor)
 	if enemy.Kind == protocol.SkeletonArcher {
-		r.geometry.Draw(ShapeCube, rl.Vector3Add(position, rl.Vector3{Y: 1.8}), rl.Vector3{X: .85, Y: .25, Z: .85}, yaw, color.RGBA{R: 100, G: 55, B: 75, A: 255})
-	} else {
-		r.geometry.Draw(ShapeCube, rl.Vector3Add(position, rl.Vector3{X: .55, Y: .85}), rl.Vector3{X: .12, Y: 1.3, Z: .12}, yaw, color.RGBA{R: 170, G: 170, B: 175, A: 255})
+		bowPosition := rl.Vector3Add(position, rl.Vector3{Y: 1.8})
+		if enemy.State == "shoot" || enemy.State == "throw_net" {
+			bowPosition.Y += .18
+		}
+		r.geometry.Draw(ShapeCube, bowPosition, rl.Vector3{X: .85, Y: .25, Z: .85}, yaw, color.RGBA{R: 100, G: 55, B: 75, A: 255})
+		return
 	}
+	swordPosition := rl.Vector3Add(position, rl.Vector3{X: .55, Y: .85})
+	swordYaw := yaw
+	if enemy.State == "attack" {
+		start, ok := r.attackStarted[enemy.ID]
+		if !ok {
+			start = time.Now()
+			r.attackStarted[enemy.ID] = start
+		}
+		progress := float32(time.Since(start).Seconds()) / .35
+		swing := view.MeleeSwing(progress)
+		right := rl.Vector3{X: float32(math.Cos(float64(yaw))), Z: -float32(math.Sin(float64(yaw)))}
+		forward := rl.Vector3{X: float32(math.Sin(float64(yaw))), Z: float32(math.Cos(float64(yaw)))}
+		offset := rl.Vector3Add(rl.Vector3Scale(right, float32(math.Cos(float64(swing)))*.7), rl.Vector3Scale(forward, float32(math.Sin(float64(swing)))*.7))
+		swordPosition = rl.Vector3Add(position, rl.Vector3Add(offset, rl.Vector3{Y: .9 + float32(math.Sin(float64(progress))*math.Pi)*.2}))
+		swordYaw = yaw + swing
+	} else {
+		delete(r.attackStarted, enemy.ID)
+	}
+	r.geometry.Draw(ShapeCube, swordPosition, rl.Vector3{X: .12, Y: 1.3, Z: .12}, swordYaw, color.RGBA{R: 210, G: 175, B: 110, A: 255})
 }
 func (r *Renderer) drawProjectile(projectile protocol.ProjectileState) {
 	tint := color.RGBA{R: 235, G: 195, B: 95, A: 255}

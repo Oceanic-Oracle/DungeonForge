@@ -74,6 +74,7 @@ type Trap struct {
 	ID, OwnerID   protocol.EntityID
 	Position      protocol.Vec2
 	Hostile       bool
+	Triggered     bool
 	ArmTime, Life float32
 }
 
@@ -522,7 +523,7 @@ func (w *World) Snapshot() protocol.Snapshot {
 		s.Projectiles = append(s.Projectiles, protocol.ProjectileState{ID: p.ID, Kind: p.Kind, OwnerID: p.OwnerID, Hostile: p.Hostile, Position: p.Position, Velocity: p.Velocity, Radius: p.Radius, Life: p.Life})
 	}
 	for _, t := range w.Traps {
-		s.Traps = append(s.Traps, protocol.TrapState{ID: t.ID, OwnerID: t.OwnerID, Position: t.Position, Hostile: t.Hostile, Armed: t.ArmTime <= 0, ArmTime: t.ArmTime, Life: t.Life})
+		s.Traps = append(s.Traps, protocol.TrapState{ID: t.ID, OwnerID: t.OwnerID, Position: t.Position, Hostile: t.Hostile, Armed: t.ArmTime <= 0, Triggered: t.Triggered, ArmTime: t.ArmTime, Life: t.Life})
 	}
 	for _, room := range w.Dungeon.Rooms {
 		left := 0
