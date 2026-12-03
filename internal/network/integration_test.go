@@ -24,7 +24,6 @@ func waitSnapshot(t *testing.T, client *Client, predicate func(protocol.Snapshot
 			t.Fatal("timed out waiting for snapshot")
 		}
 	}
-	return protocol.Snapshot{}
 }
 
 func TestThreeClientsExchangeStateAndReconnect(t *testing.T) {

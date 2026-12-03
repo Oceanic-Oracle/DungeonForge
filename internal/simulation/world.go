@@ -6,7 +6,6 @@ import (
 	"math/rand"
 	"sort"
 	"strings"
-	"time"
 
 	"dungeonforge/internal/ai"
 	"dungeonforge/internal/classes"
@@ -433,7 +432,6 @@ func (w *World) ActivateFountain(id protocol.EntityID) error {
 		if p.Position.Distance(f.Position) > config.InteractionRange {
 			continue
 		}
-		definition := config.Classes[p.Class]
 		p.Resources.HP = p.Resources.MaxHP
 		p.Resources.Mana = p.Resources.MaxMana
 		p.Resources.Ordinary = p.Resources.MaxOrdinary
@@ -446,7 +444,6 @@ func (w *World) ActivateFountain(id protocol.EntityID) error {
 		f.Active = true
 		w.emit(protocol.Event{Kind: protocol.EventFountain, PlayerID: id, Text: p.Name + " activated the fountain: level gained and resources restored"})
 		w.emit(protocol.Event{Kind: protocol.EventUpgradeOffer, PlayerID: id, TargetID: id, Text: "Choose an upgrade: 1 health, 2 ordinary cell, 3 unlock/improve R"})
-		_ = definition
 		return nil
 	}
 	return fmt.Errorf("move closer to the fountain")
@@ -592,5 +589,3 @@ func (w *World) applySlowToPlayer(p *Player, duration float32, rooted bool) {
 func (w *World) reject(id protocol.EntityID, err error) {
 	w.emit(protocol.Event{Kind: protocol.EventRejected, PlayerID: id, TargetID: id, Text: err.Error()})
 }
-
-func unixSeed() int64 { return time.Now().UnixNano() }
