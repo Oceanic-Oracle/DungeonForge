@@ -1,0 +1,19 @@
+package simulation
+
+import "dungeonforge/internal/protocol"
+
+func (w *World) recordHit(target protocol.EntityID, position protocol.Vec2, damage float32) {
+	if damage <= 0 {
+		return
+	}
+	w.HitEffects = append(w.HitEffects, protocol.HitEffect{ID: w.newID(), TargetID: target, Position: position, Damage: damage, Tick: w.Tick, Heavy: damage >= 30})
+}
+func (w *World) updateHitEffects() {
+	kept := w.HitEffects[:0]
+	for _, effect := range w.HitEffects {
+		if w.Tick-effect.Tick <= 18 {
+			kept = append(kept, effect)
+		}
+	}
+	w.HitEffects = kept
+}

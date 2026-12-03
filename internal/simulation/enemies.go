@@ -99,16 +99,19 @@ func (w *World) updateWarrior(e *Enemy, target *Player, dt float32) {
 		}
 		e.StateLeft -= dt
 		e.Velocity = protocol.Vec2{}
-		if e.StateLeft <= 0 {
-			e.AttackPending = false
-			e.State = "move"
+		if !e.AttackHitDone && e.StateLeft <= e.AttackDuration*.4 {
+			e.AttackHitDone = true
 			if !target.Dead && e.Position.Distance(target.Position) < 2.2 && w.Dungeon.LineClear(e.Position, target.Position) {
 				w.damagePlayer(target, e.Damage)
 				if e.AttackStuns {
 					w.applyStunToPlayer(target, .75)
 				}
 			}
+		}
+		if e.StateLeft <= 0 {
+			e.AttackPending = false
 			e.AttackStuns = false
+			e.State = "move"
 		}
 		return
 	}
@@ -116,6 +119,7 @@ func (w *World) updateWarrior(e *Enemy, target *Player, dt float32) {
 	e.Aim = target.Position
 	if distance < 1.75 && e.AttackCooldown <= 0 && w.Dungeon.LineClear(e.Position, target.Position) {
 		e.AttackPending = true
+		e.AttackHitDone = false
 		e.AttackStuns = e.StunCooldown <= 0
 		e.State = "attack"
 		e.StateLeft = .65
@@ -124,6 +128,7 @@ func (w *World) updateWarrior(e *Enemy, target *Player, dt float32) {
 			e.State = "stun_attack"
 			e.StateLeft = .85
 		}
+		e.AttackDuration = e.StateLeft
 		e.AttackCooldown = 1.5
 		e.Velocity = protocol.Vec2{}
 		return

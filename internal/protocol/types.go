@@ -195,6 +195,14 @@ type DashEffect struct {
 	StartTick uint64
 }
 
+type HitEffect struct {
+	ID, TargetID EntityID
+	Position     Vec2
+	Damage       float32
+	Tick         uint64
+	Heavy        bool
+}
+
 type Snapshot struct {
 	Tick        uint64
 	Players     []PlayerState
@@ -202,6 +210,7 @@ type Snapshot struct {
 	Projectiles []ProjectileState
 	Traps       []TrapState
 	Dashes      []DashEffect
+	Hits        []HitEffect
 	Doors       []DoorState
 	Rooms       []RoomState
 	Fountains   []FountainState

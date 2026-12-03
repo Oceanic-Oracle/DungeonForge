@@ -60,15 +60,12 @@ func (w *World) attack(p *Player) error {
 	}
 	p.AttackCooldown = definition.AttackCooldown
 	if p.Class == protocol.Guardian {
-		for _, e := range w.Enemies {
-			if e.Dead {
-				continue
-			}
-			offset := e.Position.Sub(p.Position)
-			if offset.Length() <= definition.AttackRange+e.Radius && offset.Normalize().Dot(direction) > .25 && w.Dungeon.LineClear(p.Position, e.Position) {
-				w.damageEnemy(e, damage, p.ID)
-			}
-		}
+		p.AttackPending = true
+		p.AttackHitDone = false
+		p.AttackDuration = .6
+		p.AttackStateLeft = .6
+		p.AttackDamage = damage
+		p.AttackAim = direction
 		return nil
 	}
 	kind := protocol.Arrow

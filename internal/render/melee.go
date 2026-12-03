@@ -16,8 +16,19 @@ func (r *Renderer) drawMeleeWeapon(position rl.Vector3, yaw, side, progress floa
 	hilt := rl.Vector3Add(position, rl.Vector3Add(rl.Vector3Scale(right, side), rl.Vector3{Y: .85}))
 	direction := rl.Vector3{Y: 1}
 	if attacking {
+		hilt = rl.Vector3Add(hilt, rl.Vector3Scale(forward, view.AttackLunge(progress)))
 		angle := view.MeleeSwing(progress)
 		direction = rl.Vector3Add(rl.Vector3Scale(rl.Vector3{Y: 1}, float32(math.Cos(float64(angle)))), rl.Vector3Scale(forward, float32(math.Sin(float64(angle)))))
+		if progress > .3 && progress < .78 {
+			for index := 1; index <= 3; index++ {
+				previous := progress - float32(index)*.045
+				trailAngle := view.MeleeSwing(previous)
+				trailDirection := rl.Vector3Add(rl.Vector3Scale(rl.Vector3{Y: 1}, float32(math.Cos(float64(trailAngle)))), rl.Vector3Scale(forward, float32(math.Sin(float64(trailAngle)))))
+				ghost := tint
+				ghost.A = uint8(70 - index*15)
+				rl.DrawCylinderEx(hilt, rl.Vector3Add(hilt, rl.Vector3Scale(trailDirection, 1.25)), .09, .025, 4, ghost)
+			}
+		}
 	}
 	tip := rl.Vector3Add(hilt, rl.Vector3Scale(direction, 1.25))
 	rl.DrawCylinderEx(hilt, tip, .075, .035, 6, tint)

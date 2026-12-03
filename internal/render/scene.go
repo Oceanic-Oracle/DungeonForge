@@ -3,6 +3,7 @@ package render
 import (
 	"fmt"
 	"image/color"
+	"math"
 	"time"
 
 	"dungeonforge/internal/dungeon"
@@ -28,6 +29,9 @@ type Renderer struct {
 	distance            float32
 	attackStarted       map[protocol.EntityID]time.Time
 	playerAttackStarted map[protocol.EntityID]time.Time
+	lastLocalHit        protocol.EntityID
+	shakeUntil          time.Time
+	shakeStrength       float32
 }
 
 func New() *Renderer {
@@ -87,6 +91,13 @@ func (r *Renderer) UpdateCamera(snapshot protocol.Snapshot, localID protocol.Ent
 	offset := rl.Vector3{X: r.distance * .48, Y: r.distance * .82, Z: r.distance * .67}
 	r.camera.Target = r.cameraTarget
 	r.camera.Position = rl.Vector3Add(r.cameraTarget, offset)
+	if time.Now().Before(r.shakeUntil) {
+		fade := float32(time.Until(r.shakeUntil).Seconds()) / .2
+		phase := float64(time.Now().UnixNano()) / 18000000
+		shake := rl.Vector3{X: float32(math.Sin(phase)) * r.shakeStrength * fade, Y: float32(math.Cos(phase*1.3)) * r.shakeStrength * fade}
+		r.camera.Position = rl.Vector3Add(r.camera.Position, shake)
+		r.camera.Target = rl.Vector3Add(r.camera.Target, shake)
+	}
 }
 func (r *Renderer) MouseGround() protocol.Vec2 {
 	ray := rl.GetMouseRay(rl.GetMousePosition(), r.camera)
@@ -118,6 +129,7 @@ func (r *Renderer) Movement() protocol.Vec2 {
 }
 
 func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, aim protocol.Vec2, messages []string, menu bool, status string) {
+	r.registerHitFeedback(snapshot, localID)
 	rl.BeginDrawing()
 	rl.ClearBackground(color.RGBA{R: 12, G: 15, B: 22, A: 255})
 	rl.BeginMode3D(r.camera)
@@ -127,10 +139,13 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	r.drawFountains(snapshot)
 	r.drawTraps(snapshot, localID)
 	r.drawEntities(snapshot)
+	r.drawHitEffects3D(snapshot)
 	r.drawAim(aim)
 	rl.EndMode3D()
 	r.drawHealthBars(snapshot)
+	r.drawDamageNumbers(snapshot, localID)
 	r.drawHUD(snapshot, localID, messages, status)
+	r.drawHitOverlay(snapshot, localID)
 	if menu {
 		r.drawMenu()
 	}

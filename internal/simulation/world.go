@@ -25,6 +25,12 @@ type Player struct {
 	Dead                    bool
 	Cooldowns               map[protocol.AbilitySlot]float32
 	AttackCooldown          float32
+	AttackPending           bool
+	AttackHitDone           bool
+	AttackStateLeft         float32
+	AttackDuration          float32
+	AttackDamage            float32
+	AttackAim               protocol.Vec2
 	DashCooldown            float32
 	ShieldUntil             float32
 	DamageBuffUntil         float32
@@ -60,6 +66,8 @@ type Enemy struct {
 	TargetCooldown            float32
 	AttackCooldown            float32
 	AttackPending             bool
+	AttackHitDone             bool
+	AttackDuration            float32
 	DodgeCooldown             float32
 	StunCooldown              float32
 	AttackStuns               bool
@@ -105,6 +113,7 @@ type World struct {
 	Projectiles map[protocol.EntityID]*Projectile
 	Traps       map[protocol.EntityID]*Trap
 	DashEffects []protocol.DashEffect
+	HitEffects  []protocol.HitEffect
 	Victory     bool
 	Checkpoint  protocol.Vec2
 
@@ -239,6 +248,7 @@ func (w *World) Step(dt float32) {
 	w.Tick++
 	w.Time = float32(w.Tick) * config.FixedDelta
 	w.updateDashEffects()
+	w.updateHitEffects()
 	w.updatePlayers(dt)
 	w.updateRoomActivation()
 	w.updateEnemies(dt)
@@ -266,9 +276,11 @@ func (w *World) updatePlayers(dt float32) {
 			}
 		}
 		if p.Dead {
+			p.AttackPending = false
 			p.Velocity = protocol.Vec2{}
 			continue
 		}
+		w.updatePlayerMelee(p, dt)
 		p.InputAge += dt
 		controlled := p.SlowUntil > w.Time || p.RootedUntil > w.Time || p.StunnedUntil > w.Time
 		if p.WasControlled && !controlled {
@@ -523,7 +535,7 @@ func (w *World) sortedPlayers() []*Player {
 }
 
 func (w *World) Snapshot() protocol.Snapshot {
-	s := protocol.Snapshot{Tick: w.Tick, Victory: w.Victory, Dashes: append([]protocol.DashEffect(nil), w.DashEffects...)}
+	s := protocol.Snapshot{Tick: w.Tick, Victory: w.Victory, Dashes: append([]protocol.DashEffect(nil), w.DashEffects...), Hits: append([]protocol.HitEffect(nil), w.HitEffects...)}
 	for _, p := range w.sortedPlayers() {
 		s.Players = append(s.Players, playerState(p))
 	}
@@ -577,7 +589,9 @@ func (w *World) damagePlayer(p *Player, damage float32) {
 	if p.ShieldUntil > w.Time {
 		damage *= .4
 	}
+	before := p.Resources.HP
 	p.Resources.HP = max32(0, p.Resources.HP-damage)
+	w.recordHit(p.ID, p.Position, before-p.Resources.HP)
 	if p.Resources.HP == 0 {
 		p.Dead = true
 		p.Velocity = protocol.Vec2{}
@@ -589,7 +603,9 @@ func (w *World) damageEnemy(e *Enemy, damage float32, source protocol.EntityID) 
 	if e.Dead {
 		return
 	}
+	before := e.HP
 	e.HP = max32(0, e.HP-damage)
+	w.recordHit(e.ID, e.Position, before-e.HP)
 	e.Threat[source] += damage
 	if e.HP == 0 {
 		e.Dead = true
