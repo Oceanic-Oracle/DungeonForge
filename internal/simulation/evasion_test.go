@@ -8,24 +8,41 @@ import (
 	"testing"
 )
 
-func TestEnemyAttemptsPerpendicularDodge(t *testing.T) {
+func TestEnemyDashDodgesProjectile(t *testing.T) {
 	w, _ := newTestWorld(t, protocol.Guardian)
-	enemy := &Enemy{ID: 1, Position: protocol.Vec2{}, Radius: .55}
+	enemy := &Enemy{ID: 1, Position: protocol.Vec2{}, Radius: .55, HP: 100, MaxHP: 100}
 	w.Projectiles[5] = &Projectile{ID: 5, Position: protocol.Vec2{X: -3}, Velocity: protocol.Vec2{X: 10}, Radius: .18}
 	direction := w.evadeDirection(enemy, config.FixedDelta)
 	if direction.Y == 0 || direction.X != 0 {
 		t.Fatalf("dodge is not perpendicular: %+v", direction)
 	}
-	if enemy.DodgeTime <= 0 || enemy.DodgeCooldown <= 0 {
-		t.Fatal("dodge is not limited")
+	if enemy.Position.Length() < 2 {
+		t.Fatalf("dodge was too slow: %+v", enemy.Position)
 	}
-	w.Projectiles[6] = &Projectile{ID: 6, Position: protocol.Vec2{X: -3}, Velocity: protocol.Vec2{X: 10}, Radius: .18, Hostile: true}
-	w.Projectiles = map[protocol.EntityID]*Projectile{6: w.Projectiles[6]}
-	if got := w.evadeDirection(enemy, config.FixedDelta); got != direction {
-		t.Fatal("active dodge was not continuous")
+	if enemy.DodgeCooldown <= 0 || len(w.DashEffects) != 1 {
+		t.Fatal("dash dodge is not limited or visible")
+	}
+	if got := w.evadeDirection(enemy, config.FixedDelta); got != (protocol.Vec2{}) {
+		t.Fatal("dodge ignored cooldown")
 	}
 }
-
+func TestLowHealthEnemyDodgesFarther(t *testing.T) {
+	w, _ := newTestWorld(t, protocol.Guardian)
+	enemy := &Enemy{ID: 1, Position: protocol.Vec2{}, Radius: .55, HP: 20, MaxHP: 100}
+	w.Projectiles[5] = &Projectile{ID: 5, Position: protocol.Vec2{X: -3}, Velocity: protocol.Vec2{X: 10}, Radius: .18}
+	w.evadeDirection(enemy, config.FixedDelta)
+	if enemy.Position.Length() < 3 {
+		t.Fatalf("low health dash too short: %+v", enemy.Position)
+	}
+}
+func TestEnemyIgnoresProjectileFromAnotherEnemy(t *testing.T) {
+	w, _ := newTestWorld(t, protocol.Guardian)
+	enemy := &Enemy{ID: 2, Position: protocol.Vec2{}, Radius: .55}
+	w.Projectiles[6] = &Projectile{ID: 6, Position: protocol.Vec2{X: -3}, Velocity: protocol.Vec2{X: 10}, Radius: .18, Hostile: true}
+	if direction := w.evadeDirection(enemy, config.FixedDelta); direction != (protocol.Vec2{}) {
+		t.Fatalf("enemy dodged friendly projectile: %+v", direction)
+	}
+}
 func TestArcherPlacesTrapUnderSelf(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Guardian)
 	room := w.Dungeon.Room("hall")
@@ -49,13 +66,4 @@ func TestArcherPlacesTrapUnderSelf(t *testing.T) {
 		}
 	}
 	t.Fatal("archer never placed trap")
-}
-
-func TestEnemyIgnoresProjectileFromAnotherEnemy(t *testing.T) {
-	w, _ := newTestWorld(t, protocol.Guardian)
-	enemy := &Enemy{ID: 2, Position: protocol.Vec2{}, Radius: .55}
-	w.Projectiles[6] = &Projectile{ID: 6, Position: protocol.Vec2{X: -3}, Velocity: protocol.Vec2{X: 10}, Radius: .18, Hostile: true}
-	if direction := w.evadeDirection(enemy, config.FixedDelta); direction != (protocol.Vec2{}) {
-		t.Fatalf("enemy dodged a hostile-to-player projectile: %+v", direction)
-	}
 }

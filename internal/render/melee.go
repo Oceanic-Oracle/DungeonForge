@@ -40,7 +40,7 @@ func (r *Renderer) guardianAttackProgress(player protocol.PlayerState) (float32,
 	if !ok {
 		return 0, false
 	}
-	progress := float32(time.Since(start).Seconds()) / .32
+	progress := float32(time.Since(start).Seconds()) / .6
 	if progress >= 1 {
 		delete(r.playerAttackStarted, player.ID)
 		return 1, false

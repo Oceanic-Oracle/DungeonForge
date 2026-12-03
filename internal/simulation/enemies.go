@@ -23,6 +23,12 @@ func (w *World) updateEnemies(dt float32) {
 		if e.DodgeCooldown > 0 {
 			e.DodgeCooldown -= dt
 		}
+		if e.GapDashCooldown > 0 {
+			e.GapDashCooldown -= dt
+		}
+		if e.HealCooldown > 0 {
+			e.HealCooldown -= dt
+		}
 		e.TargetCooldown -= dt
 		if e.State == "stunned" {
 			e.StateLeft -= dt
@@ -37,9 +43,12 @@ func (w *World) updateEnemies(dt float32) {
 			e.Velocity = protocol.Vec2{}
 			continue
 		}
-		if e.Kind == protocol.SkeletonArcher {
+		switch e.Kind {
+		case protocol.SkeletonArcher:
 			w.updateArcher(e, target, dt)
-		} else {
+		case protocol.SkeletonCleric:
+			w.updateCleric(e, target, dt)
+		default:
 			w.updateWarrior(e, target, dt)
 		}
 	}
@@ -102,13 +111,30 @@ func (w *World) updateWarrior(e *Enemy, target *Player, dt float32) {
 	if distance < 1.75 && e.AttackCooldown <= 0 && w.Dungeon.LineClear(e.Position, target.Position) {
 		e.AttackPending = true
 		e.State = "attack"
-		e.StateLeft = .35
-		e.AttackCooldown = 1.25
+		e.StateLeft = .65
+		e.AttackCooldown = 1.5
 		e.Velocity = protocol.Vec2{}
 		return
 	}
 	direction := target.Position.Sub(e.Position).Normalize()
 	e.State = "move"
+	if distance > 3 && distance < 10 && w.Dungeon.LineClear(e.Position, target.Position) {
+		e.ChaseTime += dt
+	} else {
+		e.ChaseTime = 0
+	}
+	if e.ChaseTime > .65 && e.GapDashCooldown <= 0 {
+		dashDistance := min32(4, distance-1.4)
+		old := e.Position
+		e.Position = w.Dungeon.Move(old, direction.Mul(dashDistance), e.Radius)
+		if e.Position.Distance(old) > .5 {
+			w.recordDash(e.ID, old, e.Position)
+			e.GapDashCooldown = 4
+			e.ChaseTime = 0
+			e.State = "dash"
+			return
+		}
+	}
 	if dodge := w.evadeDirection(e, dt); dodge != (protocol.Vec2{}) {
 		direction = dodge
 		speed *= 1.25

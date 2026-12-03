@@ -6,10 +6,6 @@ import (
 )
 
 func (w *World) evadeDirection(enemy *Enemy, dt float32) protocol.Vec2 {
-	if enemy.DodgeTime > 0 {
-		enemy.DodgeTime -= dt
-		return enemy.DodgeDirection
-	}
 	if enemy.DodgeCooldown > 0 {
 		return protocol.Vec2{}
 	}
@@ -25,11 +21,11 @@ func (w *World) evadeDirection(enemy *Enemy, dt float32) protocol.Vec2 {
 			continue
 		}
 		time := offset.Dot(projectile.Velocity) / speedSquared
-		if time < 0 || time > .7 || time >= bestTime {
+		if time < 0 || time > .9 || time >= bestTime {
 			continue
 		}
 		closest := projectile.Position.Add(projectile.Velocity.Mul(time))
-		if closest.Distance(enemy.Position) > enemy.Radius+projectile.Radius+.55 {
+		if closest.Distance(enemy.Position) > enemy.Radius+projectile.Radius+.65 {
 			continue
 		}
 		if threat == nil || time < bestTime || time == bestTime && projectile.ID < threat.ID {
@@ -47,11 +43,24 @@ func (w *World) evadeDirection(enemy *Enemy, dt float32) protocol.Vec2 {
 		side = -1
 	}
 	direction := threat.Velocity.Normalize().Perp().Mul(side)
-	if w.Dungeon.Move(enemy.Position, direction.Mul(.6), enemy.Radius).Distance(enemy.Position) < .1 {
-		direction = direction.Mul(-1)
+	lowHealth := enemy.MaxHP > 0 && enemy.HP/enemy.MaxHP < .35
+	distance := float32(2.6)
+	cooldown := float32(2.4)
+	if lowHealth {
+		distance = 3.4
+		cooldown = 1.4
 	}
-	enemy.DodgeDirection = direction
-	enemy.DodgeTime = .18
-	enemy.DodgeCooldown = .75
+	old := enemy.Position
+	next := w.Dungeon.Move(old, direction.Mul(distance), enemy.Radius)
+	if next.Distance(old) < .5 {
+		direction = direction.Mul(-1)
+		next = w.Dungeon.Move(old, direction.Mul(distance), enemy.Radius)
+	}
+	if next.Distance(old) < .5 {
+		return protocol.Vec2{}
+	}
+	enemy.Position = next
+	enemy.DodgeCooldown = cooldown
+	w.recordDash(enemy.ID, old, next)
 	return direction
 }

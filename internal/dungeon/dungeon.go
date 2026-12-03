@@ -67,13 +67,13 @@ func Standard() *Dungeon {
 		}},
 		{ID: "fountain", Name: "Тихий источник", Bounds: Rect{Min: protocol.Vec2{X: -7, Y: 38}, Max: protocol.Vec2{X: 7, Y: 50}}, State: RoomCleared},
 		{ID: "gallery", Name: "Галерея стрел", Bounds: Rect{Min: protocol.Vec2{X: -10, Y: 58}, Max: protocol.Vec2{X: 10, Y: 76}}, DoorIDs: []string{"gallery_in", "gallery_out"}, Spawns: []Spawn{
-			{Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: 0, Y: 65}}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: -5, Y: 71}}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: 5, Y: 72}},
+			{Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: -2, Y: 65}}, {Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: 2, Y: 67}}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: -5, Y: 71}}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: 5, Y: 72}}, {Kind: protocol.SkeletonCleric, Position: protocol.Vec2{X: 0, Y: 73}},
 		}},
 		{ID: "crypt", Name: "Склеп", Bounds: Rect{Min: protocol.Vec2{X: -10, Y: 84}, Max: protocol.Vec2{X: 10, Y: 102}}, DoorIDs: []string{"crypt_in", "crypt_out"}, Spawns: []Spawn{
-			{Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: -4, Y: 91}}, {Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: 4, Y: 93}}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: -5, Y: 98}}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: 5, Y: 98}},
+			{Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: -4, Y: 91}}, {Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: 4, Y: 93}}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: -5, Y: 98}}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: 5, Y: 98}}, {Kind: protocol.SkeletonCleric, Position: protocol.Vec2{X: 0, Y: 99}},
 		}},
 		{ID: "throne", Name: "Тронный зал", Bounds: Rect{Min: protocol.Vec2{X: -12, Y: 110}, Max: protocol.Vec2{X: 12, Y: 132}}, Final: true, DoorIDs: []string{"throne_in"}, Spawns: []Spawn{
-			{Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: -5, Y: 118}, Elite: true}, {Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: 5, Y: 118}, Elite: true}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: -6, Y: 126}, Elite: true}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: 6, Y: 126}, Elite: true}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: 0, Y: 128}, Elite: true},
+			{Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: -5, Y: 118}, Elite: true}, {Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: 5, Y: 118}, Elite: true}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: -6, Y: 126}, Elite: true}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: 6, Y: 126}, Elite: true}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: 0, Y: 128}, Elite: true}, {Kind: protocol.SkeletonCleric, Position: protocol.Vec2{X: 0, Y: 123}, Elite: true},
 		}},
 	}
 	d.Corridors = []Rect{

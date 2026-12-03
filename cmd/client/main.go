@@ -196,7 +196,7 @@ func main() {
 				if rl.IsMouseButtonPressed(rl.MouseButtonLeft) {
 					send(protocol.ActionAttack, "", 0)
 				}
-				if rl.IsKeyPressed(rl.KeySpace) {
+				if rl.IsKeyPressed(rl.KeySpace) || rl.IsKeyPressed(rl.KeyLeftShift) || rl.IsKeyPressed(rl.KeyRightShift) {
 					send(protocol.ActionDash, "", 0)
 				}
 				if rl.IsKeyPressed(rl.KeyQ) {

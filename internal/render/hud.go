@@ -117,7 +117,7 @@ func (r *Renderer) drawAbilities(local protocol.PlayerState) {
 			rl.DrawText(fmt.Sprintf("%.1fs", cooldown), x+48, y+48, 20, color.RGBA{R: 245, G: 145, B: 75, A: 255})
 		}
 	}
-	rl.DrawText("LMB attack | Space dash | F fountain | Esc menu", 400, y+78, 17, white)
+	rl.DrawText("LMB attack | Space/Shift dash | E ability | F fountain | Esc menu", 400, y+78, 17, white)
 }
 func (r *Renderer) drawUpgrade() {
 	rl.DrawRectangle(250, 155, 800, 205, color.RGBA{R: 18, G: 23, B: 35, A: 245})

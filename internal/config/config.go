@@ -61,6 +61,7 @@ var Classes = map[protocol.ClassID]Class{
 type Monster struct{ MaxHP, Speed, Damage, Radius float32 }
 
 var Monsters = map[protocol.EnemyKind]Monster{
-	protocol.SkeletonWarrior: {MaxHP: 75, Speed: 3.2, Damage: 16, Radius: .55},
-	protocol.SkeletonArcher:  {MaxHP: 60, Speed: 3.5, Damage: 12, Radius: .5},
+	protocol.SkeletonWarrior: {MaxHP: 120, Speed: 3.4, Damage: 20, Radius: .55},
+	protocol.SkeletonArcher:  {MaxHP: 90, Speed: 3.7, Damage: 15, Radius: .5},
+	protocol.SkeletonCleric:  {MaxHP: 95, Speed: 3.3, Damage: 11, Radius: .5},
 }

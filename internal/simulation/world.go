@@ -60,8 +60,11 @@ type Enemy struct {
 	AttackCooldown            float32
 	AttackPending             bool
 	DodgeCooldown             float32
-	DodgeTime                 float32
-	DodgeDirection            protocol.Vec2
+	GapDashCooldown           float32
+	ChaseTime                 float32
+	HealCooldown              float32
+	HealCharges               int
+	HealTargetID              protocol.EntityID
 }
 
 type Projectile struct {
@@ -339,6 +342,10 @@ func (w *World) startRoom(room *dungeon.Room) {
 		if spawn.Kind == protocol.SkeletonArcher {
 			e.Brain = ai.NewArcherBrain(w.seed + int64(e.ID)*7919)
 		}
+		if spawn.Kind == protocol.SkeletonCleric {
+			e.HealCharges = 3
+			e.HealCooldown = 1.5
+		}
 		w.Enemies[e.ID] = e
 	}
 	w.emit(protocol.Event{Kind: protocol.EventCombatStart, RoomID: room.ID, Text: "Combat started: " + room.Name})
@@ -522,7 +529,7 @@ func (w *World) Snapshot() protocol.Snapshot {
 	}
 	sort.Slice(enemies, func(i, j int) bool { return enemies[i].ID < enemies[j].ID })
 	for _, e := range enemies {
-		s.Enemies = append(s.Enemies, protocol.EnemyState{ID: e.ID, RoomID: e.RoomID, Kind: e.Kind, Position: e.Position, Velocity: e.Velocity, Aim: e.Aim, HP: e.HP, MaxHP: e.MaxHP, State: e.State, TargetID: e.TargetID, Dead: e.Dead, SlowUntil: e.SlowUntil})
+		s.Enemies = append(s.Enemies, protocol.EnemyState{ID: e.ID, RoomID: e.RoomID, Kind: e.Kind, Position: e.Position, Velocity: e.Velocity, Aim: e.Aim, HP: e.HP, MaxHP: e.MaxHP, State: e.State, TargetID: e.TargetID, HealTargetID: e.HealTargetID, Dead: e.Dead, SlowUntil: e.SlowUntil})
 	}
 	for _, p := range w.Projectiles {
 		s.Projectiles = append(s.Projectiles, protocol.ProjectileState{ID: p.ID, Kind: p.Kind, OwnerID: p.OwnerID, Hostile: p.Hostile, Position: p.Position, Velocity: p.Velocity, Radius: p.Radius, Life: p.Life})

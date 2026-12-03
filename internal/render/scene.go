@@ -211,6 +211,9 @@ func (r *Renderer) drawTelegraphs(snapshot protocol.Snapshot) {
 			rl.DrawCircle3D(worldPosition(enemy.Aim, .12), .65, rl.Vector3{X: 1}, 90, color.RGBA{R: 240, G: 100, B: 45, A: 220})
 		case "retreat":
 			rl.DrawCircle3D(origin, .9, rl.Vector3{X: 1}, 90, color.RGBA{R: 240, G: 160, B: 45, A: 180})
+		case "heal":
+			rl.DrawCircle3D(origin, 1.1, rl.Vector3{X: 1}, 90, color.RGBA{R: 80, G: 230, B: 145, A: 220})
+			rl.DrawCircle3D(worldPosition(enemy.Aim, .15), 1.2, rl.Vector3{X: 1}, 90, color.RGBA{R: 110, G: 250, B: 170, A: 220})
 		case "stunned":
 			rl.DrawCircle3D(origin, 1, rl.Vector3{X: 1}, 90, color.RGBA{R: 90, G: 170, B: 250, A: 255})
 		}
@@ -273,6 +276,11 @@ func (r *Renderer) drawPlayer(player protocol.PlayerState, tick uint64) {
 		r.drawMeleeWeapon(position, yaw, -.55, progress, attacking, color.RGBA{R: 220, G: 220, B: 225, A: 255})
 	} else {
 		r.geometry.Draw(ShapeCylinder, rl.Vector3Add(position, rl.Vector3{Y: .7}), rl.Vector3{X: 1, Y: 1.3, Z: 1}, yaw, tint)
+		if player.Class == protocol.Ranger {
+			r.drawArcherBow(position, yaw, "")
+		} else {
+			r.drawHealingStaff(position, yaw, player.DamageBuffUntil > float32(tick)/30)
+		}
 	}
 	r.geometry.Draw(ShapeSphere, rl.Vector3Add(position, rl.Vector3{Y: 1.65}), rl.Vector3{X: .72, Y: .72, Z: .72}, 0, tint)
 	if player.ShieldUntil > float32(tick)/30 {
@@ -296,6 +304,11 @@ func (r *Renderer) drawEnemy(enemy protocol.EnemyState) {
 		r.drawArcherBow(position, yaw, enemy.State)
 		return
 	}
+	if enemy.Kind == protocol.SkeletonCleric {
+		r.geometry.Draw(ShapeCylinder, rl.Vector3Add(position, rl.Vector3{Y: .55}), rl.Vector3{X: .95, Y: 1.0, Z: .95}, yaw, color.RGBA{R: 45, G: 120, B: 95, A: 255})
+		r.drawHealingStaff(position, yaw, enemy.State == "heal")
+		return
+	}
 	progress := float32(0)
 	attacking := enemy.State == "attack"
 	if attacking {
@@ -304,7 +317,7 @@ func (r *Renderer) drawEnemy(enemy protocol.EnemyState) {
 			start = time.Now()
 			r.attackStarted[enemy.ID] = start
 		}
-		progress = float32(time.Since(start).Seconds()) / .35
+		progress = float32(time.Since(start).Seconds()) / .65
 	} else {
 		delete(r.attackStarted, enemy.ID)
 	}

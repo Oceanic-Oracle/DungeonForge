@@ -125,6 +125,7 @@ type EnemyKind string
 const (
 	SkeletonWarrior EnemyKind = "warrior"
 	SkeletonArcher  EnemyKind = "archer"
+	SkeletonCleric  EnemyKind = "cleric"
 )
 
 type EnemyState struct {
@@ -135,6 +136,7 @@ type EnemyState struct {
 	HP, MaxHP               float32
 	State                   string
 	TargetID                EntityID
+	HealTargetID            EntityID
 	Dead                    bool
 	SlowUntil               float32
 }

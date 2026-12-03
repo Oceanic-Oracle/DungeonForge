@@ -35,7 +35,7 @@ func NewPrimitiveGeometry() *PrimitiveGeometry {
 func (g *PrimitiveGeometry) Draw(shape Shape, position, scale rl.Vector3, yaw float32, tint color.RGBA) {
 	material := g.material
 	material.GetMap(rl.MapDiffuse).Color = tint
-	transform := rl.MatrixMultiply(rl.MatrixScale(scale.X, scale.Y, scale.Z), rl.MatrixRotateY(yaw))
+	transform := rl.MatrixMultiply(rl.MatrixScale(scale.X, scale.Y, scale.Z), rl.MatrixRotateY(-yaw))
 	transform = rl.MatrixMultiply(transform, rl.MatrixTranslate(position.X, position.Y, position.Z))
 	rl.DrawMesh(g.meshes[shape], material, transform)
 }
