@@ -38,3 +38,27 @@ func (r *Renderer) drawQuiver(base rl.Vector3, yaw float32, tint color.RGBA) {
 		rl.DrawCylinderEx(position, rl.Vector3Add(position, rl.Vector3{Y: .38}), .025, .025, 5, color.RGBA{R: 210, G: 180, B: 105, A: 255})
 	}
 }
+func motionPhase(velocity protocol.Vec2, id protocol.EntityID) float32 {
+	if velocity.Length() < .1 {
+		return 0
+	}
+	return float32(time.Now().UnixNano())/110000000 + float32(id)
+}
+func (r *Renderer) drawVoxelLimb(base rl.Vector3, yaw, side, hipY, footY, phase, width float32, tint color.RGBA) {
+	hip := modelPoint(base, yaw, side, hipY, 0)
+	knee := modelPoint(base, yaw, side, (hipY+footY)*.52, phase*.12)
+	foot := modelPoint(base, yaw, side, footY, phase*.28)
+	rl.DrawCylinderEx(hip, knee, width, width, 4, tint)
+	rl.DrawCylinderEx(knee, foot, width*.85, width*.85, 4, tint)
+	r.modelCube(base, yaw, side, (hipY+footY)*.52, phase*.12, width*2.2, width*2.2, width*2.2, tint)
+}
+func (r *Renderer) drawModelLegs(base rl.Vector3, yaw float32, velocity protocol.Vec2, id protocol.EntityID, tint color.RGBA, width float32) {
+	left, right := view.GaitOffsets(motionPhase(velocity, id))
+	r.drawVoxelLimb(base, yaw, -.16, .7, .1, left, width, tint)
+	r.drawVoxelLimb(base, yaw, .16, .7, .1, right, width, tint)
+}
+func (r *Renderer) drawSkeletonArms(base rl.Vector3, yaw float32, velocity protocol.Vec2, id protocol.EntityID) {
+	left, right := view.GaitOffsets(motionPhase(velocity, id))
+	r.drawVoxelLimb(base, yaw, -.37, 1.28, .76, right, .055, boneColor)
+	r.drawVoxelLimb(base, yaw, .37, 1.28, .76, left, .055, boneColor)
+}

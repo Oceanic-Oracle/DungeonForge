@@ -20,7 +20,7 @@ func (r *Renderer) drawPlayerModel(player protocol.PlayerState, tick uint64) {
 	case protocol.Guardian:
 		r.drawGuardianModel(base, yaw, tint, player)
 	case protocol.Ranger:
-		r.drawRangerModel(base, yaw, tint)
+		r.drawRangerModel(base, yaw, tint, player.Velocity, player.ID)
 	case protocol.Cleric:
 		r.drawClericModel(base, yaw, tint, player.DamageBuffUntil > float32(tick)/30)
 	}
@@ -37,10 +37,7 @@ func (r *Renderer) drawPlayerModel(player protocol.PlayerState, tick uint64) {
 func (r *Renderer) drawGuardianModel(base rl.Vector3, yaw float32, tint color.RGBA, player protocol.PlayerState) {
 	metal := color.RGBA{R: 85, G: 115, B: 150, A: 255}
 	darkMetal := color.RGBA{R: 45, G: 55, B: 70, A: 255}
-	for _, side := range []float32{-.18, .18} {
-		r.modelCube(base, yaw, side, .22, 0, .22, .35, .3, darkMetal)
-		r.modelCube(base, yaw, side, .55, 0, .18, .45, .22, metal)
-	}
+	r.drawModelLegs(base, yaw, player.Velocity, player.ID, darkMetal, .1)
 	r.modelCube(base, yaw, 0, 1.03, 0, .8, .72, .5, tint)
 	r.modelCube(base, yaw, 0, .76, .02, .84, .13, .53, color.RGBA{R: 160, G: 125, B: 65, A: 255})
 	for _, side := range []float32{-.49, .49} {
@@ -57,13 +54,10 @@ func (r *Renderer) drawGuardianModel(base rl.Vector3, yaw float32, tint color.RG
 	progress, attacking := r.guardianAttackProgress(player)
 	r.drawMeleeWeapon(base, yaw, -.58, progress, attacking, color.RGBA{R: 225, G: 225, B: 230, A: 255})
 }
-func (r *Renderer) drawRangerModel(base rl.Vector3, yaw float32, tint color.RGBA) {
+func (r *Renderer) drawRangerModel(base rl.Vector3, yaw float32, tint color.RGBA, velocity protocol.Vec2, id protocol.EntityID) {
 	leather := color.RGBA{R: 85, G: 65, B: 45, A: 255}
 	skin := color.RGBA{R: 195, G: 150, B: 110, A: 255}
-	for _, side := range []float32{-.17, .17} {
-		r.modelCube(base, yaw, side, .25, 0, .18, .45, .22, leather)
-		r.modelCube(base, yaw, side, .62, 0, .16, .4, .18, color.RGBA{R: 60, G: 90, B: 55, A: 255})
-	}
+	r.drawModelLegs(base, yaw, velocity, id, leather, .09)
 	r.modelCube(base, yaw, 0, 1.05, 0, .66, .68, .42, tint)
 	r.modelCube(base, yaw, 0, 1.02, -.245, .58, .78, .08, color.RGBA{R: 35, G: 100, B: 55, A: 255})
 	r.modelCube(base, yaw, 0, .78, .02, .7, .12, .45, leather)

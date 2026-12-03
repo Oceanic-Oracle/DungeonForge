@@ -31,7 +31,7 @@ type Renderer struct {
 }
 
 func New() *Renderer {
-	r := &Renderer{geometry: NewPrimitiveGeometry(), dungeon: dungeon.Standard(), interpolation: view.NewInterpolator(), distance: 21, attackStarted: make(map[protocol.EntityID]time.Time), playerAttackStarted: make(map[protocol.EntityID]time.Time)}
+	r := &Renderer{geometry: NewPrimitiveGeometry(), dungeon: dungeon.Standard(), interpolation: view.NewInterpolator(), distance: 19, attackStarted: make(map[protocol.EntityID]time.Time), playerAttackStarted: make(map[protocol.EntityID]time.Time)}
 	r.camera = rl.NewCamera3D(rl.Vector3{X: 10, Y: 17, Z: 14}, rl.Vector3{}, rl.Vector3{Y: 1}, 48, rl.CameraPerspective)
 	return r
 }
@@ -153,6 +153,7 @@ func (r *Renderer) drawDungeon(snapshot protocol.Snapshot) {
 		size := room.Bounds.Max.Sub(room.Bounds.Min)
 		r.geometry.Draw(ShapeCube, worldPosition(center, -.2), rl.Vector3{X: size.X, Y: .35, Z: size.Y}, 0, tint)
 		r.roomWalls(room)
+		r.drawRoomDecor(room)
 	}
 	for _, corridor := range r.dungeon.Corridors {
 		center := corridor.Center()
