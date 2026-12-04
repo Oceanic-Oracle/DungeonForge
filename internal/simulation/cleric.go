@@ -63,12 +63,7 @@ func (w *World) updateCleric(cleric *Enemy, target *Player, dt float32) {
 		speed *= .45
 	}
 	cleric.State = "move"
-	if dodge := w.evadeDirection(cleric, dt); dodge != (protocol.Vec2{}) {
-		direction = dodge
-		cleric.State = "dodge"
-	} else {
-		cleric.Position = w.Dungeon.Move(cleric.Position, direction.Mul(speed*dt), cleric.Radius)
-	}
+	cleric.Position = w.Dungeon.Move(cleric.Position, direction.Mul(speed*dt), cleric.Radius)
 	cleric.Velocity = direction.Mul(speed)
 }
 

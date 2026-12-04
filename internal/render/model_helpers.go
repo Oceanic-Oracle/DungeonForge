@@ -22,7 +22,8 @@ func modelBob(velocity protocol.Vec2, id protocol.EntityID) float32 {
 	if velocity.Length() < .1 {
 		return 0
 	}
-	return float32(math.Sin(float64(time.Now().UnixNano())/90000000+float64(id))) * .045
+	phase := motionPhase(velocity, id)
+	return float32(1+math.Cos(float64(phase*2))) * .02
 }
 func (r *Renderer) drawHumanHead(base rl.Vector3, yaw float32, skin color.RGBA) {
 	r.modelCube(base, yaw, 0, 1.58, 0, .46, .46, .42, skin)
@@ -39,10 +40,13 @@ func (r *Renderer) drawQuiver(base rl.Vector3, yaw float32, tint color.RGBA) {
 	}
 }
 func motionPhase(velocity protocol.Vec2, id protocol.EntityID) float32 {
-	if velocity.Length() < .1 {
+	speed := velocity.Length()
+	if speed < .1 {
 		return 0
 	}
-	return float32(time.Now().UnixNano())/110000000 + float32(id)
+	seconds := float64(time.Now().UnixNano()) / float64(time.Second)
+	cadence := 5 + float64(speed)*1.1
+	return float32(seconds*cadence + float64(id))
 }
 func (r *Renderer) drawVoxelLimb(base rl.Vector3, yaw, side, hipY, footY, phase, width float32, tint color.RGBA) {
 	hip := modelPoint(base, yaw, side, hipY, 0)
@@ -52,10 +56,27 @@ func (r *Renderer) drawVoxelLimb(base rl.Vector3, yaw, side, hipY, footY, phase,
 	rl.DrawCylinderEx(knee, foot, width*.85, width*.85, 4, tint)
 	r.modelCube(base, yaw, side, (hipY+footY)*.52, phase*.12, width*2.2, width*2.2, width*2.2, tint)
 }
+func (r *Renderer) drawVoxelLeg(base rl.Vector3, yaw, side, width float32, tint color.RGBA, pose view.StepPose) {
+	const hipY = float32(.7)
+	footY := float32(.08) + pose.Lift*.22
+	footForward := pose.Stride * .32
+	kneeY := (hipY+footY)*.52 + pose.Knee*.06
+	kneeForward := footForward*.35 + pose.Knee*.12
+	hip := modelPoint(base, yaw, side, hipY, 0)
+	knee := modelPoint(base, yaw, side, kneeY, kneeForward)
+	foot := modelPoint(base, yaw, side, footY, footForward)
+	rl.DrawCylinderEx(hip, knee, width, width, 4, tint)
+	rl.DrawCylinderEx(knee, foot, width*.85, width*.85, 4, tint)
+	r.modelCube(base, yaw, side, kneeY, kneeForward, width*2.2, width*2.2, width*2.2, tint)
+	r.modelCube(base, yaw, side, footY, footForward+.06, width*2.4, width*1.4, width*4, tint)
+}
 func (r *Renderer) drawModelLegs(base rl.Vector3, yaw float32, velocity protocol.Vec2, id protocol.EntityID, tint color.RGBA, width float32) {
-	left, right := view.GaitOffsets(motionPhase(velocity, id))
-	r.drawVoxelLimb(base, yaw, -.16, .7, .1, left, width, tint)
-	r.drawVoxelLimb(base, yaw, .16, .7, .1, right, width, tint)
+	left, right := view.StepPose{}, view.StepPose{}
+	if velocity.Length() >= .1 {
+		left, right = view.GaitPose(motionPhase(velocity, id))
+	}
+	r.drawVoxelLeg(base, yaw, -.16, width, tint, left)
+	r.drawVoxelLeg(base, yaw, .16, width, tint, right)
 }
 func (r *Renderer) drawSkeletonArms(base rl.Vector3, yaw float32, velocity protocol.Vec2, id protocol.EntityID) {
 	left, right := view.GaitOffsets(motionPhase(velocity, id))

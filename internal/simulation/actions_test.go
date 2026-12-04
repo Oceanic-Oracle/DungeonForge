@@ -11,7 +11,7 @@ func TestActionSequenceRejectsReplay(t *testing.T) {
 	if err := w.ApplyAction(p.ID, action); err != nil {
 		t.Fatal(err)
 	}
-	p.Resources.Heavy = p.Resources.MaxHeavy
+	p.Resources.Mana = p.Resources.MaxMana
 	p.Cooldowns[protocol.SlotQ] = 0
 	if err := w.ApplyAction(p.ID, action); err == nil {
 		t.Fatal("replayed accepted action")

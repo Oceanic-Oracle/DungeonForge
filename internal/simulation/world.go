@@ -164,7 +164,7 @@ func (w *World) AddPlayer(id protocol.EntityID, name string, classID protocol.Cl
 	}
 	p := &Player{
 		ID: id, Name: name, Class: classID, Position: w.Checkpoint, Aim: protocol.Vec2{Y: 1}, RoomID: w.Dungeon.FindRoom(w.Checkpoint), Level: 1,
-		Resources: protocol.Resources{HP: definition.MaxHP, MaxHP: definition.MaxHP,
+		Resources: protocol.Resources{HP: definition.MaxHP, MaxHP: definition.MaxHP, Mana: definition.MaxMana, MaxMana: definition.MaxMana,
 			Ordinary: definition.Ordinary, MaxOrdinary: definition.Ordinary, Heavy: definition.Heavy, MaxHeavy: definition.Heavy, Dashes: definition.Dashes, MaxDashes: definition.Dashes},
 		Cooldowns: make(map[protocol.AbilitySlot]float32),
 	}
@@ -280,6 +280,8 @@ func (w *World) updatePlayers(dt float32) {
 			p.Velocity = protocol.Vec2{}
 			continue
 		}
+		definition := config.Classes[p.Class]
+		p.Resources.Mana = min32(p.Resources.MaxMana, p.Resources.Mana+definition.ManaRegen*dt)
 		w.updatePlayerMelee(p, dt)
 		p.InputAge += dt
 		controlled := p.SlowUntil > w.Time || p.RootedUntil > w.Time || p.StunnedUntil > w.Time
@@ -414,7 +416,7 @@ func (w *World) checkCombatEnd() {
 				delete(w.Traps, id)
 			}
 		}
-		w.emit(protocol.Event{Kind: protocol.EventCombatEnd, RoomID: room.ID, Text: "Room cleared. Ordinary cells and dashes restored; health was not restored."})
+		w.emit(protocol.Event{Kind: protocol.EventCombatEnd, RoomID: room.ID, Text: "Room cleared. Dashes and Cleric cells restored; health and mana were not restored."})
 		if room.Final {
 			w.Victory = true
 			w.emit(protocol.Event{Kind: protocol.EventVictory, RoomID: room.ID, Text: "Dungeon completed — the party is victorious!"})
@@ -443,6 +445,7 @@ func (w *World) checkGroupWipe() {
 		p.RoomID = w.Dungeon.FindRoom(w.Checkpoint)
 		p.Dead = false
 		p.Resources.HP = p.Resources.MaxHP
+		p.Resources.Mana = p.Resources.MaxMana
 		p.Resources.Ordinary = p.Resources.MaxOrdinary
 		p.Resources.Heavy = p.Resources.MaxHeavy
 		p.Resources.Dashes = p.Resources.MaxDashes
@@ -472,6 +475,7 @@ func (w *World) ActivateFountain(id protocol.EntityID) error {
 			continue
 		}
 		p.Resources.HP = p.Resources.MaxHP
+		p.Resources.Mana = p.Resources.MaxMana
 		p.Resources.Ordinary = p.Resources.MaxOrdinary
 		p.Resources.Heavy = p.Resources.MaxHeavy
 		p.Resources.Dashes = p.Resources.MaxDashes
@@ -481,7 +485,11 @@ func (w *World) ActivateFountain(id protocol.EntityID) error {
 		w.Checkpoint = f.Position
 		f.Active = true
 		w.emit(protocol.Event{Kind: protocol.EventFountain, PlayerID: id, Text: p.Name + " activated the fountain: level gained and resources restored"})
-		w.emit(protocol.Event{Kind: protocol.EventUpgradeOffer, PlayerID: id, TargetID: id, Text: "Choose an upgrade: 1 health, 2 ordinary cell, 3 unlock/improve R"})
+		resource := "ordinary cell"
+		if p.Resources.MaxMana > 0 {
+			resource = "maximum mana"
+		}
+		w.emit(protocol.Event{Kind: protocol.EventUpgradeOffer, PlayerID: id, TargetID: id, Text: fmt.Sprintf("Choose an upgrade: 1 health, 2 %s, 3 unlock/improve R", resource)})
 		return nil
 	}
 	return fmt.Errorf("move closer to the fountain")
@@ -496,8 +504,13 @@ func (w *World) ChooseUpgrade(id protocol.EntityID, choice int) error {
 	case 1:
 		p.Resources.MaxHP += 25
 	case 2:
-		p.Resources.MaxOrdinary++
-		p.Resources.Ordinary++
+		if p.Resources.MaxMana > 0 {
+			p.Resources.MaxMana += 20
+			p.Resources.Mana = min32(p.Resources.MaxMana, p.Resources.Mana+20)
+		} else {
+			p.Resources.MaxOrdinary++
+			p.Resources.Ordinary++
+		}
 	case 3:
 		if !p.RUnlocked {
 			p.RUnlocked = true

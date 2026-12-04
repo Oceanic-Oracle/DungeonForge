@@ -18,6 +18,17 @@ func TestEveryClassHasCompleteLoadout(t *testing.T) {
 			}
 		}
 	}
+	for _, id := range []protocol.ClassID{protocol.Guardian, protocol.Ranger} {
+		c := Classes[id]
+		if c.MaxMana <= 0 || c.ManaRegen <= 0 {
+			t.Fatalf("%s has no usable mana", id)
+		}
+		for slot, ability := range c.Abilities {
+			if ability.Mana <= 0 || ability.Ordinary != 0 || ability.Heavy != 0 {
+				t.Fatalf("%s %s must use mana only: %+v", id, slot, ability)
+			}
+		}
+	}
 	if Classes[protocol.Cleric].Abilities[protocol.SlotQ].Ordinary == 0 {
 		t.Fatal("healing must consume ordinary cells")
 	}

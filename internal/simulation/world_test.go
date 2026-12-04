@@ -16,11 +16,28 @@ func newTestWorld(t *testing.T, class protocol.ClassID) (*World, *Player) {
 	return w, w.Players[1]
 }
 
-func TestAbilityRequiresCells(t *testing.T) {
+func TestAbilityRequiresMana(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Guardian)
+	cost := config.Classes[p.Class].Abilities[protocol.SlotQ].Mana
+	p.Resources.Mana = cost - 1
+	if err := w.useAbility(p, protocol.SlotQ); err == nil {
+		t.Fatal("ability used without mana")
+	}
+	p.Resources.Mana = cost
+	if err := w.useAbility(p, protocol.SlotQ); err != nil {
+		t.Fatal(err)
+	}
+	if p.Resources.Mana != 0 {
+		t.Fatal("mana not consumed")
+	}
+}
+
+func TestClericAbilityRequiresCell(t *testing.T) {
+	w, p := newTestWorld(t, protocol.Cleric)
+	p.Resources.HP = 20
 	p.Resources.Ordinary = 0
 	if err := w.useAbility(p, protocol.SlotQ); err == nil {
-		t.Fatal("ability used without cell")
+		t.Fatal("heal used without cell")
 	}
 	p.Resources.Ordinary = 1
 	if err := w.useAbility(p, protocol.SlotQ); err != nil {
@@ -39,14 +56,14 @@ func TestAbilityCooldownAndRLock(t *testing.T) {
 	if err := w.useAbility(p, protocol.SlotQ); err != nil {
 		t.Fatal(err)
 	}
-	p.Resources.Heavy = p.Resources.MaxHeavy
+	p.Resources.Mana = p.Resources.MaxMana
 	if err := w.useAbility(p, protocol.SlotQ); err == nil {
 		t.Fatal("ignored cooldown")
 	}
 }
 
 func TestRoomClearRestoresOnlyOrdinaryAndDashes(t *testing.T) {
-	w, p := newTestWorld(t, protocol.Guardian)
+	w, p := newTestWorld(t, protocol.Cleric)
 	room := w.Dungeon.Room("hall")
 	p.Position = room.Bounds.Center()
 	p.RoomID = room.ID
@@ -73,6 +90,46 @@ func TestRoomClearRestoresOnlyOrdinaryAndDashes(t *testing.T) {
 	}
 	if p.Resources.Heavy != 0 {
 		t.Fatal("heavy cells restored after combat")
+	}
+}
+
+func TestManaRegeneratesWithoutExceedingMaximum(t *testing.T) {
+	w, p := newTestWorld(t, protocol.Ranger)
+	p.Resources.Mana = 10
+	w.updatePlayers(config.FixedDelta)
+	want := float32(10) + config.Classes[p.Class].ManaRegen*config.FixedDelta
+	if p.Resources.Mana != want {
+		t.Fatalf("mana=%v, want %v", p.Resources.Mana, want)
+	}
+	for i := 0; i < 300; i++ {
+		w.updatePlayers(config.FixedDelta)
+	}
+	if p.Resources.Mana != p.Resources.MaxMana {
+		t.Fatalf("mana exceeded or did not reach cap: %v/%v", p.Resources.Mana, p.Resources.MaxMana)
+	}
+}
+
+func TestManaUpgradeReplacesCellUpgradeForManaClasses(t *testing.T) {
+	w, p := newTestWorld(t, protocol.Guardian)
+	p.PendingUpgrade = true
+	maxMana := p.Resources.MaxMana
+	if err := w.ChooseUpgrade(p.ID, 2); err != nil {
+		t.Fatal(err)
+	}
+	if p.Resources.MaxMana != maxMana+20 || p.Resources.MaxOrdinary != 0 {
+		t.Fatalf("incorrect mana upgrade: %+v", p.Resources)
+	}
+}
+
+func TestFountainRestoresMana(t *testing.T) {
+	w, p := newTestWorld(t, protocol.Guardian)
+	p.Position = w.Dungeon.Fountains[0].Position
+	p.Resources.Mana = 0
+	if err := w.ActivateFountain(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if p.Resources.Mana != p.Resources.MaxMana {
+		t.Fatalf("fountain mana=%v/%v", p.Resources.Mana, p.Resources.MaxMana)
 	}
 }
 

@@ -22,7 +22,7 @@ func (r *Renderer) drawPlayerModel(player protocol.PlayerState, tick uint64) {
 	case protocol.Ranger:
 		r.drawRangerModel(base, yaw, tint, player.Velocity, player.ID)
 	case protocol.Cleric:
-		r.drawClericModel(base, yaw, tint, player.DamageBuffUntil > float32(tick)/30)
+		r.drawClericModel(base, yaw, tint, player.DamageBuffUntil > float32(tick)/30, player.Velocity, player.ID)
 	}
 	if player.ShieldUntil > float32(tick)/30 {
 		rl.DrawSphereWires(rl.Vector3Add(base, rl.Vector3{Y: 1}), 1.15, 8, 12, color.RGBA{R: 70, G: 190, B: 245, A: 170})
@@ -70,9 +70,10 @@ func (r *Renderer) drawRangerModel(base rl.Vector3, yaw float32, tint color.RGBA
 	r.drawQuiver(base, yaw, leather)
 	r.drawArcherBow(base, yaw, "")
 }
-func (r *Renderer) drawClericModel(base rl.Vector3, yaw float32, tint color.RGBA, active bool) {
+func (r *Renderer) drawClericModel(base rl.Vector3, yaw float32, tint color.RGBA, active bool, velocity protocol.Vec2, id protocol.EntityID) {
 	ivory := color.RGBA{R: 220, G: 215, B: 180, A: 255}
 	skin := color.RGBA{R: 195, G: 150, B: 110, A: 255}
+	r.drawModelLegs(base, yaw, velocity, id, color.RGBA{R: 90, G: 75, B: 55, A: 255}, .08)
 	r.modelCube(base, yaw, 0, .55, 0, .72, .85, .52, color.RGBA{R: 145, G: 115, B: 55, A: 255})
 	r.modelCube(base, yaw, 0, 1.05, 0, .68, .62, .44, ivory)
 	for _, side := range []float32{-.2, .2} {

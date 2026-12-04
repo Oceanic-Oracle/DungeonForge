@@ -16,12 +16,13 @@ const (
 type Ability struct {
 	Name            string
 	Ordinary, Heavy int
+	Mana            float32
 	Cooldown        float32
 }
 
 type Class struct {
 	Name                            string
-	MaxHP                           float32
+	MaxHP, MaxMana, ManaRegen       float32
 	Ordinary, Heavy, Dashes         int
 	AttackDamage, AttackRange       float32
 	AttackCooldown, ProjectileSpeed float32
@@ -30,21 +31,21 @@ type Class struct {
 
 var Classes = map[protocol.ClassID]Class{
 	protocol.Guardian: {
-		Name: "Guardian", MaxHP: 180, Ordinary: 3, Heavy: 1, Dashes: 2,
+		Name: "Guardian", MaxHP: 180, MaxMana: 100, ManaRegen: 9, Dashes: 2,
 		AttackDamage: 22, AttackRange: 2.3, AttackCooldown: .65,
 		Abilities: map[protocol.AbilitySlot]Ability{
-			protocol.SlotQ: {Name: "Aegis", Ordinary: 1, Cooldown: 8},
-			protocol.SlotE: {Name: "War shout", Ordinary: 1, Cooldown: 10},
-			protocol.SlotR: {Name: "Bastion", Heavy: 1, Cooldown: 18},
+			protocol.SlotQ: {Name: "Aegis", Mana: 30, Cooldown: 8},
+			protocol.SlotE: {Name: "War shout", Mana: 35, Cooldown: 10},
+			protocol.SlotR: {Name: "Bastion", Mana: 60, Cooldown: 18},
 		},
 	},
 	protocol.Ranger: {
-		Name: "Ranger", MaxHP: 110, Ordinary: 3, Heavy: 2, Dashes: 2,
+		Name: "Ranger", MaxHP: 110, MaxMana: 100, ManaRegen: 11, Dashes: 2,
 		AttackDamage: 15, AttackRange: 15, AttackCooldown: .5, ProjectileSpeed: 19,
 		Abilities: map[protocol.AbilitySlot]Ability{
-			protocol.SlotQ: {Name: "Power shot", Heavy: 1, Cooldown: 5},
-			protocol.SlotE: {Name: "Snare", Ordinary: 1, Cooldown: 8},
-			protocol.SlotR: {Name: "Arrow fan", Heavy: 1, Cooldown: 12},
+			protocol.SlotQ: {Name: "Power shot", Mana: 30, Cooldown: 5},
+			protocol.SlotE: {Name: "Snare", Mana: 25, Cooldown: 8},
+			protocol.SlotR: {Name: "Arrow fan", Mana: 55, Cooldown: 12},
 		},
 	},
 	protocol.Cleric: {

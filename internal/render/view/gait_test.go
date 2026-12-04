@@ -15,3 +15,17 @@ func TestGaitUsesOppositeLimbs(t *testing.T) {
 		t.Fatal("gait is not centered")
 	}
 }
+
+func TestGaitLiftsAndBendsSwingingFoot(t *testing.T) {
+	left, right := GaitPose(0)
+	if left.Lift < .99 || left.Knee < .99 {
+		t.Fatalf("swing foot does not lift and bend: %+v", left)
+	}
+	if right.Lift != 0 || right.Knee != 0 {
+		t.Fatalf("opposite foot is not planted: %+v", right)
+	}
+	left, _ = GaitPose(math.Pi / 2)
+	if left.Stride < .99 || left.Lift > .001 {
+		t.Fatalf("forward foot is not planted at stride end: %+v", left)
+	}
+}

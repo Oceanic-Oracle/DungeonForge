@@ -2,6 +2,7 @@ package render
 
 import (
 	"dungeonforge/internal/protocol"
+	"dungeonforge/internal/render/view"
 	rl "github.com/gen2brain/raylib-go/raylib"
 )
 
@@ -14,18 +15,25 @@ func (r *Renderer) drawDashEffects(snapshot protocol.Snapshot) {
 		}
 		tint := boneColor
 		shape := ShapeCylinder
+		current := effect.To
 		for _, player := range snapshot.Players {
 			if player.ID == effect.EntityID {
 				tint = classColor(player.Class)
+				current = player.Position
 				if player.Class == protocol.Guardian {
 					shape = ShapeCube
 				}
 				break
 			}
 		}
-		for index := 1; index <= 5; index++ {
-			fraction := float32(index) / 6
-			position := effect.From.Add(effect.To.Sub(effect.From).Mul(fraction))
+		for _, enemy := range snapshot.Enemies {
+			if enemy.ID == effect.EntityID {
+				current = enemy.Position
+				break
+			}
+		}
+		for index, position := range view.DashTrail(effect, current) {
+			fraction := float32(index+1) / 6
 			ghost := tint
 			ghost.A = uint8(float32(150) * fade * (1 - fraction*.45))
 			r.geometry.Draw(shape, worldPosition(position, .65), rl.Vector3{X: .8, Y: 1.2, Z: .8}, 0, ghost)

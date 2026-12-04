@@ -47,3 +47,13 @@ func TestSkeletonClericDoesNotHealThroughClosedDoor(t *testing.T) {
 		t.Fatal("cleric healed through wall")
 	}
 }
+
+func TestSkeletonClericDoesNotDashAwayFromProjectiles(t *testing.T) {
+	w, p, cleric, _ := clericTestWorld(t)
+	cleric.HealCharges = 0
+	w.Projectiles[5] = &Projectile{ID: 5, Position: cleric.Position.Add(protocol.Vec2{X: -3}), Velocity: protocol.Vec2{X: 10}, Radius: .18}
+	w.updateCleric(cleric, p, config.FixedDelta)
+	if len(w.DashEffects) != 0 || cleric.DodgeCooldown != 0 || cleric.State == "dodge" {
+		t.Fatal("skeleton cleric used a dash")
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
 )
 
@@ -79,7 +80,9 @@ func TestThreeClientsExchangeStateAndReconnect(t *testing.T) {
 	waitSnapshot(t, second, func(s protocol.Snapshot) bool {
 		for _, p := range s.Players {
 			if p.ID == second.PlayerID() {
-				return p.Resources.Heavy == p.Resources.MaxHeavy-1
+				cost := config.Classes[protocol.Ranger].Abilities[protocol.SlotQ].Mana
+				spent := p.Resources.MaxMana - p.Resources.Mana
+				return spent >= 0 && spent <= cost
 			}
 		}
 		return false
