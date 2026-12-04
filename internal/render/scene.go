@@ -39,7 +39,7 @@ type Renderer struct {
 }
 
 func New(options ...Options) *Renderer {
-	settings := Options{Renderer: string(ModeVoxel), AssetRoot: "assets/stylized"}
+	settings := Options{Renderer: string(ModeStylized), AssetRoot: "assets/stylized"}
 	if len(options) > 0 {
 		settings = options[0]
 	}

@@ -24,3 +24,31 @@ func TestResourcePathsOptionalAndConfigurable(t *testing.T) {
 		t.Fatalf("resolved path = %q", got)
 	}
 }
+
+func TestResolveAssetRootFromExecutableDirectory(t *testing.T) {
+	root := t.TempDir()
+	assets := filepath.Join(root, "assets", "stylized")
+	if err := os.MkdirAll(assets, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(root, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	previous, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(bin); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(previous) })
+	resolved := resolveAssetRoot("assets/stylized")
+	expected, err := filepath.Abs(assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved != expected {
+		t.Fatalf("resolved root = %q, want %q", resolved, expected)
+	}
+}

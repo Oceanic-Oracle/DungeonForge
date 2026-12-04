@@ -28,7 +28,7 @@ func main() {
 	name := flag.String("name", fmt.Sprintf("Player%d", os.Getpid()), "player name")
 	classFlag := flag.String("class", "", "guardian, ranger or cleric; empty opens selection")
 	configPath := flag.String("config", "client.json", "client settings file")
-	rendererFlag := flag.String("renderer", "voxel", "renderer: voxel or 3d")
+	rendererFlag := flag.String("renderer", "3d", "renderer: voxel or 3d")
 	debugFlag := flag.Bool("debug", false, "show renderer performance counters")
 	assetRoot := flag.String("assets", "assets/stylized", "optional stylized renderer resource directory")
 	flag.Parse()

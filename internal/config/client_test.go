@@ -12,7 +12,7 @@ func TestClientSettingsOptionalAndRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if settings.Renderer != "voxel" {
+	if settings.Renderer != "3d" {
 		t.Fatalf("default renderer = %q", settings.Renderer)
 	}
 	settings.Renderer = "3d"

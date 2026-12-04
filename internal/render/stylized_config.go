@@ -67,6 +67,32 @@ func loadResourcePaths(root string) ResourcePaths {
 	return paths
 }
 
+func resolveAssetRoot(configured string) string {
+	if configured == "" {
+		configured = "assets/stylized"
+	}
+	candidates := []string{configured}
+	if !filepath.IsAbs(configured) {
+		candidates = append(candidates, filepath.Join("..", configured), filepath.Join("..", "..", configured))
+		if executable, err := os.Executable(); err == nil {
+			directory := filepath.Dir(executable)
+			candidates = append(candidates, filepath.Join(directory, configured), filepath.Join(directory, "..", configured))
+		}
+	}
+	for _, candidate := range candidates {
+		info, err := os.Stat(candidate)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		absolute, err := filepath.Abs(candidate)
+		if err == nil {
+			return absolute
+		}
+		return candidate
+	}
+	return configured
+}
+
 func resourcePath(root, name string) string {
 	if name == "" || filepath.IsAbs(name) {
 		return name

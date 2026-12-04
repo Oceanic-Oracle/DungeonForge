@@ -13,7 +13,7 @@ type ClientSettings struct {
 }
 
 func DefaultClientSettings() ClientSettings {
-	return ClientSettings{Renderer: "voxel", Assets: "assets/stylized"}
+	return ClientSettings{Renderer: "3d", Assets: "assets/stylized"}
 }
 
 func LoadClientSettings(path string) (ClientSettings, error) {

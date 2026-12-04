@@ -64,6 +64,8 @@ type StylizedScene struct {
 }
 
 func NewStylizedScene(d *dungeon.Dungeon, root string) *StylizedScene {
+	root = resolveAssetRoot(root)
+	rl.TraceLog(rl.LogInfo, "STYLIZED: asset root %s", root)
 	s := &StylizedScene{
 		dungeon: d, root: root, resources: loadResourcePaths(root),
 		meshes: make(map[styledMesh]rl.Mesh), materials: make(map[styledMaterial]rl.Material),
