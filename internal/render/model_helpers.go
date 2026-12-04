@@ -45,8 +45,7 @@ func motionPhase(velocity protocol.Vec2, id protocol.EntityID) float32 {
 		return 0
 	}
 	seconds := float64(time.Now().UnixNano()) / float64(time.Second)
-	cadence := 5 + float64(speed)*1.1
-	return float32(seconds*cadence + float64(id))
+	return view.MotionPhase(seconds, speed, uint64(id))
 }
 func (r *Renderer) drawVoxelLimb(base rl.Vector3, yaw, side, hipY, footY, phase, width float32, tint color.RGBA) {
 	hip := modelPoint(base, yaw, side, hipY, 0)

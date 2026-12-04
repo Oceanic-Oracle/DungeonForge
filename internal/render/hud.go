@@ -111,9 +111,9 @@ func (r *Renderer) drawAbilities(local protocol.PlayerState) {
 		x := int32(340 + index*150)
 		isDash := index == len(slots)
 		label := "SPACE Dash"
-		cost := fmt.Sprintf("%d/%d charges", local.Resources.Dashes, local.Resources.MaxDashes)
+		cost := fmt.Sprintf("%.0f mana", config.DashManaCost)
 		cooldown := local.DashCooldown
-		description := "Dash: fixed-distance evasive movement. Cannot cross walls or closed doors."
+		description := "Dash: unlimited fixed-distance evasive movement. Costs mana and has a cooldown."
 		if !isDash {
 			slot := slots[index]
 			ability := definition.Abilities[slot]
@@ -157,7 +157,7 @@ func (r *Renderer) drawUpgrade(local protocol.PlayerState) {
 	rl.DrawText("LEVEL UP - choose one upgrade", 340, 175, 28, clericColor)
 	rl.DrawText("1  +25 maximum health (does not heal)", 310, 225, 21, white)
 	resource := "2  +1 maximum ordinary cell and refill it"
-	if local.Resources.MaxMana > 0 {
+	if local.Class != protocol.Cleric {
 		resource = "2  +20 maximum mana and restore 20 mana"
 	}
 	rl.DrawText(resource, 310, 265, 21, white)

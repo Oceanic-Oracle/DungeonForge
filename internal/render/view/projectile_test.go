@@ -19,3 +19,11 @@ func TestProjectileEndpointsFollowVelocity(t *testing.T) {
 		}
 	}
 }
+
+func TestPowerArrowHasDistinctAppearance(t *testing.T) {
+	ordinary := AppearanceForProjectile(protocol.Arrow)
+	power := AppearanceForProjectile(protocol.PowerArrow)
+	if power.HalfLength <= ordinary.HalfLength || power.ShaftRadius <= ordinary.ShaftRadius || power.HeadRadius <= ordinary.HeadRadius {
+		t.Fatalf("power arrow looks ordinary: %+v vs %+v", power, ordinary)
+	}
+}

@@ -294,11 +294,24 @@ func (r *Renderer) drawProjectile(projectile protocol.ProjectileState) {
 	if height <= 0 {
 		height = .65
 	}
-	tail, head := view.ProjectileEndpoints(projectile.Position, projectile.Velocity, .4)
+	appearance := view.AppearanceForProjectile(projectile.Kind)
+	if projectile.Kind == protocol.PowerArrow {
+		tint = color.RGBA{R: 85, G: 245, B: 180, A: 255}
+	}
+	tail, head := view.ProjectileEndpoints(projectile.Position, projectile.Velocity, appearance.HalfLength)
 	tail3, head3 := worldPosition(tail, height), worldPosition(head, height)
-	rl.DrawCylinderEx(tail3, head3, .055, .055, 6, tint)
 	direction := rl.Vector3Normalize(rl.Vector3Subtract(head3, tail3))
-	rl.DrawCylinderEx(head3, rl.Vector3Add(head3, rl.Vector3Scale(direction, .22)), .16, 0, 6, tint)
+	if projectile.Kind == protocol.PowerArrow {
+		glow := tint
+		glow.A = 75
+		rl.DrawCylinderEx(tail3, head3, appearance.ShaftRadius*1.9, appearance.ShaftRadius*1.9, 8, glow)
+		for index := 1; index <= 3; index++ {
+			point := rl.Vector3Add(tail3, rl.Vector3Scale(direction, float32(index)*-.24))
+			rl.DrawSphere(point, .16-float32(index)*.025, glow)
+		}
+	}
+	rl.DrawCylinderEx(tail3, head3, appearance.ShaftRadius, appearance.ShaftRadius, 6, tint)
+	rl.DrawCylinderEx(head3, rl.Vector3Add(head3, rl.Vector3Scale(direction, appearance.HeadLength)), appearance.HeadRadius, 0, 6, tint)
 }
 func (r *Renderer) DrawClassSelection(status string) {
 	rl.BeginDrawing()

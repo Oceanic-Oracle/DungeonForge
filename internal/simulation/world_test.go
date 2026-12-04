@@ -62,15 +62,15 @@ func TestAbilityCooldownAndRLock(t *testing.T) {
 	}
 }
 
-func TestRoomClearRestoresOnlyOrdinaryAndDashes(t *testing.T) {
+func TestRoomClearRestoresOnlyClericOrdinaryCells(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Cleric)
 	room := w.Dungeon.Room("hall")
 	p.Position = room.Bounds.Center()
 	p.RoomID = room.ID
 	p.Resources.HP = 30
+	p.Resources.Mana = 20
 	p.Resources.Ordinary = 0
 	p.Resources.Heavy = 0
-	p.Resources.Dashes = 0
 	w.Step(config.FixedDelta)
 	if room.State != dungeon.RoomActive {
 		t.Fatalf("room state %s", room.State)
@@ -82,14 +82,17 @@ func TestRoomClearRestoresOnlyOrdinaryAndDashes(t *testing.T) {
 	if room.State != dungeon.RoomCleared {
 		t.Fatalf("room state %s", room.State)
 	}
-	if p.Resources.Ordinary != p.Resources.MaxOrdinary || p.Resources.Dashes != p.Resources.MaxDashes {
-		t.Fatal("ordinary/dashes not restored")
+	if p.Resources.Ordinary != p.Resources.MaxOrdinary {
+		t.Fatal("ordinary cells not restored")
 	}
 	if p.Resources.HP != 30 {
 		t.Fatal("health restored after combat")
 	}
 	if p.Resources.Heavy != 0 {
 		t.Fatal("heavy cells restored after combat")
+	}
+	if p.Resources.Mana >= p.Resources.MaxMana {
+		t.Fatal("combat clear restored mana to full")
 	}
 }
 
@@ -137,12 +140,12 @@ func TestFountainOnlyOnceAndUpgrade(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Cleric)
 	p.Position = w.Dungeon.Fountains[0].Position
 	p.Resources.HP = 1
+	p.Resources.Mana = 0
 	p.Resources.Heavy = 0
-	p.Resources.Dashes = 0
 	if err := w.ActivateFountain(p.ID); err != nil {
 		t.Fatal(err)
 	}
-	if p.Level != 2 || p.Resources.HP != p.Resources.MaxHP || p.Resources.Heavy != p.Resources.MaxHeavy || p.Resources.Dashes != p.Resources.MaxDashes {
+	if p.Level != 2 || p.Resources.HP != p.Resources.MaxHP || p.Resources.Mana != p.Resources.MaxMana || p.Resources.Heavy != p.Resources.MaxHeavy {
 		t.Fatal("fountain did not restore resources/level")
 	}
 	if err := w.ChooseUpgrade(p.ID, 3); err != nil {
@@ -172,8 +175,25 @@ func TestDashBlockedByWall(t *testing.T) {
 	if p.Position.X > 7.46 {
 		t.Fatalf("dash crossed wall: %+v", p.Position)
 	}
-	if p.Resources.Dashes != p.Resources.MaxDashes-1 {
-		t.Fatal("dash charge not consumed")
+	if p.Resources.Mana != p.Resources.MaxMana-config.DashManaCost {
+		t.Fatal("dash mana not consumed")
+	}
+}
+
+func TestDashUsesManaWithoutChargeLimit(t *testing.T) {
+	for _, class := range []protocol.ClassID{protocol.Guardian, protocol.Ranger, protocol.Cleric} {
+		w, p := newTestWorld(t, class)
+		p.Resources.Mana = config.DashManaCost - 1
+		if err := w.dash(p); err == nil {
+			t.Fatalf("%s dashed without mana", class)
+		}
+		for i := 0; i < 4; i++ {
+			p.Resources.Mana = p.Resources.MaxMana
+			p.DashCooldown = 0
+			if err := w.dash(p); err != nil {
+				t.Fatalf("%s dash %d failed despite mana and cooldown: %v", class, i, err)
+			}
+		}
 	}
 }
 

@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 3
+	Version       = 4
 	TickRate      = 30
 	SnapshotEvery = 2
 )
@@ -97,7 +97,6 @@ type Welcome struct {
 type Resources struct {
 	HP, MaxHP, Mana, MaxMana               float32
 	Ordinary, MaxOrdinary, Heavy, MaxHeavy int
-	Dashes, MaxDashes                      int
 }
 
 type PlayerState struct {

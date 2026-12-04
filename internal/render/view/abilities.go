@@ -18,7 +18,7 @@ func AbilityDescription(class protocol.ClassID, slot protocol.AbilitySlot) strin
 		case protocol.SlotQ:
 			return "Power shot: heavy piercing arrow. Costs 30 mana."
 		case protocol.SlotE:
-			return "Snare: place a hidden slowing trap. You can see your traps."
+			return "Snare: place a hidden slowing trap under yourself. You can see your traps."
 		case protocol.SlotR:
 			return "Arrow fan: seven arrows in a wide cone."
 		}

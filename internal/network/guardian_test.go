@@ -2,9 +2,11 @@ package network
 
 import (
 	"context"
-	"dungeonforge/internal/protocol"
 	"testing"
 	"time"
+
+	"dungeonforge/internal/config"
+	"dungeonforge/internal/protocol"
 )
 
 func TestGuardianDashCommand(t *testing.T) {
@@ -37,8 +39,9 @@ func TestGuardianDashCommand(t *testing.T) {
 	}
 	waitSnapshot(t, client, func(s protocol.Snapshot) bool {
 		for _, p := range s.Players {
-			if p.ID == client.PlayerID() && p.Position.X > startX+2 && p.Resources.Dashes == p.Resources.MaxDashes-1 {
-				return true
+			if p.ID == client.PlayerID() && p.Position.X > startX+2 {
+				spent := p.Resources.MaxMana - p.Resources.Mana
+				return spent >= 0 && spent <= config.DashManaCost
 			}
 		}
 		return false

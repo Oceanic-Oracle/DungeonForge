@@ -5,6 +5,22 @@ import (
 	"testing"
 )
 
+func TestRangerPlacesTrapUnderSelf(t *testing.T) {
+	w, p := newTestWorld(t, protocol.Ranger)
+	p.Aim = protocol.Vec2{X: 1}
+	if err := w.useAbility(p, protocol.SlotE); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.Traps) != 1 {
+		t.Fatalf("got %d traps", len(w.Traps))
+	}
+	for _, trap := range w.Traps {
+		if trap.Position != p.Position || trap.Hostile {
+			t.Fatalf("trap is not under Ranger: %+v, Ranger %+v", trap, p.Position)
+		}
+	}
+}
+
 func TestTriggeredTrapRemainsBrieflyVisible(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Guardian)
 	p.Position = protocol.Vec2{}

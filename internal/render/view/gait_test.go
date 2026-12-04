@@ -29,3 +29,14 @@ func TestGaitLiftsAndBendsSwingingFoot(t *testing.T) {
 		t.Fatalf("forward foot is not planted at stride end: %+v", left)
 	}
 }
+
+func TestMotionPhaseAdvancesSmoothlyAtUnixTime(t *testing.T) {
+	const seconds = float64(1_700_000_000)
+	const speed = float32(5.2)
+	first := MotionPhase(seconds, speed, 1)
+	second := MotionPhase(seconds+1.0/60.0, speed, 1)
+	want := float32((5 + float64(speed)*1.1) / 60)
+	if math.Abs(float64(second-first-want)) > .0001 {
+		t.Fatalf("phase delta=%v, want %v (first=%v second=%v)", second-first, want, first, second)
+	}
+}

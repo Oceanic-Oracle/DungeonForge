@@ -8,6 +8,7 @@ const (
 	PlayerSpeed         = float32(5.2)
 	DashDistance        = float32(4.0)
 	DashCooldown        = float32(1.2)
+	DashManaCost        = float32(20)
 	DashInvulnerability = float32(0.18)
 	InteractionRange    = float32(2.5)
 	InputTimeout        = float32(0.3)
@@ -23,7 +24,7 @@ type Ability struct {
 type Class struct {
 	Name                            string
 	MaxHP, MaxMana, ManaRegen       float32
-	Ordinary, Heavy, Dashes         int
+	Ordinary, Heavy                 int
 	AttackDamage, AttackRange       float32
 	AttackCooldown, ProjectileSpeed float32
 	Abilities                       map[protocol.AbilitySlot]Ability
@@ -31,7 +32,7 @@ type Class struct {
 
 var Classes = map[protocol.ClassID]Class{
 	protocol.Guardian: {
-		Name: "Guardian", MaxHP: 180, MaxMana: 100, ManaRegen: 9, Dashes: 2,
+		Name: "Guardian", MaxHP: 180, MaxMana: 100, ManaRegen: 9,
 		AttackDamage: 22, AttackRange: 2.3, AttackCooldown: .65,
 		Abilities: map[protocol.AbilitySlot]Ability{
 			protocol.SlotQ: {Name: "Aegis", Mana: 30, Cooldown: 8},
@@ -40,7 +41,7 @@ var Classes = map[protocol.ClassID]Class{
 		},
 	},
 	protocol.Ranger: {
-		Name: "Ranger", MaxHP: 110, MaxMana: 100, ManaRegen: 11, Dashes: 2,
+		Name: "Ranger", MaxHP: 110, MaxMana: 100, ManaRegen: 11,
 		AttackDamage: 15, AttackRange: 15, AttackCooldown: .5, ProjectileSpeed: 19,
 		Abilities: map[protocol.AbilitySlot]Ability{
 			protocol.SlotQ: {Name: "Power shot", Mana: 30, Cooldown: 5},
@@ -49,7 +50,7 @@ var Classes = map[protocol.ClassID]Class{
 		},
 	},
 	protocol.Cleric: {
-		Name: "Cleric", MaxHP: 125, Ordinary: 4, Heavy: 1, Dashes: 2,
+		Name: "Cleric", MaxHP: 125, MaxMana: 100, ManaRegen: 10, Ordinary: 4, Heavy: 1,
 		AttackDamage: 13, AttackRange: 14, AttackCooldown: .65, ProjectileSpeed: 17,
 		Abilities: map[protocol.AbilitySlot]Ability{
 			protocol.SlotQ: {Name: "Heal", Ordinary: 1, Cooldown: 3},

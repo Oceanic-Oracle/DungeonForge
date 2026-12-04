@@ -82,8 +82,8 @@ func (w *World) dash(p *Player) error {
 	if p.DashCooldown > 0 {
 		return fmt.Errorf("dash is on cooldown")
 	}
-	if p.Resources.Dashes <= 0 {
-		return fmt.Errorf("no dash charges")
+	if p.Resources.Mana < config.DashManaCost {
+		return fmt.Errorf("not enough mana for dash")
 	}
 	if p.RootedUntil > w.Time {
 		return fmt.Errorf("cannot dash while rooted")
@@ -99,7 +99,7 @@ func (w *World) dash(p *Player) error {
 	p.Position = w.Dungeon.Move(p.Position, direction.Mul(config.DashDistance), config.PlayerRadius)
 	w.recordDash(p.ID, oldPosition, p.Position)
 	p.RoomID = w.Dungeon.FindRoom(p.Position)
-	p.Resources.Dashes--
+	p.Resources.Mana -= config.DashManaCost
 	p.DashCooldown = config.DashCooldown
 	p.InvulnerableUntil = w.Time + config.DashInvulnerability
 	return nil
@@ -185,8 +185,7 @@ func (w *World) rangerAbility(p *Player, slot protocol.AbilitySlot, power float3
 		projectile := w.spawnProjectile(protocol.PowerArrow, p.ID, false, origin, direction, 22, 55*power, .24, 3)
 		projectile.Height = height
 	case protocol.SlotE:
-		position := w.Dungeon.Move(p.Position, direction.Mul(3), .2)
-		w.Traps[w.newID()] = &Trap{ID: w.nextID, OwnerID: p.ID, Position: position, Hostile: false, ArmTime: .7, Life: 25}
+		w.Traps[w.newID()] = &Trap{ID: w.nextID, OwnerID: p.ID, Position: p.Position, Hostile: false, ArmTime: .7, Life: 25}
 	case protocol.SlotR:
 		for i := -3; i <= 3; i++ {
 			projectile := w.spawnProjectile(protocol.Arrow, p.ID, false, origin, combat.Rotate(direction, float32(i)*.12), 20, 20*power, .18, 3)
