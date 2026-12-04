@@ -82,11 +82,11 @@ func (w *World) dash(p *Player) error {
 	if p.DashCooldown > 0 {
 		return fmt.Errorf("dash is on cooldown")
 	}
+	if p.SlowUntil > w.Time || p.RootedUntil > w.Time || p.StunnedUntil > w.Time {
+		return fmt.Errorf("cannot dash while slowed, rooted or stunned")
+	}
 	if p.Resources.Mana < config.DashManaCost {
 		return fmt.Errorf("not enough mana for dash")
-	}
-	if p.RootedUntil > w.Time {
-		return fmt.Errorf("cannot dash while rooted")
 	}
 	direction := p.Input.Move.Normalize()
 	if direction == (protocol.Vec2{}) {

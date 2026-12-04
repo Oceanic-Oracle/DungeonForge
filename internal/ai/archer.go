@@ -188,14 +188,14 @@ func (b *ArcherBrain) distanceMovement(observation Observation) protocol.Vec2 {
 
 func (b *ArcherBrain) chooseAimMode() AimMode {
 	roll := b.rng.Float32()
-	if roll < .08 && b.fanCooldown == 0 {
+	if roll < .05 && b.fanCooldown == 0 {
 		b.fanCooldown = 7
 		return AimFan
 	}
-	if roll < .40 {
+	if roll < .55 {
 		return AimDirect
 	}
-	if roll < .80 {
+	if roll < .95 {
 		return AimPredictive
 	}
 	return AimFlank
@@ -210,11 +210,11 @@ func (b *ArcherBrain) calculateAim(observation Observation, mode AimMode) protoc
 		if velocity == (protocol.Vec2{}) {
 			velocity = observation.TargetPosition.Sub(observation.SelfPosition).Normalize().Perp()
 		}
-		side := float32(2.2)
+		side := float32(1)
 		if b.rng.Intn(2) == 0 {
 			side = -side
 		}
-		return observation.TargetPosition.Add(velocity.Mul(-1.8)).Add(velocity.Perp().Mul(side))
+		return observation.TargetPosition.Add(velocity.Mul(-.8)).Add(velocity.Perp().Mul(side))
 	default:
 		return observation.TargetPosition
 	}

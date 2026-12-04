@@ -162,7 +162,7 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 	}
 	if decision.Fire {
 		direction := e.Aim.Sub(e.Position).Normalize()
-		errorAngle := (w.rng.Float32() - .5) * .11
+		errorAngle := (w.rng.Float32() - .5) * .04
 		direction = combat.Rotate(direction, errorAngle)
 		origin, height := weaponMuzzle(e.Position, direction, protocol.Ranger)
 		if decision.Mode == ai.AimFan {
