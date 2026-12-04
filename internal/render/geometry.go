@@ -39,11 +39,18 @@ func (g *PrimitiveGeometry) Draw(shape Shape, position, scale rl.Vector3, yaw fl
 	transform = rl.MatrixMultiply(transform, rl.MatrixTranslate(position.X, position.Y, position.Z))
 	rl.DrawMesh(g.meshes[shape], material, transform)
 }
+func unloadMaterialPreservingShader(material rl.Material) {
+	defaults := rl.LoadMaterialDefault()
+	material.Shader = defaults.Shader
+	rl.UnloadMaterial(material)
+	rl.UnloadMaterial(defaults)
+}
+
 func (g *PrimitiveGeometry) Close() {
 	for _, mesh := range g.meshes {
 		rl.UnloadMesh(&mesh)
 	}
-	rl.UnloadMaterial(g.material)
+	unloadMaterialPreservingShader(g.material)
 	if g.shader.ID != 0 {
 		rl.UnloadShader(g.shader)
 	}

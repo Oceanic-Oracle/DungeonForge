@@ -164,9 +164,11 @@ func (r *Renderer) drawUpgrade(local protocol.PlayerState) {
 	rl.DrawText("3  Unlock R, or improve its power by 25%", 310, 305, 21, white)
 }
 func (r *Renderer) drawMenu() {
-	rl.DrawRectangle(350, 150, 600, 330, color.RGBA{R: 15, G: 18, B: 27, A: 245})
-	rl.DrawText("PAUSED / MENU", 465, 185, 32, white)
-	rl.DrawText("Esc - return to game", 475, 260, 22, white)
-	rl.DrawText("X - exit client", 475, 300, 22, color.RGBA{R: 235, G: 110, B: 85, A: 255})
-	rl.DrawText("The server simulation keeps running.", 425, 365, 19, color.RGBA{R: 180, G: 185, B: 190, A: 255})
+	rl.DrawRectangle(350, 135, 600, 395, color.RGBA{R: 15, G: 18, B: 27, A: 245})
+	rl.DrawText("SETTINGS / MENU", 450, 165, 32, white)
+	rl.DrawText("Esc - return to game", 430, 230, 22, white)
+	rl.DrawText(fmt.Sprintf("R - switch renderer (current: %s)", r.mode), 430, 280, 22, white)
+	rl.DrawText("Renderer choice is saved automatically", 430, 315, 18, color.RGBA{R: 180, G: 185, B: 190, A: 255})
+	rl.DrawText("X - exit client", 430, 365, 22, color.RGBA{R: 235, G: 110, B: 85, A: 255})
+	rl.DrawText("The server simulation keeps running.", 430, 440, 19, color.RGBA{R: 180, G: 185, B: 190, A: 255})
 }

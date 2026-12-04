@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	gameConfig "dungeonforge/internal/config"
 	"dungeonforge/internal/network"
 	"dungeonforge/internal/protocol"
 	gameRender "dungeonforge/internal/render"
@@ -26,7 +27,31 @@ func main() {
 	address := flag.String("server", "127.0.0.1:7777", "server address host:UDP-port")
 	name := flag.String("name", fmt.Sprintf("Player%d", os.Getpid()), "player name")
 	classFlag := flag.String("class", "", "guardian, ranger or cleric; empty opens selection")
+	configPath := flag.String("config", "client.json", "client settings file")
+	rendererFlag := flag.String("renderer", "voxel", "renderer: voxel or 3d")
+	debugFlag := flag.Bool("debug", false, "show renderer performance counters")
+	assetRoot := flag.String("assets", "assets/stylized", "optional stylized renderer resource directory")
 	flag.Parse()
+	settings, settingsErr := gameConfig.LoadClientSettings(*configPath)
+	if settingsErr != nil {
+		fmt.Fprintln(os.Stderr, "Settings:", settingsErr)
+	}
+	provided := make(map[string]bool)
+	flag.Visit(func(current *flag.Flag) { provided[current.Name] = true })
+	if !provided["renderer"] {
+		*rendererFlag = settings.Renderer
+	}
+	if !provided["debug"] {
+		*debugFlag = settings.Debug
+	}
+	if !provided["assets"] {
+		*assetRoot = settings.Assets
+	}
+	if _, err := gameRender.ParseMode(*rendererFlag); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	settings = gameConfig.ClientSettings{Renderer: *rendererFlag, Debug: *debugFlag, Assets: *assetRoot}
 	var selected protocol.ClassID
 	if *classFlag != "" {
 		class, err := protocol.ParseClass(*classFlag)
@@ -40,7 +65,7 @@ func main() {
 	rl.InitWindow(1280, 720, "DungeonForge - cooperative dungeon")
 	rl.SetExitKey(0)
 	rl.SetTargetFPS(60)
-	renderer := gameRender.New()
+	renderer := gameRender.New(gameRender.Options{Renderer: *rendererFlag, Debug: *debugFlag, AssetRoot: *assetRoot})
 	defer func() { renderer.Close(); rl.CloseWindow() }()
 	var client *network.Client
 	defer func() {
@@ -151,6 +176,15 @@ func main() {
 		local, hasLocal := gameRender.LocalPlayer(snapshot, localID)
 		if rl.IsKeyPressed(rl.KeyEscape) {
 			menu = !menu
+		}
+		if menu && rl.IsKeyPressed(rl.KeyR) {
+			settings.Renderer = string(renderer.ToggleMode(*assetRoot))
+			*rendererFlag = settings.Renderer
+			if err := gameConfig.SaveClientSettings(*configPath, settings); err != nil {
+				status = "Renderer switched, but settings were not saved: " + err.Error()
+			} else {
+				status = "Renderer: " + settings.Renderer + " (saved to " + *configPath + ")"
+			}
 		}
 		if menu && rl.IsKeyPressed(rl.KeyX) {
 			break

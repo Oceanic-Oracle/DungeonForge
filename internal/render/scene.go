@@ -22,10 +22,14 @@ var (
 
 type Renderer struct {
 	geometry            *PrimitiveGeometry
+	stylized            *StylizedScene
+	mode                Mode
+	debug               bool
 	camera              rl.Camera3D
 	dungeon             *dungeon.Dungeon
 	interpolation       *view.Interpolator
 	cameraTarget        rl.Vector3
+	cameraInitialized   bool
 	distance            float32
 	attackStarted       map[protocol.EntityID]time.Time
 	playerAttackStarted map[protocol.EntityID]time.Time
@@ -34,12 +38,33 @@ type Renderer struct {
 	shakeStrength       float32
 }
 
-func New() *Renderer {
-	r := &Renderer{geometry: NewPrimitiveGeometry(), dungeon: dungeon.Standard(), interpolation: view.NewInterpolator(), distance: 19, attackStarted: make(map[protocol.EntityID]time.Time), playerAttackStarted: make(map[protocol.EntityID]time.Time)}
+func New(options ...Options) *Renderer {
+	settings := Options{Renderer: string(ModeVoxel), AssetRoot: "assets/stylized"}
+	if len(options) > 0 {
+		settings = options[0]
+	}
+	mode, err := ParseMode(settings.Renderer)
+	if err != nil {
+		mode = ModeVoxel
+	}
+	if settings.AssetRoot == "" {
+		settings.AssetRoot = "assets/stylized"
+	}
+	r := &Renderer{geometry: NewPrimitiveGeometry(), mode: mode, debug: settings.Debug, dungeon: dungeon.Standard(), interpolation: view.NewInterpolator(), distance: 19, attackStarted: make(map[protocol.EntityID]time.Time), playerAttackStarted: make(map[protocol.EntityID]time.Time)}
 	r.camera = rl.NewCamera3D(rl.Vector3{X: 10, Y: 17, Z: 14}, rl.Vector3{}, rl.Vector3{Y: 1}, 48, rl.CameraPerspective)
+	if mode == ModeStylized {
+		r.distance = 15
+		r.camera.Fovy = 43
+		r.stylized = NewStylizedScene(r.dungeon, settings.AssetRoot)
+	}
 	return r
 }
-func (r *Renderer) Close()                                 { r.geometry.Close() }
+func (r *Renderer) Close() {
+	if r.stylized != nil {
+		r.stylized.Close()
+	}
+	r.geometry.Close()
+}
 func (r *Renderer) AddSnapshot(snapshot protocol.Snapshot) { r.interpolation.Add(snapshot, time.Now()) }
 func (r *Renderer) Ready() bool                            { return r.interpolation.Ready() }
 func (r *Renderer) Current(localID protocol.EntityID) protocol.Snapshot {
@@ -47,6 +72,28 @@ func (r *Renderer) Current(localID protocol.EntityID) protocol.Snapshot {
 }
 func (r *Renderer) Latest() protocol.Snapshot { return r.interpolation.Latest() }
 func (r *Renderer) Camera() rl.Camera3D       { return r.camera }
+func (r *Renderer) Mode() Mode                { return r.mode }
+
+func (r *Renderer) ToggleMode(assetRoot string) Mode {
+	if r.stylized != nil {
+		r.stylized.Close()
+		r.stylized = nil
+	}
+	if assetRoot == "" {
+		assetRoot = "assets/stylized"
+	}
+	if r.mode == ModeStylized {
+		r.mode = ModeVoxel
+		r.distance = 19
+		r.camera.Fovy = 48
+		return r.mode
+	}
+	r.mode = ModeStylized
+	r.distance = 15
+	r.camera.Fovy = 43
+	r.stylized = NewStylizedScene(r.dungeon, assetRoot)
+	return r.mode
+}
 
 func LocalPlayer(snapshot protocol.Snapshot, id protocol.EntityID) (protocol.PlayerState, bool) {
 	for _, p := range snapshot.Players {
@@ -76,19 +123,33 @@ func (r *Renderer) UpdateCamera(snapshot protocol.Snapshot, localID protocol.Ent
 		return
 	}
 	target := worldPosition(local.Position, 0)
+	if !r.cameraInitialized {
+		r.cameraTarget = target
+		r.cameraInitialized = true
+	}
 	amount := dt * 6
+	if r.mode == ModeStylized {
+		amount = 1 - float32(math.Exp(float64(-dt*5.5)))
+	}
 	if amount > 1 {
 		amount = 1
 	}
 	r.cameraTarget = rl.Vector3Lerp(r.cameraTarget, target, amount)
 	r.distance -= rl.GetMouseWheelMove() * 1.4
-	if r.distance < 13 {
-		r.distance = 13
+	minimum, maximum := float32(13), float32(30)
+	if r.mode == ModeStylized {
+		minimum, maximum = 11, 24
 	}
-	if r.distance > 30 {
-		r.distance = 30
+	if r.distance < minimum {
+		r.distance = minimum
+	}
+	if r.distance > maximum {
+		r.distance = maximum
 	}
 	offset := rl.Vector3{X: r.distance * .48, Y: r.distance * .82, Z: r.distance * .67}
+	if r.mode == ModeStylized {
+		offset = rl.Vector3{X: r.distance * .34, Y: r.distance * .94, Z: r.distance * .72}
+	}
 	r.camera.Target = r.cameraTarget
 	r.camera.Position = rl.Vector3Add(r.cameraTarget, offset)
 	if time.Now().Before(r.shakeUntil) {
@@ -130,6 +191,10 @@ func (r *Renderer) Movement() protocol.Vec2 {
 
 func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, aim protocol.Vec2, messages []string, menu bool, status string) {
 	r.registerHitFeedback(snapshot, localID)
+	if r.stylized != nil {
+		r.stylized.Update(snapshot, r.camera, r.cameraTarget, rl.GetFrameTime())
+		r.stylized.RenderShadows(snapshot, r.cameraTarget)
+	}
 	rl.BeginDrawing()
 	rl.ClearBackground(color.RGBA{R: 12, G: 15, B: 22, A: 255})
 	rl.BeginMode3D(r.camera)
@@ -140,18 +205,29 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	r.drawTraps(snapshot, localID)
 	r.drawEntities(snapshot)
 	r.drawHitEffects3D(snapshot)
+	if r.stylized != nil {
+		r.stylized.DrawHitAccents(snapshot)
+		r.stylized.DrawParticles()
+	}
 	r.drawAim(aim)
 	rl.EndMode3D()
 	r.drawHealthBars(snapshot)
 	r.drawDamageNumbers(snapshot, localID)
 	r.drawHUD(snapshot, localID, messages, status)
 	r.drawHitOverlay(snapshot, localID)
+	if r.debug {
+		r.drawDebug(snapshot)
+	}
 	if menu {
 		r.drawMenu()
 	}
 	rl.EndDrawing()
 }
 func (r *Renderer) drawDungeon(snapshot protocol.Snapshot) {
+	if r.stylized != nil {
+		r.stylized.DrawDungeon(snapshot, r.cameraTarget)
+		return
+	}
 	states := make(map[protocol.RoomID]string)
 	for _, room := range snapshot.Rooms {
 		states[room.ID] = room.State
@@ -238,6 +314,10 @@ func (r *Renderer) drawTelegraphs(snapshot protocol.Snapshot) {
 }
 func (r *Renderer) drawFountains(snapshot protocol.Snapshot) {
 	for _, fountain := range snapshot.Fountains {
+		if r.stylized != nil {
+			r.stylized.DrawFountain(fountain)
+			continue
+		}
 		position := worldPosition(fountain.Position, 0)
 		r.geometry.Draw(ShapeCylinder, rl.Vector3Add(position, rl.Vector3{Y: .25}), rl.Vector3{X: 2, Y: .5, Z: 2}, 0, color.RGBA{R: 75, G: 90, B: 105, A: 255})
 		r.geometry.Draw(ShapeCylinder, rl.Vector3Add(position, rl.Vector3{Y: .8}), rl.Vector3{X: .45, Y: 1.2, Z: .45}, 0, color.RGBA{R: 85, G: 150, B: 190, A: 255})
@@ -272,10 +352,18 @@ func (r *Renderer) drawEntities(snapshot protocol.Snapshot) {
 		r.drawProjectile(projectile)
 	}
 	for _, enemy := range snapshot.Enemies {
-		r.drawSkeletonModel(enemy)
+		if r.stylized != nil {
+			r.stylized.DrawEnemy(enemy)
+		} else {
+			r.drawSkeletonModel(enemy)
+		}
 	}
 	for _, player := range snapshot.Players {
-		r.drawPlayerModel(player, snapshot.Tick)
+		if r.stylized != nil {
+			r.stylized.DrawPlayer(player, snapshot.Tick)
+		} else {
+			r.drawPlayerModel(player, snapshot.Tick)
+		}
 	}
 }
 func (r *Renderer) drawProjectile(projectile protocol.ProjectileState) {

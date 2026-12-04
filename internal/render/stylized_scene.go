@@ -1,0 +1,377 @@
+package render
+
+import (
+	"image/color"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"dungeonforge/internal/dungeon"
+	"dungeonforge/internal/protocol"
+	rl "github.com/gen2brain/raylib-go/raylib"
+)
+
+type styledMaterial uint8
+
+const (
+	materialStone styledMaterial = iota
+	materialWall
+	materialTrim
+	materialMetal
+	materialWood
+	materialCloth
+	materialLeather
+	materialBone
+	materialSkin
+)
+
+type surfaceStyle struct {
+	specular float32
+}
+
+type styledTorch struct {
+	position protocol.Vec2
+	phase    float32
+}
+
+type StylizedScene struct {
+	dungeon             *dungeon.Dungeon
+	resources           ResourcePaths
+	root                string
+	meshes              map[styledMesh]rl.Mesh
+	materials           map[styledMaterial]rl.Material
+	models              map[string]rl.Model
+	placements          map[string]modelPlacement
+	animations          map[string]map[string]rl.ModelAnimation
+	animationSets       map[string][]rl.ModelAnimation
+	actorPoses          map[protocol.EntityID]*actorPose
+	shader              rl.Shader
+	depthShader         rl.Shader
+	depthMaterial       rl.Material
+	shadowTarget        rl.RenderTexture2D
+	shadowsEnabled      bool
+	shadowPass          bool
+	locations           map[string]int32
+	torches             []styledTorch
+	particles           [128]styledParticle
+	particleCursor      int
+	emissionAccumulator float32
+	lastHitID           protocol.EntityID
+	time                float32
+	drawCalls           int
+	shadowDraws         int
+}
+
+func NewStylizedScene(d *dungeon.Dungeon, root string) *StylizedScene {
+	s := &StylizedScene{
+		dungeon: d, root: root, resources: loadResourcePaths(root),
+		meshes: make(map[styledMesh]rl.Mesh), materials: make(map[styledMaterial]rl.Material),
+		models: make(map[string]rl.Model), placements: make(map[string]modelPlacement),
+		animations: make(map[string]map[string]rl.ModelAnimation), animationSets: make(map[string][]rl.ModelAnimation),
+		actorPoses: make(map[protocol.EntityID]*actorPose), locations: make(map[string]int32),
+	}
+	s.shader = rl.LoadShaderFromMemory(styledVertexShader, styledFragmentShader)
+	if rl.IsShaderValid(s.shader) {
+		s.shader.UpdateLocation(rl.ShaderLocMapNormal, rl.GetShaderLocation(s.shader, "texture1"))
+		for _, name := range []string{"viewPos", "lightDirection", "lightColor", "fogColor", "fogDensity", "torchCount", "torchPositions[0]", "torchColors[0]", "useNormalMap", "specularStrength", "shadowMap", "lightMatrix", "shadowsEnabled", "shadowTexelSize"} {
+			s.locations[name] = rl.GetShaderLocation(s.shader, name)
+		}
+	}
+	s.meshes[styledBlock] = genBeveledBlock()
+	s.meshes[styledCylinder] = rl.GenMeshCylinder(.5, 1, 16)
+	s.meshes[styledCone] = rl.GenMeshCone(.5, 1, 16)
+	s.meshes[styledSphere] = rl.GenMeshSphere(.5, 12, 16)
+	s.meshes[styledTorus] = rl.GenMeshTorus(.32, .09, 10, 16)
+	s.meshes[styledCape] = genCapeMesh()
+	s.meshes[styledShield] = genShieldMesh()
+	s.meshes[styledBlade] = genBladeMesh()
+	s.createMaterials()
+	for _, name := range styledModelNames() {
+		s.loadModel(name)
+	}
+	s.initShadowResources()
+	for index, room := range d.Rooms {
+		count := 2
+		if room.ID == "start" {
+			count = 4
+		}
+		for torchIndex := 0; torchIndex < count; torchIndex++ {
+			y := room.Bounds.Center().Y
+			if count == 4 {
+				y = room.Bounds.Min.Y + 2.2 + float32(torchIndex/2)*7.2
+			}
+			x := room.Bounds.Min.X + .45
+			if torchIndex%2 == 1 {
+				x = room.Bounds.Max.X - .45
+			}
+			s.torches = append(s.torches, styledTorch{position: protocol.Vec2{X: x, Y: y}, phase: float32(index*7+torchIndex*3) * 1.71})
+		}
+	}
+	return s
+}
+
+func (s *StylizedScene) createMaterials() {
+	definitions := []struct {
+		key    styledMaterial
+		albedo string
+		normal string
+	}{
+		{materialStone, s.resources.StoneAlbedo, s.resources.StoneNormal},
+		{materialWall, s.resources.WallAlbedo, s.resources.WallNormal},
+		{materialTrim, s.resources.WallAlbedo, s.resources.WallNormal},
+		{materialMetal, s.resources.MetalAlbedo, s.resources.MetalNormal},
+		{materialWood, s.resources.WoodAlbedo, s.resources.WoodNormal},
+		{materialCloth, "", ""}, {materialLeather, "", ""}, {materialBone, "", ""}, {materialSkin, "", ""},
+	}
+	for _, definition := range definitions {
+		material := rl.LoadMaterialDefault()
+		if rl.IsShaderValid(s.shader) {
+			material.Shader = s.shader
+		}
+		if texture, ok := s.loadTexture(definition.albedo); ok {
+			material.GetMap(rl.MapDiffuse).Texture = texture
+		}
+		if texture, ok := s.loadTexture(definition.normal); ok {
+			material.GetMap(rl.MapNormal).Texture = texture
+		}
+		s.materials[definition.key] = material
+	}
+}
+
+func (s *StylizedScene) loadTexture(name string) (rl.Texture2D, bool) {
+	path := resourcePath(s.root, name)
+	if path == "" {
+		return rl.Texture2D{}, false
+	}
+	if _, err := os.Stat(path); err != nil {
+		return rl.Texture2D{}, false
+	}
+	texture := rl.LoadTexture(path)
+	if !rl.IsTextureValid(texture) {
+		rl.TraceLog(rl.LogWarning, "STYLIZED: cannot load texture %s", path)
+		return rl.Texture2D{}, false
+	}
+	rl.SetTextureFilter(texture, rl.FilterBilinear)
+	return texture, true
+}
+
+func (s *StylizedScene) loadModel(name string) {
+	path := resourcePath(s.root, s.configuredModelPath(name))
+	extension := strings.ToLower(filepath.Ext(path))
+	if path == "" || (extension != ".glb" && extension != ".gltf") {
+		if path != "" {
+			rl.TraceLog(rl.LogWarning, "STYLIZED: %s must be GLB/glTF, using procedural fallback", path)
+		}
+		return
+	}
+	if _, err := os.Stat(path); err != nil {
+		return
+	}
+	model := rl.LoadModel(path)
+	if !rl.IsModelValid(model) {
+		rl.TraceLog(rl.LogWarning, "STYLIZED: cannot load model %s, using procedural fallback", path)
+		return
+	}
+	if rl.IsShaderValid(s.shader) {
+		materials := model.GetMaterials()
+		for index := range materials {
+			materials[index].Shader = s.shader
+		}
+	}
+	s.placements[name] = normalizeModel(name, model)
+	s.loadAnimations(name, path, model)
+	s.models[name] = model
+}
+
+var surfaceStyles = map[styledMaterial]surfaceStyle{
+	materialStone: {specular: .06}, materialWall: {specular: .08}, materialTrim: {specular: .1},
+	materialMetal: {specular: .7}, materialWood: {specular: .12}, materialCloth: {specular: .03},
+	materialLeather: {specular: .16}, materialBone: {specular: .14}, materialSkin: {specular: .08},
+}
+
+func (s *StylizedScene) draw(mesh styledMesh, materialKey styledMaterial, position, scale rl.Vector3, yaw float32, tint color.RGBA) {
+	material := s.materials[materialKey]
+	if s.shadowPass {
+		material = s.depthMaterial
+	} else {
+		material.GetMap(rl.MapDiffuse).Color = tint
+		s.setInt("useNormalMap", 0)
+		if material.GetMap(rl.MapNormal).Texture.ID != 0 {
+			s.setInt("useNormalMap", 1)
+		}
+		s.setFloat("specularStrength", surfaceStyles[materialKey].specular)
+	}
+	rl.DrawMesh(s.meshes[mesh], material, modelTransform(position, scale, yaw))
+	s.drawCalls++
+	if s.shadowPass {
+		s.shadowDraws++
+	}
+}
+
+func (s *StylizedScene) segment(start, end rl.Vector3, width float32, materialKey styledMaterial, tint color.RGBA) {
+	s.segmentMesh(styledCylinder, start, end, width, materialKey, tint)
+}
+
+func (s *StylizedScene) segmentMesh(mesh styledMesh, start, end rl.Vector3, width float32, materialKey styledMaterial, tint color.RGBA) {
+	material := s.materials[materialKey]
+	if s.shadowPass {
+		material = s.depthMaterial
+	} else {
+		material.GetMap(rl.MapDiffuse).Color = tint
+		s.setInt("useNormalMap", 0)
+		s.setFloat("specularStrength", surfaceStyles[materialKey].specular)
+	}
+	rl.DrawMesh(s.meshes[mesh], material, segmentTransform(start, end, width))
+	s.drawCalls++
+	if s.shadowPass {
+		s.shadowDraws++
+	}
+}
+
+func (s *StylizedScene) drawModel(name string, position, scale rl.Vector3, yaw float32, tint color.RGBA) bool {
+	model, ok := s.models[name]
+	if !ok {
+		return false
+	}
+	materials := model.GetMaterials()
+	if s.shadowPass {
+		for index := range materials {
+			materials[index].Shader = s.depthShader
+		}
+	} else {
+		useNormal := int32(0)
+		for _, material := range materials {
+			if material.GetMap(rl.MapNormal).Texture.ID != 0 {
+				useNormal = 1
+			}
+		}
+		s.setInt("useNormalMap", useNormal)
+		s.setFloat("specularStrength", .2)
+	}
+	position, scale = s.placeModel(name, position, scale, yaw)
+	tint = color.RGBA{R: 255, G: 255, B: 255, A: 255}
+	drawModelGeometry(model, name, position, scale, yaw, tint)
+	if s.shadowPass {
+		for index := range materials {
+			materials[index].Shader = s.shader
+		}
+		s.shadowDraws++
+	}
+	s.drawCalls++
+	return true
+}
+
+func (s *StylizedScene) setFloat(name string, value float32) {
+	if location, ok := s.locations[name]; ok {
+		rl.SetShaderValue(s.shader, location, []float32{value}, rl.ShaderUniformFloat)
+	}
+}
+
+func (s *StylizedScene) setInt(name string, value int32) {
+	if location, ok := s.locations[name]; ok {
+		rl.SetShaderValue(s.shader, location, []float32{float32(value)}, rl.ShaderUniformInt)
+	}
+}
+
+func (s *StylizedScene) setVector(name string, value rl.Vector3) {
+	if location, ok := s.locations[name]; ok {
+		rl.SetShaderValue(s.shader, location, []float32{value.X, value.Y, value.Z}, rl.ShaderUniformVec3)
+	}
+}
+
+func (s *StylizedScene) Update(snapshot protocol.Snapshot, camera rl.Camera3D, target rl.Vector3, dt float32) {
+	s.time += dt
+	s.drawCalls = 0
+	s.registerHitParticles(snapshot)
+	s.updateParticles(dt, target)
+	s.setVector("viewPos", camera.Position)
+	s.setVector("lightDirection", rl.Vector3Normalize(rl.Vector3{X: -.48, Y: -1, Z: -.32}))
+	s.setVector("lightColor", rl.Vector3{X: .68, Y: .72, Z: .82})
+	s.setVector("fogColor", rl.Vector3{X: .055, Y: .065, Z: .09})
+	s.setFloat("fogDensity", .022)
+	nearest := [4]styledTorch{}
+	distances := [4]float32{math.MaxFloat32, math.MaxFloat32, math.MaxFloat32, math.MaxFloat32}
+	for _, torch := range s.torches {
+		distance := rl.Vector3DistanceSqr(worldPosition(torch.position, 0), target)
+		if distance > 26*26 {
+			continue
+		}
+		for index := 0; index < len(nearest); index++ {
+			if distance >= distances[index] {
+				continue
+			}
+			copy(distances[index+1:], distances[index:len(distances)-1])
+			copy(nearest[index+1:], nearest[index:len(nearest)-1])
+			distances[index], nearest[index] = distance, torch
+			break
+		}
+	}
+	positions := make([]float32, 0, 12)
+	colors := make([]float32, 0, 12)
+	count := 0
+	for _, torch := range nearest {
+		if distances[count] == math.MaxFloat32 {
+			break
+		}
+		position := worldPosition(torch.position, 1.65)
+		flicker := .88 + .08*float32(math.Sin(float64(s.time*11+torch.phase))) + .04*float32(math.Sin(float64(s.time*23+torch.phase*2)))
+		positions = append(positions, position.X, position.Y, position.Z)
+		colors = append(colors, 2.4*flicker, 1.05*flicker, .32*flicker)
+		count++
+	}
+	s.setInt("torchCount", int32(count))
+	if count > 0 {
+		if location, ok := s.locations["torchPositions[0]"]; ok {
+			rl.SetShaderValueV(s.shader, location, positions, rl.ShaderUniformVec3, int32(count))
+		}
+		if location, ok := s.locations["torchColors[0]"]; ok {
+			rl.SetShaderValueV(s.shader, location, colors, rl.ShaderUniformVec3, int32(count))
+		}
+	}
+}
+
+func (s *StylizedScene) visible(position protocol.Vec2, radius float32, target rl.Vector3) bool {
+	point := worldPosition(position, 0)
+	distance := float32(34)
+	if s.shadowPass {
+		distance = 20
+	}
+	return rl.Vector3DistanceSqr(point, target) <= (distance+radius)*(distance+radius)
+}
+
+func (s *StylizedScene) Close() {
+	s.closeShadowResources()
+	s.closeAnimations()
+	for _, model := range s.models {
+		defaults := rl.LoadMaterialDefault()
+		defaultTexture := defaults.GetMap(rl.MapDiffuse).Texture.ID
+		unloaded := make(map[uint32]bool)
+		for _, material := range model.GetMaterials() {
+			for mapIndex := int32(0); mapIndex < rl.MaxMaterialMaps; mapIndex++ {
+				texture := material.GetMap(mapIndex).Texture
+				if texture.ID != 0 && texture.ID != defaultTexture && !unloaded[texture.ID] {
+					rl.UnloadTexture(texture)
+					unloaded[texture.ID] = true
+				}
+			}
+		}
+		rl.UnloadMaterial(defaults)
+		rl.UnloadModel(model)
+	}
+	for _, material := range s.materials {
+		unloadMaterialPreservingShader(material)
+	}
+	for key, mesh := range s.meshes {
+		switch key {
+		case styledBlock, styledCape, styledShield, styledBlade:
+			mesh.Vertices = nil
+			mesh.Normals = nil
+			mesh.Texcoords = nil
+		}
+		rl.UnloadMesh(&mesh)
+	}
+	if rl.IsShaderValid(s.shader) {
+		rl.UnloadShader(s.shader)
+	}
+}
