@@ -16,6 +16,8 @@ type meshMetadata struct {
 	boneName string
 	bone     int
 	skinned  bool
+	bind     rl.Transform
+	hasBind  bool
 }
 
 type gltfNode struct {
@@ -129,10 +131,16 @@ func resolveMeshBones(model rl.Model, metadata []meshMetadata) {
 	for index, bone := range model.GetBones() {
 		bones[boneInfoName(bone)] = index
 	}
+	bindPose := model.GetBindPose()
 	for index := range metadata {
 		metadata[index].bone = -1
+		metadata[index].hasBind = false
 		if bone, ok := bones[metadata[index].boneName]; ok {
 			metadata[index].bone = bone
+			if bone >= 0 && bone < len(bindPose) {
+				metadata[index].bind = bindPose[bone]
+				metadata[index].hasBind = true
+			}
 		}
 	}
 }

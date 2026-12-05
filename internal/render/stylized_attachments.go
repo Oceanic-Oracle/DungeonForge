@@ -18,15 +18,14 @@ func nativeCopy[T any](source *T, count int32) *T {
 
 func centerAttachmentMeshes(model rl.Model, metadata []meshMetadata) {
 	meshes := model.GetMeshes()
-	bindPose := model.GetBindPose()
 	for index, info := range metadata {
-		if index >= len(meshes) || info.skinned || info.bone < 0 || info.bone >= len(bindPose) {
+		if index >= len(meshes) || info.skinned || !info.hasBind {
 			continue
 		}
 		mesh := meshes[index]
 		replacement := rl.Mesh{VertexCount: mesh.VertexCount, TriangleCount: mesh.TriangleCount}
 		replacement.Vertices = nativeCopy(mesh.Vertices, mesh.VertexCount*3)
-		pivot := bindPose[info.bone].Translation
+		pivot := info.bind.Translation
 		vertices := unsafe.Slice(replacement.Vertices, mesh.VertexCount*3)
 		for vertex := 0; vertex < int(mesh.VertexCount); vertex++ {
 			vertices[vertex*3] -= pivot.X

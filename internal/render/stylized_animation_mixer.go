@@ -25,7 +25,6 @@ type animationPoseRequest struct {
 	transition      float32
 	locomotion      *rl.ModelAnimation
 	locomotionFrame float32
-	relaxArms       bool
 }
 
 var actorAnimationAliases = map[string]map[string]string{
@@ -158,9 +157,6 @@ func (m *animationMixer) update(model rl.Model, request animationPoseRequest) {
 		}
 		poses[index] = current
 	}
-	if request.relaxArms {
-		relaxActorArms(poses, bones)
-	}
 	rl.UpdateModelAnimation(model, m.animation, 0)
 }
 
@@ -170,51 +166,4 @@ func (m *animationMixer) close() {
 	}
 	rl.MemFree(unsafe.Pointer(m.animation.FramePoses))
 	rl.MemFree(unsafe.Pointer(m.poses))
-}
-
-func relaxActorArms(poses []rl.Transform, bones []rl.BoneInfo) {
-	for _, side := range []struct {
-		name  string
-		angle float32
-	}{{"UpperArm.L", -1.25}, {"UpperArm.R", 1.25}} {
-		root := -1
-		for index, bone := range bones {
-			if boneInfoName(bone) == side.name {
-				root = index
-				break
-			}
-		}
-		if root < 0 {
-			continue
-		}
-		pivot := poses[root].Translation
-		rotation := rl.QuaternionFromAxisAngle(rl.Vector3{Z: 1}, side.angle)
-		for index := range poses {
-			parent := root
-			if index != root {
-				parent = index
-				for bones[parent].Parent >= 0 && int(bones[parent].Parent) != root {
-					parent = int(bones[parent].Parent)
-				}
-				if bones[parent].Parent < 0 {
-					continue
-				}
-			}
-			offset := rl.Vector3Subtract(poses[index].Translation, pivot)
-			poses[index].Translation = rl.Vector3Add(pivot, rl.Vector3RotateByQuaternion(offset, rotation))
-			poses[index].Rotation = rl.QuaternionMultiply(rotation, poses[index].Rotation)
-		}
-	}
-}
-
-func needsRelaxedArms(modelName, clipKey string) bool {
-	if modelName != "guardian" && modelName != "ranger" && modelName != "cleric" {
-		return false
-	}
-	switch clipKey {
-	case "idle_weapon", "run", "run_weapon", "run_holding":
-		return true
-	default:
-		return false
-	}
 }

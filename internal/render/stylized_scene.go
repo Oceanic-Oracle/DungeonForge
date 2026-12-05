@@ -191,6 +191,9 @@ func (s *StylizedScene) loadModel(name string) {
 	}
 	resolveMeshBones(model, metadata)
 	if isActorModel(name) {
+		if err := applySkinBindPose(model, path); err != nil {
+			rl.TraceLog(rl.LogWarning, "STYLIZED: cannot load skin bind pose %s: %v", path, err)
+		}
 		centerAttachmentMeshes(model, metadata)
 	}
 	s.modelMeshes[name] = metadata

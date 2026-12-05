@@ -52,24 +52,6 @@ func TestQuaterniusAnimationAliases(t *testing.T) {
 	}
 }
 
-func TestRelaxedArmsOnlyApplyToQuaterniusLocomotion(t *testing.T) {
-	for _, model := range []string{"guardian", "ranger", "cleric"} {
-		for _, clip := range []string{"idle_weapon", "run", "run_weapon", "run_holding"} {
-			if !needsRelaxedArms(model, clip) {
-				t.Errorf("%s/%s should relax arms", model, clip)
-			}
-		}
-		for _, clip := range []string{"sword_attack", "bow_shoot", "spell1", "death"} {
-			if needsRelaxedArms(model, clip) {
-				t.Errorf("%s/%s must keep its original combat pose", model, clip)
-			}
-		}
-	}
-	if needsRelaxedArms("knight", "idle") {
-		t.Fatal("KayKit model received Quaternius arm correction")
-	}
-}
-
 func TestPlayerAttackAnimationsFitServerRecovery(t *testing.T) {
 	for _, test := range []struct {
 		model, clip string

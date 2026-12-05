@@ -286,7 +286,7 @@ func (s *StylizedScene) drawActorModelMotionTint(name string, id protocol.Entity
 			pose.loop = loop
 		}
 		pose.rate = rate
-		request := animationPoseRequest{clip: clip, frame: animationFrame(clip, max(0, s.time-pose.started)*rate, loop), loop: loop, transition: 1, relaxArms: needsRelaxedArms(name, key)}
+		request := animationPoseRequest{clip: clip, frame: animationFrame(clip, max(0, s.time-pose.started)*rate, loop), loop: loop, transition: 1}
 		if previous, exists := s.animations[name][pose.previousClip]; exists {
 			age := max(0, s.time-pose.transitionStart)
 			if age < animationTransition {
@@ -378,7 +378,6 @@ func drawModelGeometry(model rl.Model, name string, metadata []meshMetadata, pos
 	materials := model.GetMaterials()
 	meshMaterials := unsafe.Slice(model.MeshMaterial, model.MeshCount)
 	bones := modelBoneMatrices(model)
-	bindPose := model.GetBindPose()
 	for index, mesh := range meshes {
 		info := meshInfo(metadata, index)
 		if onlyMesh != "" {
@@ -389,8 +388,8 @@ func drawModelGeometry(model rl.Model, name string, metadata []meshMetadata, pos
 			continue
 		}
 		meshTransform := transform
-		if !info.skinned && info.bone >= 0 && info.bone < len(poses) && info.bone < len(bindPose) {
-			attachment := attachmentPoseMatrix(poses[info.bone], bindPose[info.bone])
+		if !info.skinned && info.hasBind && info.bone >= 0 && info.bone < len(poses) {
+			attachment := attachmentPoseMatrix(poses[info.bone], info.bind)
 			meshTransform = attachmentModelMatrix(transform, attachment)
 		} else if !info.skinned && info.bone >= 0 && info.bone < len(bones) {
 			meshTransform = attachmentModelMatrix(transform, bones[info.bone])
@@ -412,7 +411,6 @@ func (s *StylizedScene) drawActorAttachments(targetName string, position rl.Vect
 	transform = rl.MatrixMultiply(target.Transform, transform)
 	for _, attachment := range sharedActorAttachments[targetName] {
 		source := s.models[attachment.source]
-		sourceBindPose := source.GetBindPose()
 		meshes := source.GetMeshes()
 		materials := source.GetMaterials()
 		meshMaterials := unsafe.Slice(source.MeshMaterial, source.MeshCount)
@@ -425,8 +423,8 @@ func (s *StylizedScene) drawActorAttachments(targetName string, position rl.Vect
 				continue
 			}
 			meshTransform := attachmentModelMatrix(transform, bones[bone])
-			if bone < len(poses) && info.bone >= 0 && info.bone < len(sourceBindPose) {
-				attachment := attachmentPoseMatrix(poses[bone], sourceBindPose[info.bone])
+			if info.hasBind && bone < len(poses) {
+				attachment := attachmentPoseMatrix(poses[bone], info.bind)
 				meshTransform = attachmentModelMatrix(transform, attachment)
 			}
 			material := materials[meshMaterials[index]]
