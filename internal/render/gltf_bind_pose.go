@@ -106,8 +106,34 @@ func readSkinBindPose(path string) ([]rl.Transform, error) {
 			M12: values[12], M13: values[13], M14: values[14], M15: values[15],
 		}
 		bind := rl.MatrixInvert(inverseBind)
-		rl.MatrixDecompose(bind, &pose[index].Translation, &pose[index].Rotation, &pose[index].Scale)
-		pose[index].Rotation = rl.QuaternionNormalize(pose[index].Rotation)
+		transform := rl.Transform{Translation: rl.Vector3{X: bind.M12, Y: bind.M13, Z: bind.M14}, Rotation: rl.Quaternion{W: 1}}
+		a, b, c := bind.M0, bind.M4, bind.M8
+		d, e, f := bind.M1, bind.M5, bind.M9
+		g, h, i := bind.M2, bind.M6, bind.M10
+		det := a*(e*i-f*h) + b*(f*g-d*i) + c*(d*h-e*g)
+		scale := rl.Vector3{
+			X: rl.Vector3Length(rl.Vector3{X: a, Y: b, Z: c}),
+			Y: rl.Vector3Length(rl.Vector3{X: d, Y: e, Z: f}),
+			Z: rl.Vector3Length(rl.Vector3{X: g, Y: h, Z: i}),
+		}
+		if det < 0 {
+			scale = rl.Vector3Negate(scale)
+		}
+		transform.Scale = scale
+		if !rl.FloatEquals(det, 0) {
+			rotationMatrix := bind
+			rotationMatrix.M0 /= scale.X
+			rotationMatrix.M4 /= scale.X
+			rotationMatrix.M8 /= scale.X
+			rotationMatrix.M1 /= scale.Y
+			rotationMatrix.M5 /= scale.Y
+			rotationMatrix.M9 /= scale.Y
+			rotationMatrix.M2 /= scale.Z
+			rotationMatrix.M6 /= scale.Z
+			rotationMatrix.M10 /= scale.Z
+			transform.Rotation = rl.QuaternionNormalize(rl.QuaternionFromMatrix(rotationMatrix))
+		}
+		pose[index] = transform
 	}
 	return pose, nil
 }
@@ -120,6 +146,13 @@ func applySkinBindPose(model rl.Model, path string) error {
 	if len(pose) != int(model.BoneCount) {
 		return fmt.Errorf("skin bind pose has %d bones, model has %d", len(pose), model.BoneCount)
 	}
-	copy(model.GetBindPose(), pose)
+	bindPose := model.GetBindPose()
+	bones := model.GetBones()
+	for index := range pose {
+		if index < len(bones) && lowerBodyBone(boneInfoName(bones[index])) {
+			pose[index] = bindPose[index]
+		}
+	}
+	copy(bindPose, pose)
 	return nil
 }
