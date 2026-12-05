@@ -1,0 +1,14 @@
+Quaternius RPG Character Pack
+
+Created by Quaternius.
+Official source: https://quaternius.com/packs/rpgcharacters.html
+
+License: Creative Commons Zero, CC0 1.0 Universal.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+This content is free to use in personal, educational and commercial projects.
+Attribution is not required.
+
+Included assets: warrior_quaternius.glb (Warrior), ranger_quaternius.glb (Ranger), cleric_quaternius.glb (Cleric).
+The GLB repacks are distributed by the Constellation Defense project at:
+https://github.com/Hakhyun-Kim/constellation-defense/tree/main/assets/models

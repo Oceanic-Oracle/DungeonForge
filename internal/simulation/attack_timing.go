@@ -1,0 +1,43 @@
+package simulation
+
+import (
+	"dungeonforge/internal/config"
+	"dungeonforge/internal/protocol"
+)
+
+func (w *World) updatePlayerAttack(player *Player, dt float32) {
+	if !player.AttackPending {
+		return
+	}
+	player.AttackStateLeft -= dt
+	releaseRemaining := player.AttackDuration * .4
+	if player.Class != protocol.Guardian {
+		releaseRemaining = player.AttackDuration * .5
+	}
+	if !player.AttackHitDone && player.AttackStateLeft <= releaseRemaining {
+		player.AttackHitDone = true
+		definition := config.Classes[player.Class]
+		if player.Class == protocol.Guardian {
+			for _, enemy := range w.Enemies {
+				if enemy.Dead {
+					continue
+				}
+				offset := enemy.Position.Sub(player.Position)
+				if offset.Length() <= definition.AttackRange+enemy.Radius && offset.Normalize().Dot(player.AttackAim) > .25 && w.Dungeon.LineClear(player.Position, enemy.Position) {
+					w.damageEnemy(enemy, player.AttackDamage, player.ID)
+				}
+			}
+		} else {
+			kind := protocol.Arrow
+			if player.Class == protocol.Cleric {
+				kind = protocol.Bolt
+			}
+			origin, height := weaponMuzzle(player.Position, player.AttackAim, player.Class)
+			projectile := w.spawnProjectile(kind, player.ID, false, origin, player.AttackAim, definition.ProjectileSpeed, player.AttackDamage, .18, 3)
+			projectile.Height = height
+		}
+	}
+	if player.AttackStateLeft <= 0 {
+		player.AttackPending = false
+	}
+}

@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 4
+	Version       = 5
 	TickRate      = 30
 	SnapshotEvery = 2
 )
@@ -110,6 +110,8 @@ type PlayerState struct {
 	Dead                                  bool
 	Cooldowns                             map[AbilitySlot]float32
 	AttackCooldown, DashCooldown          float32
+	AttackPending                         bool
+	AttackStateLeft, AttackDuration       float32
 	ShieldUntil, DamageBuffUntil          float32
 	SlowUntil, RootedUntil, StunnedUntil  float32
 	ControlImmuneUntil, InvulnerableUntil float32

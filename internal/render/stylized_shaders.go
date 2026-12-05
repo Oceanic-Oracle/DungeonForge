@@ -84,7 +84,7 @@ void main() {
     float keyDiffuse = max(dot(normal, keyDirection), 0.0);
     float shadow = keyShadow(normal, keyDirection);
     float keySpecular = pow(max(dot(normal, normalize(keyDirection + viewDirection)), 0.0), 24.0) * specularStrength;
-    vec3 lighting = vec3(0.28, 0.30, 0.36) + lightColor * keyDiffuse * shadow;
+    vec3 lighting = vec3(0.22, 0.25, 0.32) + lightColor * keyDiffuse * shadow;
     vec3 color = albedo * lighting + lightColor * keySpecular * 0.18 * shadow;
     float rim = pow(1.0 - max(dot(normal, viewDirection), 0.0), 3.0);
     color += albedo * lightColor * rim * 0.16;

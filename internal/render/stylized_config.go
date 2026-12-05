@@ -17,6 +17,10 @@ type ResourcePaths struct {
 	Guardian        string `json:"guardian"`
 	Ranger          string `json:"ranger"`
 	Cleric          string `json:"cleric"`
+	Mage            string `json:"mage"`
+	Knight          string `json:"knight"`
+	Rogue           string `json:"rogue"`
+	Arrow           string `json:"arrow"`
 	SkeletonWarrior string `json:"skeleton_warrior"`
 	SkeletonArcher  string `json:"skeleton_archer"`
 	SkeletonCleric  string `json:"skeleton_cleric"`
@@ -40,7 +44,8 @@ func defaultResourcePaths() ResourcePaths {
 	return ResourcePaths{
 		Floor: "models/floor.glb", Wall: "models/wall.glb", Column: "models/column.glb",
 		Torch: "models/torch.glb", Player: "models/player.glb",
-		Guardian: "models/guardian.glb", Ranger: "models/ranger.glb", Cleric: "models/cleric.glb",
+		Guardian: "models/warrior_quaternius.glb", Ranger: "models/ranger_quaternius.glb", Cleric: "models/cleric_quaternius.glb",
+		Mage: "models/mage.glb", Knight: "models/knight.glb", Rogue: "models/rogue.glb", Arrow: "models/arrow.gltf",
 		SkeletonWarrior: "models/skeleton_warrior.glb", SkeletonArcher: "models/skeleton_archer.glb", SkeletonCleric: "models/skeleton_cleric.glb",
 		Banner: "models/banner.glb", Barrel: "models/barrel.glb", Table: "models/table.glb",
 		Chest: "models/chest.glb", Rubble: "models/rubble.glb", Doorway: "models/doorway.glb",

@@ -59,22 +59,15 @@ func (w *World) attack(p *Player) error {
 		damage *= 1.2
 	}
 	p.AttackCooldown = definition.AttackCooldown
+	p.AttackPending = true
+	p.AttackHitDone = false
+	p.AttackDuration = definition.AttackCooldown
 	if p.Class == protocol.Guardian {
-		p.AttackPending = true
-		p.AttackHitDone = false
 		p.AttackDuration = .6
-		p.AttackStateLeft = .6
-		p.AttackDamage = damage
-		p.AttackAim = direction
-		return nil
 	}
-	kind := protocol.Arrow
-	if p.Class == protocol.Cleric {
-		kind = protocol.Bolt
-	}
-	origin, height := weaponMuzzle(p.Position, direction, p.Class)
-	projectile := w.spawnProjectile(kind, p.ID, false, origin, direction, definition.ProjectileSpeed, damage, .18, 3)
-	projectile.Height = height
+	p.AttackStateLeft = p.AttackDuration
+	p.AttackDamage = damage
+	p.AttackAim = direction
 	return nil
 }
 

@@ -28,6 +28,22 @@ func (w *World) updateCleric(cleric *Enemy, target *Player, dt float32) {
 		}
 		return
 	}
+	if cleric.State == "shoot" {
+		cleric.StateLeft -= dt
+		cleric.Velocity = protocol.Vec2{}
+		if !cleric.AttackHitDone && cleric.StateLeft <= cleric.AttackDuration*.5 {
+			cleric.AttackHitDone = true
+			direction := cleric.Aim.Sub(cleric.Position).Normalize()
+			origin, height := mageWeaponMuzzle(cleric.Position, direction)
+			projectile := w.spawnProjectile(protocol.Bolt, cleric.ID, true, origin, direction, 12, cleric.Damage, .2, 3)
+			projectile.Height = height
+		}
+		if cleric.StateLeft <= 0 {
+			cleric.State = "move"
+			cleric.AttackPending = false
+		}
+		return
+	}
 	if cleric.HealCooldown <= 0 && cleric.HealCharges > 0 {
 		if ally := w.clericHealTarget(cleric); ally != nil {
 			cleric.State = "heal"
@@ -41,11 +57,14 @@ func (w *World) updateCleric(cleric *Enemy, target *Player, dt float32) {
 	distance := cleric.Position.Distance(target.Position)
 	cleric.Aim = target.Position
 	if distance < 14 && cleric.AttackCooldown <= 0 && w.Dungeon.LineClear(cleric.Position, target.Position) {
-		direction := target.Position.Sub(cleric.Position).Normalize()
-		origin, height := weaponMuzzle(cleric.Position, direction, protocol.Cleric)
-		projectile := w.spawnProjectile(protocol.Bolt, cleric.ID, true, origin, direction, 12, cleric.Damage, .2, 3)
-		projectile.Height = height
+		cleric.State = "shoot"
+		cleric.StateLeft = .65
+		cleric.AttackDuration = .65
+		cleric.AttackPending = true
+		cleric.AttackHitDone = false
 		cleric.AttackCooldown = 2.1
+		cleric.Velocity = protocol.Vec2{}
+		return
 	}
 	direction := protocol.Vec2{}
 	if distance < 6 {

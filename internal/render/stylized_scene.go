@@ -42,10 +42,14 @@ type StylizedScene struct {
 	meshes              map[styledMesh]rl.Mesh
 	materials           map[styledMaterial]rl.Material
 	models              map[string]rl.Model
+	modelMeshes         map[string][]meshMetadata
 	placements          map[string]modelPlacement
 	animations          map[string]map[string]rl.ModelAnimation
 	animationSets       map[string][]rl.ModelAnimation
+	animationMixers     map[string]*animationMixer
+	poseTransforms      map[string][]rl.Transform
 	actorPoses          map[protocol.EntityID]*actorPose
+	doorClosure         map[string]float32
 	shader              rl.Shader
 	depthShader         rl.Shader
 	depthMaterial       rl.Material
@@ -69,9 +73,9 @@ func NewStylizedScene(d *dungeon.Dungeon, root string) *StylizedScene {
 	s := &StylizedScene{
 		dungeon: d, root: root, resources: loadResourcePaths(root),
 		meshes: make(map[styledMesh]rl.Mesh), materials: make(map[styledMaterial]rl.Material),
-		models: make(map[string]rl.Model), placements: make(map[string]modelPlacement),
-		animations: make(map[string]map[string]rl.ModelAnimation), animationSets: make(map[string][]rl.ModelAnimation),
-		actorPoses: make(map[protocol.EntityID]*actorPose), locations: make(map[string]int32),
+		models: make(map[string]rl.Model), modelMeshes: make(map[string][]meshMetadata), placements: make(map[string]modelPlacement),
+		animations: make(map[string]map[string]rl.ModelAnimation), animationSets: make(map[string][]rl.ModelAnimation), animationMixers: make(map[string]*animationMixer), poseTransforms: make(map[string][]rl.Transform),
+		actorPoses: make(map[protocol.EntityID]*actorPose), doorClosure: make(map[string]float32), locations: make(map[string]int32),
 	}
 	s.shader = rl.LoadShaderFromMemory(styledVertexShader, styledFragmentShader)
 	if rl.IsShaderValid(s.shader) {
@@ -170,6 +174,10 @@ func (s *StylizedScene) loadModel(name string) {
 	if _, err := os.Stat(path); err != nil {
 		return
 	}
+	metadata, err := readModelMetadata(path)
+	if err != nil {
+		rl.TraceLog(rl.LogWarning, "STYLIZED: cannot read mesh metadata %s: %v", path, err)
+	}
 	model := rl.LoadModel(path)
 	if !rl.IsModelValid(model) {
 		rl.TraceLog(rl.LogWarning, "STYLIZED: cannot load model %s, using procedural fallback", path)
@@ -181,7 +189,15 @@ func (s *StylizedScene) loadModel(name string) {
 			materials[index].Shader = s.shader
 		}
 	}
-	s.placements[name] = normalizeModel(name, model)
+	resolveMeshBones(model, metadata)
+	if isActorModel(name) {
+		centerAttachmentMeshes(model, metadata)
+	}
+	s.modelMeshes[name] = metadata
+	s.placements[name] = normalizeModel(name, model, metadata)
+	if name == "arrow" {
+		model.Transform = rl.MatrixMultiply(rl.MatrixRotateX(math.Pi/2), model.Transform)
+	}
 	s.loadAnimations(name, path, model)
 	s.models[name] = model
 }
@@ -232,6 +248,10 @@ func (s *StylizedScene) segmentMesh(mesh styledMesh, start, end rl.Vector3, widt
 }
 
 func (s *StylizedScene) drawModel(name string, position, scale rl.Vector3, yaw float32, tint color.RGBA) bool {
+	return s.drawModelPart(name, position, scale, yaw, tint, "")
+}
+
+func (s *StylizedScene) drawModelPart(name string, position, scale rl.Vector3, yaw float32, tint color.RGBA, onlyMesh string) bool {
 	model, ok := s.models[name]
 	if !ok {
 		return false
@@ -250,10 +270,12 @@ func (s *StylizedScene) drawModel(name string, position, scale rl.Vector3, yaw f
 		}
 		s.setInt("useNormalMap", useNormal)
 		s.setFloat("specularStrength", .2)
+		for index := range materials {
+			materials[index].Shader = s.shader
+		}
 	}
 	position, scale = s.placeModel(name, position, scale, yaw)
-	tint = color.RGBA{R: 255, G: 255, B: 255, A: 255}
-	drawModelGeometry(model, name, position, scale, yaw, tint)
+	drawModelGeometry(model, name, s.modelMeshes[name], position, scale, yaw, tint, onlyMesh, s.poseTransforms[name])
 	if s.shadowPass {
 		for index := range materials {
 			materials[index].Shader = s.shader
@@ -285,6 +307,19 @@ func (s *StylizedScene) setVector(name string, value rl.Vector3) {
 func (s *StylizedScene) Update(snapshot protocol.Snapshot, camera rl.Camera3D, target rl.Vector3, dt float32) {
 	s.time += dt
 	s.drawCalls = 0
+	for _, door := range snapshot.Doors {
+		targetClosure := float32(0)
+		if door.Closed {
+			targetClosure = 1
+		}
+		closure, exists := s.doorClosure[door.ID]
+		if !exists {
+			closure = targetClosure
+		} else {
+			closure += (targetClosure - closure) * (1 - float32(math.Exp(float64(-dt*14))))
+		}
+		s.doorClosure[door.ID] = closure
+	}
 	s.registerHitParticles(snapshot)
 	s.updateParticles(dt, target)
 	s.setVector("viewPos", camera.Position)
@@ -343,6 +378,9 @@ func (s *StylizedScene) visible(position protocol.Vec2, radius float32, target r
 }
 
 func (s *StylizedScene) Close() {
+	for _, mixer := range s.animationMixers {
+		mixer.close()
+	}
 	s.closeShadowResources()
 	s.closeAnimations()
 	for _, model := range s.models {

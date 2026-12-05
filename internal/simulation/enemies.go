@@ -156,7 +156,7 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 	}
 	if decision.ThrowNet {
 		direction := e.Aim.Sub(e.Position).Normalize()
-		origin, height := weaponMuzzle(e.Position, direction, protocol.Ranger)
+		origin, height := archerWeaponMuzzle(e.Position, direction)
 		projectile := w.spawnProjectile(protocol.Net, e.ID, true, origin, direction, 12, 0, .25, 2)
 		projectile.Height = height
 	}
@@ -164,7 +164,7 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 		direction := e.Aim.Sub(e.Position).Normalize()
 		errorAngle := (w.rng.Float32() - .5) * .04
 		direction = combat.Rotate(direction, errorAngle)
-		origin, height := weaponMuzzle(e.Position, direction, protocol.Ranger)
+		origin, height := archerWeaponMuzzle(e.Position, direction)
 		if decision.Mode == ai.AimFan {
 			for _, angle := range []float32{-.14, 0, .14} {
 				projectile := w.spawnProjectile(protocol.Arrow, e.ID, true, origin, combat.Rotate(direction, angle), 15, e.Damage, .18, 3)

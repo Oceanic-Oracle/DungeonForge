@@ -57,6 +57,7 @@ func (i *Interpolator) Sample(localID protocol.EntityID, now time.Time) protocol
 			if old.ID == current.ID {
 				current.Position = lerp(old.Position, current.Position, alpha)
 				current.Velocity = lerp(old.Velocity, current.Velocity, alpha)
+				current.Aim = lerp(old.Aim, current.Aim, alpha).Normalize()
 				break
 			}
 		}
@@ -72,6 +73,8 @@ func interpolateEnemies(old, current []protocol.EnemyState, alpha float32) []pro
 		for _, before := range old {
 			if before.ID == result[index].ID {
 				result[index].Position = lerp(before.Position, result[index].Position, alpha)
+				result[index].Velocity = lerp(before.Velocity, result[index].Velocity, alpha)
+				result[index].Aim = lerp(before.Aim, result[index].Aim, alpha)
 				break
 			}
 		}

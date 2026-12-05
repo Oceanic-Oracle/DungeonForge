@@ -22,6 +22,11 @@ func TestDoorDoesNotCloseOnPlayer(t *testing.T) {
 	if room.State != dungeon.RoomActive {
 		t.Fatal("room did not activate after player cleared doorway")
 	}
+	for _, id := range room.DoorIDs {
+		if !w.Dungeon.Doors[id].Closed {
+			t.Fatalf("door %s did not close behind the party", id)
+		}
+	}
 	if !w.Dungeon.CanOccupy(p.Position, config.PlayerRadius) {
 		t.Fatal("player was trapped by the activated door")
 	}

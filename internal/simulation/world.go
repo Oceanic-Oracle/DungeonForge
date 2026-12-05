@@ -282,7 +282,7 @@ func (w *World) updatePlayers(dt float32) {
 		}
 		definition := config.Classes[p.Class]
 		p.Resources.Mana = min32(p.Resources.MaxMana, p.Resources.Mana+definition.ManaRegen*dt)
-		w.updatePlayerMelee(p, dt)
+		w.updatePlayerAttack(p, dt)
 		p.InputAge += dt
 		controlled := p.SlowUntil > w.Time || p.RootedUntil > w.Time || p.StunnedUntil > w.Time
 		if p.WasControlled && !controlled {
@@ -588,7 +588,7 @@ func playerState(p *Player) protocol.PlayerState {
 		cooldowns[slot] = value
 	}
 	return protocol.PlayerState{ID: p.ID, Name: p.Name, Class: p.Class, Position: p.Position, Velocity: p.Velocity, Aim: p.Aim, RoomID: p.RoomID, Resources: p.Resources, Level: p.Level, Dead: p.Dead, Cooldowns: cooldowns,
-		AttackCooldown: p.AttackCooldown, DashCooldown: p.DashCooldown, ShieldUntil: p.ShieldUntil, DamageBuffUntil: p.DamageBuffUntil, SlowUntil: p.SlowUntil, RootedUntil: p.RootedUntil, StunnedUntil: p.StunnedUntil, ControlImmuneUntil: p.ControlImmuneUntil, InvulnerableUntil: p.InvulnerableUntil,
+		AttackCooldown: p.AttackCooldown, AttackPending: p.AttackPending, AttackStateLeft: p.AttackStateLeft, AttackDuration: p.AttackDuration, DashCooldown: p.DashCooldown, ShieldUntil: p.ShieldUntil, DamageBuffUntil: p.DamageBuffUntil, SlowUntil: p.SlowUntil, RootedUntil: p.RootedUntil, StunnedUntil: p.StunnedUntil, ControlImmuneUntil: p.ControlImmuneUntil, InvulnerableUntil: p.InvulnerableUntil,
 		RUnlocked: p.RUnlocked, RPower: p.RPower, PendingUpgrade: p.PendingUpgrade, FountainUsed: p.FountainUsed}
 }
 

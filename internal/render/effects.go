@@ -1,6 +1,8 @@
 package render
 
 import (
+	"math"
+
 	"dungeonforge/internal/protocol"
 	"dungeonforge/internal/render/view"
 	rl "github.com/gen2brain/raylib-go/raylib"
@@ -16,8 +18,11 @@ func (r *Renderer) drawDashEffects(snapshot protocol.Snapshot) {
 		tint := boneColor
 		shape := ShapeCylinder
 		current := effect.To
-		for _, player := range snapshot.Players {
-			if player.ID == effect.EntityID {
+		var player *protocol.PlayerState
+		var enemy *protocol.EnemyState
+		for index := range snapshot.Players {
+			if snapshot.Players[index].ID == effect.EntityID {
+				player = &snapshot.Players[index]
 				tint = classColor(player.Class)
 				current = player.Position
 				if player.Class == protocol.Guardian {
@@ -26,16 +31,37 @@ func (r *Renderer) drawDashEffects(snapshot protocol.Snapshot) {
 				break
 			}
 		}
-		for _, enemy := range snapshot.Enemies {
-			if enemy.ID == effect.EntityID {
+		for index := range snapshot.Enemies {
+			if snapshot.Enemies[index].ID == effect.EntityID {
+				enemy = &snapshot.Enemies[index]
 				current = enemy.Position
 				break
 			}
 		}
 		for index, position := range view.DashTrail(effect, current) {
-			fraction := float32(index+1) / 6
+			fraction := float32(index+1) / 5
 			ghost := tint
-			ghost.A = uint8(float32(150) * fade * (1 - fraction*.45))
+			ghost.A = uint8(float32(105) * fade * fraction)
+			if r.stylized != nil {
+				drawn := false
+				if player != nil {
+					clip, loop := playerAnimation(*player)
+					yaw := float32(math.Atan2(float64(player.Aim.X), float64(player.Aim.Y)))
+					moving := player.Velocity.Length() > .1
+					drawn = r.stylized.drawActorModelMotionTint(string(player.Class), player.ID, clip, loop, moving, worldPosition(position, 0), yaw, ghost)
+					if !drawn {
+						drawn = r.stylized.drawActorModelMotionTint("player", player.ID, clip, loop, moving, worldPosition(position, 0), yaw, ghost)
+					}
+				} else if enemy != nil {
+					clip, loop := enemyAnimation(*enemy)
+					yaw := float32(math.Atan2(float64(enemy.Aim.X-enemy.Position.X), float64(enemy.Aim.Y-enemy.Position.Y)))
+					moving := enemy.Velocity.Length() > .1
+					drawn = r.stylized.drawActorModelMotionTint(enemyModelName(enemy.Kind), enemy.ID, clip, loop, moving, worldPosition(position, 0), yaw, ghost)
+				}
+				if drawn {
+					continue
+				}
+			}
 			r.geometry.Draw(shape, worldPosition(position, .65), rl.Vector3{X: .8, Y: 1.2, Z: .8}, 0, ghost)
 			ghost.A = uint8(float32(ghost.A) * .8)
 			r.geometry.Draw(ShapeSphere, worldPosition(position, 1.45), rl.Vector3{X: .55, Y: .55, Z: .55}, 0, ghost)

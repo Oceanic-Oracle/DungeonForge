@@ -224,6 +224,14 @@ func (s *StylizedScene) drawStyledTorch(torch styledTorch) {
 
 func (s *StylizedScene) drawStyledDoor(door protocol.DoorState) {
 	s.drawDoorArch(door)
+	if len(s.modelMeshes["doorway"]) > 0 {
+		closure := s.doorClosure[door.ID]
+		if closure > .001 {
+			lift := (1 - closure) * 3.2
+			s.drawModelPart("doorway", worldPosition(door.Position, lift), rl.Vector3{X: 1, Y: 1, Z: 1}, 0, styledTrim, "wall_doorway_door")
+		}
+		return
+	}
 	if !door.Closed {
 		return
 	}

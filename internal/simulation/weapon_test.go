@@ -1,16 +1,22 @@
 package simulation
 
 import (
-	"dungeonforge/internal/protocol"
 	"testing"
+
+	"dungeonforge/internal/config"
+	"dungeonforge/internal/protocol"
 )
 
-func TestBasicProjectilesStartAtVisibleWeapon(t *testing.T) {
+func TestBasicProjectilesReleaseFromVisibleWeapon(t *testing.T) {
 	tests := []struct {
-		class  protocol.ClassID
-		kind   protocol.ProjectileKind
-		height float32
-	}{{protocol.Ranger, protocol.Arrow, 1.05}, {protocol.Cleric, protocol.Bolt, 1.9}}
+		class    protocol.ClassID
+		kind     protocol.ProjectileKind
+		side, up float32
+		forward  float32
+	}{
+		{protocol.Ranger, protocol.Arrow, -.187, 1.114, 1.355},
+		{protocol.Cleric, protocol.Bolt, -.446, 1.18, .94},
+	}
 	for _, test := range tests {
 		w, p := newTestWorld(t, test.class)
 		p.Position = protocol.Vec2{}
@@ -18,19 +24,49 @@ func TestBasicProjectilesStartAtVisibleWeapon(t *testing.T) {
 		if err := w.attack(p); err != nil {
 			t.Fatal(err)
 		}
+		if len(w.Projectiles) != 0 || !p.AttackPending {
+			t.Fatal("projectile spawned before the release animation")
+		}
+		for step := 0; step < 30 && len(w.Projectiles) == 0; step++ {
+			w.updatePlayerAttack(p, config.FixedDelta)
+		}
 		if len(w.Projectiles) != 1 {
-			t.Fatal("missing projectile")
+			t.Fatal("missing release projectile")
 		}
 		for _, projectile := range w.Projectiles {
-			if projectile.Kind != test.kind || projectile.Height != test.height {
+			if projectile.Kind != test.kind || projectile.Height != test.up {
 				t.Fatalf("wrong projectile %+v", projectile)
 			}
-			if projectile.Position.X < .45 || projectile.Position.X > .6 {
-				t.Fatalf("projectile starts at feet: %+v", projectile.Position)
+			if projectile.Position.X < test.side-.001 || projectile.Position.X > test.side+.001 || projectile.Position.Y < test.forward-.001 || projectile.Position.Y > test.forward+.001 {
+				t.Fatalf("projectile does not start at weapon: %+v", projectile.Position)
 			}
 			if projectile.SpawnPosition != projectile.Position {
 				t.Fatal("spawn position not replicated")
 			}
+		}
+		if !p.AttackPending || !p.AttackHitDone {
+			t.Fatal("attack recovery was skipped")
+		}
+	}
+}
+
+func TestSkeletonClericReleasesBoltDuringStaffCast(t *testing.T) {
+	w, p, cleric, _ := clericTestWorld(t)
+	cleric.HealCharges = 0
+	cleric.Damage = 12
+	w.updateCleric(cleric, p, config.FixedDelta)
+	if cleric.State != "shoot" || len(w.Projectiles) != 0 {
+		t.Fatal("skeleton cleric did not telegraph its shot")
+	}
+	for step := 0; step < 30 && len(w.Projectiles) == 0; step++ {
+		w.updateCleric(cleric, p, config.FixedDelta)
+	}
+	if len(w.Projectiles) != 1 {
+		t.Fatal("skeleton cleric did not release its bolt")
+	}
+	for _, projectile := range w.Projectiles {
+		if projectile.Height != 1 {
+			t.Fatalf("bolt height = %v, want staff tip height", projectile.Height)
 		}
 	}
 }

@@ -40,7 +40,10 @@ func (s *StylizedScene) drawStoneSentinel(position protocol.Vec2, yaw float32) {
 }
 
 func (s *StylizedScene) drawDoorArch(door protocol.DoorState) {
-	if s.drawModel("doorway", worldPosition(door.Position, 0), rl.Vector3{X: 1, Y: 1, Z: 1}, 0, styledTrim) {
+	if len(s.modelMeshes["doorway"]) == 0 && s.drawModel("doorway", worldPosition(door.Position, 0), rl.Vector3{X: 1, Y: 1, Z: 1}, 0, styledTrim) {
+		return
+	}
+	if s.drawModelPart("doorway", worldPosition(door.Position, 0), rl.Vector3{X: 1, Y: 1, Z: 1}, 0, styledTrim, "wall_doorway") {
 		return
 	}
 	gold := color.RGBA{R: 154, G: 117, B: 61, A: 255}

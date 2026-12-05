@@ -4,9 +4,9 @@ import "dungeonforge/internal/protocol"
 
 func playerAnimation(player protocol.PlayerState) (string, bool) {
 	if player.Dead {
-		return "Death_A_Pose", false
+		return "Death_A", false
 	}
-	if player.AttackCooldown > 0 {
+	if player.AttackPending {
 		switch player.Class {
 		case protocol.Guardian:
 			return "1H_Melee_Attack_Slice_Diagonal", false
@@ -24,12 +24,18 @@ func playerAnimation(player protocol.PlayerState) (string, bool) {
 
 func enemyAnimation(enemy protocol.EnemyState) (string, bool) {
 	if enemy.Dead {
-		return "Death_A_Pose", false
+		return "Death_A", false
 	}
 	switch enemy.State {
 	case "attack", "stun_attack":
 		return "1H_Melee_Attack_Slice_Diagonal", false
 	case "shoot":
+		if enemy.Kind == protocol.SkeletonArcher {
+			return "2H_Ranged_Shoot", false
+		}
+		if enemy.Kind == protocol.SkeletonCleric {
+			return "Spellcast_Shoot", false
+		}
 		return "1H_Ranged_Shoot", false
 	case "heal":
 		return "Spellcast_Summon", false

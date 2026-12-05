@@ -33,6 +33,10 @@ func (s *StylizedScene) initShadowResources() {
 	s.shadowsEnabled = true
 	rl.SetTextureFilter(s.shadowTarget.Depth, rl.FilterPoint)
 	rl.SetTextureWrap(s.shadowTarget.Depth, rl.WrapClamp)
+	s.bindShadowMap()
+}
+
+func (s *StylizedScene) bindShadowMap() {
 	s.setInt("shadowsEnabled", 1)
 	s.setFloat("shadowTexelSize", 1/float32(shadowMapSize))
 	if location, ok := s.locations["shadowMap"]; ok {
@@ -44,6 +48,7 @@ func (s *StylizedScene) RenderShadows(snapshot protocol.Snapshot, target rl.Vect
 	if !s.shadowsEnabled {
 		return
 	}
+	s.bindShadowMap()
 	const extent = float32(22)
 	lightDirection := rl.Vector3Normalize(rl.Vector3{X: -.48, Y: -1, Z: -.32})
 	lightPosition := rl.Vector3Subtract(target, rl.Vector3Scale(lightDirection, 26))

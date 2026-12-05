@@ -378,6 +378,9 @@ func (r *Renderer) drawProjectile(projectile protocol.ProjectileState) {
 		r.drawNet(projectile)
 		return
 	}
+	if r.stylized != nil && r.stylized.DrawProjectile(projectile) {
+		return
+	}
 	height := projectile.Height
 	if height <= 0 {
 		height = .65

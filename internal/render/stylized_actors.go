@@ -19,7 +19,8 @@ func (s *StylizedScene) DrawPlayer(player protocol.PlayerState, tick uint64) {
 	}
 	modelName := string(player.Class)
 	clip, loop := playerAnimation(player)
-	if !s.drawActorModel(modelName, player.ID, clip, loop, base, yaw) && !s.drawActorModel("player", player.ID, clip, loop, base, yaw) {
+	moving := player.Velocity.Length() > .1
+	if !s.drawActorModelMotion(modelName, player.ID, clip, loop, moving, base, yaw) && !s.drawActorModelMotion("player", player.ID, clip, loop, moving, base, yaw) {
 		switch player.Class {
 		case protocol.Guardian:
 			s.drawStyledGuardian(base, yaw, tint, player)
@@ -201,7 +202,8 @@ func (s *StylizedScene) DrawEnemy(enemy protocol.EnemyState) {
 	base := worldPosition(enemy.Position, 0)
 	yaw := float32(math.Atan2(float64(enemy.Aim.X-enemy.Position.X), float64(enemy.Aim.Y-enemy.Position.Y)))
 	clip, loop := enemyAnimation(enemy)
-	if s.drawActorModel(enemyModelName(enemy.Kind), enemy.ID, clip, loop, base, yaw) {
+	moving := enemy.Velocity.Length() > .1
+	if s.drawActorModelMotion(enemyModelName(enemy.Kind), enemy.ID, clip, loop, moving, base, yaw) {
 		return
 	}
 	if enemy.Dead {
