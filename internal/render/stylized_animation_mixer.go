@@ -27,7 +27,23 @@ type animationPoseRequest struct {
 	locomotionFrame float32
 }
 
+var quaterniusSkeletonAnimationAliases = map[string]string{
+	"Idle":                           "Skeleton_Idle",
+	"Running_A":                      "Skeleton_Running",
+	"Death_A":                        "Skeleton_Death",
+	"1H_Melee_Attack_Slice_Diagonal": "Skeleton_Attack",
+	"1H_Ranged_Shoot":                "Skeleton_Attack",
+	"2H_Ranged_Shoot":                "Skeleton_Attack",
+	"Spellcast_Shoot":                "Skeleton_Attack",
+	"Spellcast_Summon":               "Skeleton_Attack",
+	"Throw":                          "Skeleton_Attack",
+	"Interact":                       "Skeleton_Attack",
+}
+
 var actorAnimationAliases = map[string]map[string]string{
+	"skeleton_warrior": quaterniusSkeletonAnimationAliases,
+	"skeleton_archer":  quaterniusSkeletonAnimationAliases,
+	"skeleton_cleric":  quaterniusSkeletonAnimationAliases,
 	"guardian": {
 		"Idle":                           "Idle_Weapon",
 		"Running_A":                      "Run_Weapon",
@@ -63,11 +79,11 @@ func actorAnimation(clips map[string]rl.ModelAnimation, modelName, requested str
 func attackPlaybackRate(modelName string, clip rl.ModelAnimation) float32 {
 	targetDuration := float32(0)
 	switch modelName + "/" + strings.ToLower(clip.GetName()) {
-	case "guardian/sword_attack", "knight/1h_melee_attack_slice_diagonal":
+	case "guardian/sword_attack", "knight/1h_melee_attack_slice_diagonal", "skeleton_warrior/skeleton_attack":
 		targetDuration = .6
-	case "ranger/bow_shoot", "rogue/2h_ranged_shoot":
+	case "ranger/bow_shoot", "rogue/2h_ranged_shoot", "skeleton_archer/skeleton_attack":
 		targetDuration = .5
-	case "cleric/spell1", "mage/spellcast_shoot", "skeleton_cleric/spellcast_shoot":
+	case "cleric/spell1", "mage/spellcast_shoot", "skeleton_cleric/spellcast_shoot", "skeleton_cleric/skeleton_attack":
 		targetDuration = .65
 	}
 	if targetDuration == 0 || clip.FrameCount <= 1 {

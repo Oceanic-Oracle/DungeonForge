@@ -203,6 +203,9 @@ func (s *StylizedScene) loadModel(name string) {
 	if name == "arrow" {
 		model.Transform = rl.MatrixMultiply(rl.MatrixRotateX(math.Pi/2), model.Transform)
 	}
+	if strings.HasPrefix(name, "skeleton_") {
+		model.Transform = rl.MatrixMultiply(rl.MatrixRotateX(math.Pi/2), model.Transform)
+	}
 	s.loadAnimations(name, path, model)
 	s.models[name] = model
 }

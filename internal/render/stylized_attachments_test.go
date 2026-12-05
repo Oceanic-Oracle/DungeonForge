@@ -61,6 +61,19 @@ func TestAttachmentPoseTransfersEquipmentBetweenBindPoses(t *testing.T) {
 	}
 }
 
+func TestAttachmentBonePoseUsesCurrentJointInModelSpace(t *testing.T) {
+	bind := rl.Transform{Translation: rl.Vector3{X: .4, Y: 1.2, Z: -.3}, Rotation: rl.Quaternion{W: 1}, Scale: rl.Vector3{X: 1, Y: 1, Z: 1}}
+	got := rl.Vector3Transform(rl.Vector3{}, attachmentBonePoseMatrix(rl.MatrixScale(1, 1, 1), bind))
+	if rl.Vector3Distance(got, bind.Translation) > .0001 {
+		t.Fatalf("bind pose moved grip to %+v, want %+v", got, bind.Translation)
+	}
+	got = rl.Vector3Transform(rl.Vector3{}, attachmentBonePoseMatrix(rl.MatrixTranslate(.5, -.2, .8), bind))
+	want := rl.Vector3Add(bind.Translation, rl.Vector3{X: .5, Y: -.2, Z: .8})
+	if rl.Vector3Distance(got, want) > .0001 {
+		t.Fatalf("animated pose moved grip to %+v, want %+v", got, want)
+	}
+}
+
 func TestAttachmentModelMatrixAppliesActorTransformAfterJointPose(t *testing.T) {
 	attachment := rl.MatrixMultiply(
 		rl.MatrixMultiply(rl.MatrixScale(1.1, .9, 1), rl.MatrixRotateZ(.4)),

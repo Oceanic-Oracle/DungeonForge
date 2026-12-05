@@ -29,23 +29,27 @@ type actorPose struct {
 }
 
 type actorAttachment struct {
-	source string
-	mesh   string
+	source     string
+	mesh       string
+	targetBone string
 }
 
 var sharedActorAttachments = map[string][]actorAttachment{
-	"skeleton_warrior": {{source: "knight", mesh: "1H_Sword"}, {source: "knight", mesh: "Round_Shield"}},
-	"skeleton_archer":  {{source: "rogue", mesh: "2H_Crossbow"}},
-	"skeleton_cleric":  {{source: "mage", mesh: "2H_Staff"}},
+	"skeleton_warrior": {{source: "knight", mesh: "1H_Sword", targetBone: "LowerArm.R"}, {source: "knight", mesh: "Round_Shield", targetBone: "LowerArm.L"}},
+	"skeleton_archer":  {{source: "rogue", mesh: "2H_Crossbow", targetBone: "LowerArm.R"}},
+	"skeleton_cleric":  {{source: "mage", mesh: "2H_Staff", targetBone: "LowerArm.R"}},
 }
 
 var actorVisibleMeshes = map[string]map[string]bool{
-	"guardian": meshSet("Warrior_Body", "Face", "ShoulderPad.L", "ShoulderPad.R", "Warrior_Sword"),
-	"ranger":   meshSet("Ranger", "Cloak", "ArmGuard.L", "ArmGuard.R", "Pouch", "Ranger_Bow"),
-	"cleric":   meshSet("Cleric", "Head", "ShoulderPads", "Cleric_Staff"),
-	"knight":   meshSet("Knight_ArmLeft", "Knight_ArmRight", "Knight_Body", "Knight_Head", "Knight_LegLeft", "Knight_LegRight", "Knight_Helmet", "Knight_Cape", "1H_Sword", "Round_Shield"),
-	"rogue":    meshSet("Rogue_ArmLeft", "Rogue_ArmRight", "Rogue_Body", "Rogue_Head_Hooded", "Rogue_LegLeft", "Rogue_LegRight", "Rogue_Cape", "2H_Crossbow"),
-	"mage":     meshSet("Mage_ArmLeft", "Mage_ArmRight", "Mage_Body", "Mage_Head", "Mage_LegLeft", "Mage_LegRight", "Mage_Hat", "Mage_Cape", "2H_Staff", "Spellbook"),
+	"guardian":         meshSet("Warrior_Body", "Face", "ShoulderPad.L", "ShoulderPad.R", "Warrior_Sword"),
+	"ranger":           meshSet("Ranger", "Cloak", "ArmGuard.L", "ArmGuard.R", "Pouch", "Ranger_Bow"),
+	"cleric":           meshSet("Cleric", "Head", "ShoulderPads", "Cleric_Staff"),
+	"knight":           meshSet("Knight_ArmLeft", "Knight_ArmRight", "Knight_Body", "Knight_Head", "Knight_LegLeft", "Knight_LegRight", "Knight_Helmet", "Knight_Cape", "1H_Sword", "Round_Shield"),
+	"rogue":            meshSet("Rogue_ArmLeft", "Rogue_ArmRight", "Rogue_Body", "Rogue_Head_Hooded", "Rogue_LegLeft", "Rogue_LegRight", "Rogue_Cape", "2H_Crossbow"),
+	"mage":             meshSet("Mage_ArmLeft", "Mage_ArmRight", "Mage_Body", "Mage_Head", "Mage_LegLeft", "Mage_LegRight", "Mage_Hat", "Mage_Cape", "2H_Staff", "Spellbook"),
+	"skeleton_warrior": meshSet("Skeleton"),
+	"skeleton_archer":  meshSet("Skeleton"),
+	"skeleton_cleric":  meshSet("Skeleton"),
 }
 
 func styledModelNames() []string {
@@ -272,7 +276,7 @@ func (s *StylizedScene) drawActorModelMotionTint(name string, id protocol.Entity
 		pose.updated = s.time
 	}
 	yaw = pose.yaw
-	if hasClip {
+	if hasClip && !s.shadowPass {
 		key := strings.ToLower(clip.GetName())
 		rate := attackPlaybackRate(name, clip)
 		if pose.clip != key {
@@ -418,14 +422,24 @@ func (s *StylizedScene) drawActorAttachments(targetName string, position rl.Vect
 			if info.name != attachment.mesh || index >= len(meshes) {
 				continue
 			}
-			bone := modelBoneIndex(target, info.boneName)
+			boneName := info.boneName
+			if attachment.targetBone != "" {
+				boneName = attachment.targetBone
+			}
+			bone := modelBoneIndex(target, boneName)
 			if bone < 0 || bone >= len(bones) {
 				continue
 			}
 			meshTransform := attachmentModelMatrix(transform, bones[bone])
-			if info.hasBind && bone < len(poses) {
-				attachment := attachmentPoseMatrix(poses[bone], info.bind)
-				meshTransform = attachmentModelMatrix(transform, attachment)
+			if attachment.targetBone != "" {
+				targetBinds := target.GetBindPose()
+				if bone < len(targetBinds) {
+					pose := attachmentBonePoseMatrix(bones[bone], targetBinds[bone])
+					meshTransform = attachmentModelMatrix(transform, pose)
+				}
+			} else if info.hasBind && bone < len(poses) {
+				pose := attachmentPoseMatrix(poses[bone], info.bind)
+				meshTransform = attachmentModelMatrix(transform, pose)
 			}
 			material := materials[meshMaterials[index]]
 			if s.shadowPass {

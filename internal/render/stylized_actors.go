@@ -203,7 +203,13 @@ func (s *StylizedScene) DrawEnemy(enemy protocol.EnemyState) {
 	yaw := float32(math.Atan2(float64(enemy.Aim.X-enemy.Position.X), float64(enemy.Aim.Y-enemy.Position.Y)))
 	clip, loop := enemyAnimation(enemy)
 	moving := enemy.Velocity.Length() > .1
-	if s.drawActorModelMotion(enemyModelName(enemy.Kind), enemy.ID, clip, loop, moving, base, yaw) {
+	tint := color.RGBA{R: 240, G: 232, B: 216, A: 255}
+	if enemy.Kind == protocol.SkeletonArcher {
+		tint = color.RGBA{R: 238, G: 211, B: 164, A: 255}
+	} else if enemy.Kind == protocol.SkeletonCleric {
+		tint = color.RGBA{R: 169, G: 218, B: 197, A: 255}
+	}
+	if s.drawActorModelMotionTint(enemyModelName(enemy.Kind), enemy.ID, clip, loop, moving, base, yaw, tint) {
 		return
 	}
 	if enemy.Dead {

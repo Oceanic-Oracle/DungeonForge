@@ -1,0 +1,14 @@
+Quaternius Animated Monster Pack
+
+Created by Quaternius.
+Official source: https://quaternius.com/packs/animatedmonster.html
+
+License: Creative Commons Zero, CC0 1.0 Universal.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+This content is free to use in personal, educational and commercial projects.
+Attribution is not required.
+
+Included asset: skeleton_quaternius.glb (Skeleton).
+Original GLB mirror: https://poly.pizza/m/yq5ATpujSt
+Local changes: normalized authoring units, renamed core animation clips, and removed the unused built-in dagger. The original atlas, rig and animation data are retained.

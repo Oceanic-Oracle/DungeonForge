@@ -1,6 +1,9 @@
 package render
 
 import (
+	"encoding/binary"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -12,6 +15,29 @@ func readFixtureMetadata(t *testing.T, name string) []meshMetadata {
 		t.Fatalf("read %s metadata: %v", name, err)
 	}
 	return metadata
+}
+
+func readFixtureJoints(t *testing.T, name string) map[string]bool {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "assets", "stylized", "models", name+".glb"))
+	if err != nil {
+		t.Fatalf("read %s rig: %v", name, err)
+	}
+	if len(data) < 20 {
+		t.Fatalf("%s has no GLB JSON chunk", name)
+	}
+	length := int(binary.LittleEndian.Uint32(data[12:16]))
+	var document gltfMetadata
+	if err := json.Unmarshal(data[20:20+length], &document); err != nil {
+		t.Fatalf("decode %s rig: %v", name, err)
+	}
+	joints := make(map[string]bool)
+	for _, skin := range document.Skins {
+		for _, index := range skin.Joints {
+			joints[document.Nodes[index].Name] = true
+		}
+	}
+	return joints
 }
 
 func metadataByName(t *testing.T, metadata []meshMetadata, name string) meshMetadata {
@@ -63,13 +89,23 @@ func TestQuaterniusPartyHasRiggedBodiesAndAttachedEquipment(t *testing.T) {
 	}
 }
 
+func TestQuaterniusSkeletonHasRiggedBody(t *testing.T) {
+	if !metadataByName(t, readFixtureMetadata(t, "skeleton_quaternius"), "Skeleton").skinned {
+		t.Fatal("Quaternius skeleton body is not skinned")
+	}
+}
+
 func TestSharedSkeletonWeaponsExist(t *testing.T) {
+	joints := readFixtureJoints(t, "skeleton_quaternius")
 	for target, attachments := range sharedActorAttachments {
 		for _, attachment := range attachments {
 			metadata := readFixtureMetadata(t, attachment.source)
 			info := metadataByName(t, metadata, attachment.mesh)
 			if info.boneName == "" {
-				t.Fatalf("%s attachment %s/%s has no target bone", target, attachment.source, attachment.mesh)
+				t.Fatalf("%s attachment %s/%s has no source bone", target, attachment.source, attachment.mesh)
+			}
+			if !joints[attachment.targetBone] {
+				t.Errorf("%s attachment %s/%s targets missing bone %q", target, attachment.source, attachment.mesh, attachment.targetBone)
 			}
 		}
 	}
@@ -103,7 +139,8 @@ func TestActorMeshVisibilityUsesNamedVariants(t *testing.T) {
 		{"rogue", "1H_Crossbow", false},
 		{"mage", "Mage_Hat", true},
 		{"mage", "2H_Staff", true},
-		{"skeleton_warrior", "Skeleton_Warrior_Body", true},
+		{"skeleton_warrior", "Skeleton", true},
+		{"skeleton_warrior", "Weapon_Dagger", false},
 	}
 	for _, test := range tests {
 		if got := actorMeshVisible(test.model, meshMetadata{name: test.mesh}); got != test.visible {

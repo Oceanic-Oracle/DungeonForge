@@ -51,6 +51,10 @@ func attachmentPoseMatrix(current, bind rl.Transform) rl.Matrix {
 	return rl.MatrixMultiply(rl.MatrixMultiply(rl.MatrixScale(scale.X, scale.Y, scale.Z), rotationMatrix), rl.MatrixTranslate(current.Translation.X, current.Translation.Y, current.Translation.Z))
 }
 
+func attachmentBonePoseMatrix(bone rl.Matrix, bind rl.Transform) rl.Matrix {
+	return rl.MatrixMultiply(bone, attachmentPoseMatrix(bind, bind))
+}
+
 func attachmentModelMatrix(model, attachment rl.Matrix) rl.Matrix {
 	return rl.MatrixMultiply(attachment, model)
 }
