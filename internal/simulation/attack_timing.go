@@ -32,8 +32,12 @@ func (w *World) updatePlayerAttack(player *Player, dt float32) {
 			if player.Class == protocol.Cleric {
 				kind = protocol.Bolt
 			}
-			origin, height := weaponMuzzle(player.Position, player.AttackAim, player.Class)
-			projectile := w.spawnProjectile(kind, player.ID, false, origin, player.AttackAim, definition.ProjectileSpeed, player.AttackDamage, .18, 3)
+			aim := player.Aim.Normalize()
+			if aim == (protocol.Vec2{}) {
+				aim = player.AttackAim
+			}
+			origin, height := weaponMuzzle(player.Position, aim, player.Class)
+			projectile := w.spawnProjectile(kind, player.ID, false, origin, aim, definition.ProjectileSpeed, player.AttackDamage, .18, 3)
 			projectile.Height = height
 		}
 	}

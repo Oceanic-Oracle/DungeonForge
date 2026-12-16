@@ -17,9 +17,11 @@ type Geometry interface {
 	Draw(shape Shape, position, scale rl.Vector3, yaw float32, tint color.RGBA)
 }
 type PrimitiveGeometry struct {
-	meshes   map[Shape]rl.Mesh
-	material rl.Material
-	shader   rl.Shader
+	meshes    map[Shape]rl.Mesh
+	material  rl.Material
+	shader    rl.Shader
+	water     rl.Shader
+	waterTime int32
 }
 
 func NewPrimitiveGeometry() *PrimitiveGeometry {
@@ -30,7 +32,19 @@ func NewPrimitiveGeometry() *PrimitiveGeometry {
 	if shader.ID != 0 {
 		material.Shader = shader
 	}
-	return &PrimitiveGeometry{meshes: map[Shape]rl.Mesh{ShapeCube: rl.GenMeshCube(1, 1, 1), ShapeSphere: rl.GenMeshSphere(.5, 12, 16), ShapeCylinder: rl.GenMeshCylinder(.5, 1, 12)}, material: material, shader: shader}
+	water := rl.LoadShaderFromMemory(waterVertexShader, waterFragmentShader)
+	return &PrimitiveGeometry{meshes: map[Shape]rl.Mesh{ShapeCube: rl.GenMeshCube(1, 1, 1), ShapeSphere: rl.GenMeshSphere(.5, 12, 16), ShapeCylinder: rl.GenMeshCylinder(.5, 1, 12)}, material: material, shader: shader, water: water, waterTime: rl.GetShaderLocation(water, "seconds")}
+}
+func (g *PrimitiveGeometry) drawWater(p point3) {
+	if g.waterTime < 0 {
+		g.Draw(ShapeCylinder, p, v3(1.9, .01, 1.9), 0, rgb(0x35b9be))
+		return
+	}
+	m := g.material
+	m.Shader = g.water
+	rl.SetShaderValue(g.water, g.waterTime, []float32{float32(rl.GetTime())}, rl.ShaderUniformFloat)
+	transform := rl.MatrixMultiply(rl.MatrixScale(1.9, .01, 1.9), rl.MatrixTranslate(p.X, p.Y, p.Z))
+	rl.DrawMesh(g.meshes[ShapeCylinder], m, transform)
 }
 func (g *PrimitiveGeometry) Draw(shape Shape, position, scale rl.Vector3, yaw float32, tint color.RGBA) {
 	material := g.material
@@ -47,6 +61,9 @@ func unloadMaterialPreservingShader(material rl.Material) {
 }
 
 func (g *PrimitiveGeometry) Close() {
+	if rl.IsShaderValid(g.water) {
+		rl.UnloadShader(g.water)
+	}
 	for _, mesh := range g.meshes {
 		rl.UnloadMesh(&mesh)
 	}

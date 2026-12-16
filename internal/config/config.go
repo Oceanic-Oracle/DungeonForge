@@ -3,6 +3,25 @@ package config
 import "dungeonforge/internal/protocol"
 
 const (
+	// Local release points shared by the simulation and character poses.
+	BowSide             = -.187
+	BowForward          = 1.355
+	BowHeight           = 1.114
+	StaffSide           = -.446
+	StaffForward        = .94
+	StaffHeight         = 1.18
+	LungeCooldown       = float32(5)
+	LungeDuration       = float32(1)
+	LungeImpact         = float32(.6)
+	LungeTravel         = float32(.2)
+	LungeDistance       = float32(3.14)
+	LungeHalfWidth      = float32(.95)
+	WarriorReach        = float32(2.2)
+	NetWindup           = float32(.5)
+	NetRecovery         = float32(.4)
+	NetReleaseHeight    = float32(1.45)
+	NetSpeed            = float32(12)
+	ArcherArrowSpeed    = float32(15)
 	FixedDelta          = float32(1.0 / 30.0)
 	PlayerRadius        = float32(0.55)
 	PlayerSpeed         = float32(5.2)
@@ -63,7 +82,7 @@ var Classes = map[protocol.ClassID]Class{
 type Monster struct{ MaxHP, Speed, Damage, Radius float32 }
 
 var Monsters = map[protocol.EnemyKind]Monster{
-	protocol.SkeletonWarrior: {MaxHP: 120, Speed: 3.4, Damage: 20, Radius: .55},
+	protocol.SkeletonWarrior: {MaxHP: 120, Speed: 4.5, Damage: 20, Radius: .55},
 	protocol.SkeletonArcher:  {MaxHP: 90, Speed: 3.7, Damage: 15, Radius: .5},
 	protocol.SkeletonCleric:  {MaxHP: 95, Speed: 3.3, Damage: 11, Radius: .5},
 }

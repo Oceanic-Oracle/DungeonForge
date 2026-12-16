@@ -2,7 +2,6 @@ package network
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"sync"
@@ -10,27 +9,25 @@ import (
 	"time"
 
 	"dungeonforge/internal/protocol"
-	"dungeonforge/internal/simulation"
 	"github.com/quic-go/quic-go"
 )
 
 type commandKind uint8
 
 const (
-	commandAdd commandKind = iota
+	commandLobby commandKind = iota
 	commandRemove
 	commandInput
 	commandAction
 )
 
 type command struct {
-	kind   commandKind
-	id     protocol.EntityID
-	name   string
-	class  protocol.ClassID
-	input  protocol.Input
-	action protocol.Action
-	result chan error
+	kind    commandKind
+	id      protocol.EntityID
+	request protocol.Message
+	input   protocol.Input
+	action  protocol.Action
+	result  chan protocol.Message
 }
 
 type serverClient struct {
@@ -47,18 +44,21 @@ type serverClient struct {
 }
 
 type Server struct {
-	addr     string
-	world    *simulation.World
-	listener *quic.Listener
-	commands chan command
-	clients  map[protocol.EntityID]*serverClient
-	mu       sync.RWMutex
-	nextID   atomic.Uint64
-	cancel   context.CancelFunc
+	addr       string
+	seed       int64
+	rooms      map[protocol.EntityID]*party
+	membership map[protocol.EntityID]*party
+	nextLobby  protocol.EntityID
+	listener   *quic.Listener
+	commands   chan command
+	clients    map[protocol.EntityID]*serverClient
+	mu         sync.RWMutex
+	nextID     atomic.Uint64
+	cancel     context.CancelFunc
 }
 
 func NewServer(addr string, seed int64) *Server {
-	return &Server{addr: addr, world: simulation.NewWorld(seed), commands: make(chan command, 1024), clients: make(map[protocol.EntityID]*serverClient)}
+	return &Server{addr: addr, seed: seed, rooms: make(map[protocol.EntityID]*party), membership: make(map[protocol.EntityID]*party), commands: make(chan command, 1024), clients: make(map[protocol.EntityID]*serverClient)}
 }
 func (s *Server) Addr() string {
 	if s.listener == nil {
@@ -66,7 +66,6 @@ func (s *Server) Addr() string {
 	}
 	return s.listener.Addr().String()
 }
-func (s *Server) World() *simulation.World { return s.world }
 
 func (s *Server) Listen() error {
 	tlsConfig, err := serverTLSConfig()
@@ -88,7 +87,9 @@ func (s *Server) Serve(ctx context.Context) error {
 		}
 	}
 	ctx, cancel := context.WithCancel(ctx)
+	s.mu.Lock()
 	s.cancel = cancel
+	s.mu.Unlock()
 	defer cancel()
 	go s.acceptLoop(ctx)
 	ticker := time.NewTicker(time.Second / protocol.TickRate)
@@ -102,10 +103,15 @@ func (s *Server) Serve(ctx context.Context) error {
 			return nil
 		case <-ticker.C:
 			s.processCommands(ctx)
-			s.world.Step(1.0 / protocol.TickRate)
-			s.broadcastEvents()
-			if s.world.Tick%protocol.SnapshotEvery == 0 {
-				s.broadcastSnapshot()
+			for _, p := range s.rooms {
+				if len(p.world.Players) == 0 {
+					continue
+				}
+				p.world.Step(1.0 / protocol.TickRate)
+				s.broadcastEvents(p)
+				if p.world.Tick%protocol.SnapshotEvery == 0 {
+					s.broadcastSnapshot(p)
+				}
 			}
 		case <-timeoutTicker.C:
 			s.removeTimedOut()
@@ -114,8 +120,11 @@ func (s *Server) Serve(ctx context.Context) error {
 }
 
 func (s *Server) Close() {
-	if s.cancel != nil {
-		s.cancel()
+	s.mu.RLock()
+	cancel := s.cancel
+	s.mu.RUnlock()
+	if cancel != nil {
+		cancel()
 	}
 	if s.listener != nil {
 		_ = s.listener.Close()
@@ -142,56 +151,51 @@ func (s *Server) handleConnection(ctx context.Context, conn quic.Connection) {
 		_ = conn.CloseWithError(1, "missing reliable stream")
 		return
 	}
-	_ = stream.SetReadDeadline(time.Now().Add(5 * time.Second))
-	message, err := protocol.ReadMessage(stream)
-	_ = stream.SetReadDeadline(time.Time{})
-	if err != nil || message.Kind != protocol.MessageHello || message.Hello == nil {
-		_ = conn.CloseWithError(2, "invalid hello")
-		return
-	}
-	hello := message.Hello
-	if hello.Protocol != protocol.Version {
-		_ = protocol.WriteMessage(stream, protocol.Message{Kind: protocol.MessageError, Error: "protocol version mismatch"})
-		_ = conn.CloseWithError(3, "protocol mismatch")
-		return
-	}
-	class, err := protocol.ParseClass(hello.Class)
-	if err != nil {
-		_ = protocol.WriteMessage(stream, protocol.Message{Kind: protocol.MessageError, Error: err.Error()})
-		_ = conn.CloseWithError(4, "invalid class")
-		return
-	}
-	id := protocol.EntityID(s.nextID.Add(1))
-	result := make(chan error, 1)
-	select {
-	case s.commands <- command{kind: commandAdd, id: id, name: hello.Name, class: class, result: result}:
-	case <-ctx.Done():
-		return
-	}
-	select {
-	case err = <-result:
-	case <-time.After(2 * time.Second):
-		err = errors.New("server busy")
-	case <-ctx.Done():
-		return
-	}
-	if err != nil {
-		_ = protocol.WriteMessage(stream, protocol.Message{Kind: protocol.MessageError, Error: err.Error()})
-		_ = conn.CloseWithError(5, "join rejected")
-		return
+	id := protocol.EntityID(1<<32 + s.nextID.Add(1))
+	defer func() {
+		select {
+		case s.commands <- command{kind: commandRemove, id: id}:
+		case <-ctx.Done():
+		}
+		_ = conn.CloseWithError(0, "closed")
+	}()
+	for {
+		req, err := protocol.ReadMessage(stream)
+		if err != nil {
+			return
+		}
+		result := make(chan protocol.Message, 1)
+		select {
+		case s.commands <- command{kind: commandLobby, id: id, request: req, result: result}:
+		case <-ctx.Done():
+			return
+		}
+		var reply protocol.Message
+		select {
+		case reply = <-result:
+		case <-ctx.Done():
+			return
+		}
+		if protocol.WriteMessage(stream, reply) != nil {
+			return
+		}
+		if reply.Kind == protocol.MessageWelcome {
+			break
+		}
 	}
 	client := &serverClient{id: id, conn: conn, stream: stream, reliable: make(chan protocol.Message, 128), done: make(chan struct{})}
 	client.lastSeen.Store(time.Now().UnixNano())
-	if err = protocol.WriteMessage(stream, protocol.Message{Kind: protocol.MessageWelcome, Welcome: &protocol.Welcome{ClientID: id, PlayerID: id, Seed: s.world.Seed()}}); err != nil {
-		s.enqueue(command{kind: commandRemove, id: id})
-		return
-	}
 	s.mu.Lock()
 	s.clients[id] = client
 	s.mu.Unlock()
 	go s.reliableWriter(client)
 	go s.reliableReader(client)
 	go s.datagramReader(ctx, client)
+	select {
+	case <-client.done:
+	case <-ctx.Done():
+		s.disconnect(client, 0, "closed")
+	}
 }
 
 func (s *Server) reliableWriter(client *serverClient) {
@@ -275,16 +279,29 @@ func (s *Server) processCommands(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case command := <-s.commands:
+			p := s.membership[command.id]
 			switch command.kind {
-			case commandAdd:
-				command.result <- s.world.AddPlayer(command.id, command.name, command.class)
+			case commandLobby:
+				command.result <- s.lobbyRequest(command.id, command.request)
 			case commandRemove:
-				s.world.RemovePlayer(command.id)
+				s.leave(command.id)
 				s.forgetClient(command.id)
 			case commandInput:
-				_ = s.world.ApplyInput(command.id, command.input)
+				if p != nil {
+					_ = p.world.ApplyInput(command.id, command.input)
+				}
 			case commandAction:
-				_ = s.world.ApplyAction(command.id, command.action)
+				if p == nil {
+					continue
+				}
+				if command.action.Kind == protocol.ActionStart {
+					if command.id == p.host && !p.started {
+						p.started = true
+						p.world.Dungeon.Doors["start_out"].Closed = false
+					}
+				} else {
+					_ = p.world.ApplyAction(command.id, command.action)
+				}
 			}
 		default:
 			return
@@ -298,18 +315,22 @@ func (s *Server) forgetClient(id protocol.EntityID) {
 	s.mu.Unlock()
 }
 
-func (s *Server) broadcastEvents() {
-	for _, event := range s.world.DrainEvents() {
+func (s *Server) broadcastEvents(p *party) {
+	for _, event := range p.world.DrainEvents() {
 		if event.TargetID != 0 {
 			s.sendTo(event.TargetID, protocol.Message{Kind: protocol.MessageEvent, Event: &event})
 		} else {
-			s.broadcast(protocol.Message{Kind: protocol.MessageEvent, Event: &event})
+			s.broadcast(p, protocol.Message{Kind: protocol.MessageEvent, Event: &event})
 		}
 	}
 }
 
-func (s *Server) broadcastSnapshot() {
-	snapshot := s.world.Snapshot()
+func (s *Server) broadcastSnapshot(p *party) {
+	snapshot := p.world.Snapshot()
+	if !p.started {
+		snapshot.WaitingHost = p.host
+		snapshot.LobbyLimit = p.limit
+	}
 	packets, err := protocol.EncodeSnapshotPackets(snapshot)
 	if err != nil {
 		return
@@ -317,7 +338,11 @@ func (s *Server) broadcastSnapshot() {
 	message := protocol.Message{Kind: protocol.MessageSnapshot, Snapshot: &snapshot}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, client := range s.clients {
+	for id := range p.world.Players {
+		client := s.clients[id]
+		if client == nil {
+			continue
+		}
 		sent := true
 		for _, packet := range packets {
 			if err = client.conn.SendDatagram(packet); err != nil {
@@ -336,10 +361,14 @@ func (s *Server) broadcastSnapshot() {
 	}
 }
 
-func (s *Server) broadcast(message protocol.Message) {
+func (s *Server) broadcast(p *party, message protocol.Message) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, client := range s.clients {
+	for id := range p.world.Players {
+		client := s.clients[id]
+		if client == nil {
+			continue
+		}
 		select {
 		case client.reliable <- message:
 		default:
@@ -363,7 +392,7 @@ func (s *Server) sendTo(id protocol.EntityID, message protocol.Message) {
 func (s *Server) disconnect(client *serverClient, code quic.ApplicationErrorCode, reason string) {
 	client.closeOnce.Do(func() {
 		close(client.done)
-		s.enqueue(command{kind: commandRemove, id: client.id})
+
 		_ = client.conn.CloseWithError(code, reason)
 	})
 }

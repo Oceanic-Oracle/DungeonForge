@@ -31,8 +31,8 @@ func TestEnemyDashDodgesProjectileOnlyAtLowHealth(t *testing.T) {
 
 func TestEnemyMovesAlongWallWhileDashCoolsDown(t *testing.T) {
 	w, _ := newTestWorld(t, protocol.Guardian)
-	enemy := &Enemy{ID: 1, Position: protocol.Vec2{X: 7.4}, Radius: .5, HP: 20, MaxHP: 100, DodgeCooldown: 1}
-	w.Projectiles[5] = &Projectile{ID: 5, Position: protocol.Vec2{X: 4.4}, Velocity: protocol.Vec2{X: 10}, Radius: .18}
+	enemy := &Enemy{ID: 1, Position: protocol.Vec2{X: 9.4, Y: 67}, Radius: .5, HP: 20, MaxHP: 100, DodgeCooldown: 1}
+	w.Projectiles[5] = &Projectile{ID: 5, Position: protocol.Vec2{X: 6.4, Y: 67}, Velocity: protocol.Vec2{X: 10}, Radius: .18}
 	before := enemy.Position
 	direction := w.evadeDirection(enemy, config.FixedDelta)
 	if direction.Y == 0 {

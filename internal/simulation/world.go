@@ -71,6 +71,11 @@ type Enemy struct {
 	DodgeCooldown             float32
 	StunCooldown              float32
 	AttackStuns               bool
+	StrikeDirection           protocol.Vec2
+	LungeReadyAt              float32
+	EscapeGoal                protocol.Vec2
+	EscapeUntil               float32
+	NextEscapeCheck           float32
 	HealCooldown              float32
 	HealCharges               int
 	HealTargetID              protocol.EntityID
@@ -84,6 +89,7 @@ type Projectile struct {
 	Position, Velocity   protocol.Vec2
 	SpawnPosition        protocol.Vec2
 	Height               float32
+	NetFlight            float32
 	Radius, Life, Damage float32
 }
 
@@ -96,6 +102,7 @@ type Trap struct {
 }
 
 type savedPlayer struct {
+	Class          protocol.ClassID
 	Resources      protocol.Resources
 	Level          int
 	RUnlocked      bool
@@ -175,7 +182,7 @@ func (w *World) AddPlayer(id protocol.EntityID, name string, classID protocol.Cl
 		p.Position = candidate
 		p.RoomID = w.Dungeon.FindRoom(candidate)
 	}
-	if saved, ok := w.saved[name]; ok {
+	if saved, ok := w.saved[name]; ok && saved.Class == classID {
 		p.Resources = saved.Resources
 		p.Level = saved.Level
 		p.RUnlocked = saved.RUnlocked
@@ -196,7 +203,7 @@ func (w *World) RemovePlayer(id protocol.EntityID) {
 	if !ok {
 		return
 	}
-	w.saved[p.Name] = savedPlayer{Resources: p.Resources, Level: p.Level, RUnlocked: p.RUnlocked, RPower: p.RPower, FountainUsed: p.FountainUsed, PendingUpgrade: p.PendingUpgrade}
+	w.saved[p.Name] = savedPlayer{Class: p.Class, Resources: p.Resources, Level: p.Level, RUnlocked: p.RUnlocked, RPower: p.RPower, FountainUsed: p.FountainUsed, PendingUpgrade: p.PendingUpgrade}
 	delete(w.Players, id)
 	w.emit(protocol.Event{Kind: protocol.EventInfo, Text: fmt.Sprintf("%s left", p.Name), PlayerID: id})
 	if len(w.Players) == 0 {
@@ -282,6 +289,9 @@ func (w *World) updatePlayers(dt float32) {
 		}
 		definition := config.Classes[p.Class]
 		p.Resources.Mana = min32(p.Resources.MaxMana, p.Resources.Mana+definition.ManaRegen*dt)
+		if p.Input.Aim != (protocol.Vec2{}) {
+			p.Aim = p.Input.Aim
+		}
 		w.updatePlayerAttack(p, dt)
 		p.InputAge += dt
 		controlled := p.SlowUntil > w.Time || p.RootedUntil > w.Time || p.StunnedUntil > w.Time
@@ -298,8 +308,11 @@ func (w *World) updatePlayers(dt float32) {
 			speed *= .45
 		}
 		p.Velocity = move.Mul(speed)
-		p.Aim = p.Input.Aim
+		before := p.Position
 		p.Position = w.Dungeon.Move(p.Position, p.Velocity.Mul(dt), config.PlayerRadius)
+		if dt > 0 {
+			p.Velocity = p.Position.Sub(before).Mul(1 / dt)
+		}
 		p.RoomID = w.Dungeon.FindRoom(p.Position)
 	}
 }
@@ -479,7 +492,7 @@ func (w *World) ActivateFountain(id protocol.EntityID) error {
 		p.Level++
 		p.FountainUsed = true
 		p.PendingUpgrade = true
-		w.Checkpoint = f.Position
+		w.Checkpoint = f.Position.Add(protocol.Vec2{Y: 2})
 		f.Active = true
 		w.emit(protocol.Event{Kind: protocol.EventFountain, PlayerID: id, Text: p.Name + " activated the fountain: level gained and resources restored"})
 		resource := "ordinary cell"
@@ -555,7 +568,11 @@ func (w *World) Snapshot() protocol.Snapshot {
 	}
 	sort.Slice(enemies, func(i, j int) bool { return enemies[i].ID < enemies[j].ID })
 	for _, e := range enemies {
-		s.Enemies = append(s.Enemies, protocol.EnemyState{ID: e.ID, RoomID: e.RoomID, Kind: e.Kind, Position: e.Position, Velocity: e.Velocity, Aim: e.Aim, HP: e.HP, MaxHP: e.MaxHP, State: e.State, TargetID: e.TargetID, HealTargetID: e.HealTargetID, Dead: e.Dead, SlowUntil: e.SlowUntil})
+		var left float32
+		if e.State == "lunge" && !e.AttackHitDone && !e.Dead {
+			left = max(0, e.StateLeft-(config.LungeDuration-config.LungeImpact))
+		}
+		s.Enemies = append(s.Enemies, protocol.EnemyState{LungeLeft: left, ID: e.ID, RoomID: e.RoomID, Kind: e.Kind, Position: e.Position, Velocity: e.Velocity, Aim: e.Aim, HP: e.HP, MaxHP: e.MaxHP, State: e.State, TargetID: e.TargetID, HealTargetID: e.HealTargetID, Dead: e.Dead, SlowUntil: e.SlowUntil})
 	}
 	for _, p := range w.Projectiles {
 		s.Projectiles = append(s.Projectiles, protocol.ProjectileState{ID: p.ID, Kind: p.Kind, OwnerID: p.OwnerID, Hostile: p.Hostile, Position: p.Position, Velocity: p.Velocity, SpawnPosition: p.SpawnPosition, Height: p.Height, Radius: p.Radius, Life: p.Life})

@@ -152,6 +152,8 @@ func (w *World) guardianAbility(p *Player, slot protocol.AbilitySlot, power floa
 	case protocol.SlotE:
 		for _, e := range w.Enemies {
 			if !e.Dead && e.Position.Distance(p.Position) <= 5 && w.Dungeon.LineClear(p.Position, e.Position) {
+				e.AttackPending = false
+				e.AttackStuns = false
 				e.State = "stunned"
 				e.StateLeft = 1.3
 				e.Velocity = protocol.Vec2{}

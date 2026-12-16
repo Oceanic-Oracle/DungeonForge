@@ -36,12 +36,15 @@ type styledTorch struct {
 }
 
 type StylizedScene struct {
+	ambientShadow       contactShadow
+	world               cryptWorld
 	dungeon             *dungeon.Dungeon
 	resources           ResourcePaths
 	root                string
 	meshes              map[styledMesh]rl.Mesh
 	materials           map[styledMaterial]rl.Material
 	models              map[string]rl.Model
+	cryptActors         map[string]*cryptRig
 	modelMeshes         map[string][]meshMetadata
 	placements          map[string]modelPlacement
 	animations          map[string]map[string]rl.ModelAnimation
@@ -49,7 +52,7 @@ type StylizedScene struct {
 	animationMixers     map[string]*animationMixer
 	poseTransforms      map[string][]rl.Transform
 	actorPoses          map[protocol.EntityID]*actorPose
-	doorClosure         map[string]float32
+	gates               *gateSet
 	shader              rl.Shader
 	depthShader         rl.Shader
 	depthMaterial       rl.Material
@@ -67,7 +70,7 @@ type StylizedScene struct {
 	shadowDraws         int
 }
 
-func NewStylizedScene(d *dungeon.Dungeon, root string) *StylizedScene {
+func NewStylizedScene(d *dungeon.Dungeon, root string, gates *gateSet) *StylizedScene {
 	root = resolveAssetRoot(root)
 	rl.TraceLog(rl.LogInfo, "STYLIZED: asset root %s", root)
 	s := &StylizedScene{
@@ -75,12 +78,12 @@ func NewStylizedScene(d *dungeon.Dungeon, root string) *StylizedScene {
 		meshes: make(map[styledMesh]rl.Mesh), materials: make(map[styledMaterial]rl.Material),
 		models: make(map[string]rl.Model), modelMeshes: make(map[string][]meshMetadata), placements: make(map[string]modelPlacement),
 		animations: make(map[string]map[string]rl.ModelAnimation), animationSets: make(map[string][]rl.ModelAnimation), animationMixers: make(map[string]*animationMixer), poseTransforms: make(map[string][]rl.Transform),
-		actorPoses: make(map[protocol.EntityID]*actorPose), doorClosure: make(map[string]float32), locations: make(map[string]int32),
+		actorPoses: make(map[protocol.EntityID]*actorPose), gates: gates, locations: make(map[string]int32),
 	}
 	s.shader = rl.LoadShaderFromMemory(styledVertexShader, styledFragmentShader)
 	if rl.IsShaderValid(s.shader) {
 		s.shader.UpdateLocation(rl.ShaderLocMapNormal, rl.GetShaderLocation(s.shader, "texture1"))
-		for _, name := range []string{"viewPos", "lightDirection", "lightColor", "fogColor", "fogDensity", "torchCount", "torchPositions[0]", "torchColors[0]", "useNormalMap", "specularStrength", "shadowMap", "lightMatrix", "shadowsEnabled", "shadowTexelSize"} {
+		for _, name := range []string{"actorLight", "viewPos", "lightDirection", "lightColor", "fogColor", "fogDensity", "torchCount", "torchPositions[0]", "torchColors[0]", "useNormalMap", "specularStrength", "shadowMap", "lightMatrix", "shadowsEnabled", "shadowTexelSize"} {
 			s.locations[name] = rl.GetShaderLocation(s.shader, name)
 		}
 	}
@@ -93,25 +96,27 @@ func NewStylizedScene(d *dungeon.Dungeon, root string) *StylizedScene {
 	s.meshes[styledShield] = genShieldMesh()
 	s.meshes[styledBlade] = genBladeMesh()
 	s.createMaterials()
+	s.cryptActors = make(map[string]*cryptRig)
 	for _, name := range styledModelNames() {
 		s.loadModel(name)
 	}
-	s.initShadowResources()
-	for index, room := range d.Rooms {
-		count := 2
-		if room.ID == "start" {
-			count = 4
+	// Legacy attachment donors are only needed for nonstandard enemy rigs.
+	for name, attachments := range sharedActorAttachments {
+		if _, ok := s.models[name]; !ok || s.cryptActors[name] != nil {
+			continue
 		}
-		for torchIndex := 0; torchIndex < count; torchIndex++ {
-			y := room.Bounds.Center().Y
-			if count == 4 {
-				y = room.Bounds.Min.Y + 2.2 + float32(torchIndex/2)*7.2
+		for _, a := range attachments {
+			if _, ok := s.models[a.source]; !ok {
+				s.loadModel(a.source)
 			}
-			x := room.Bounds.Min.X + .45
-			if torchIndex%2 == 1 {
-				x = room.Bounds.Max.X - .45
-			}
-			s.torches = append(s.torches, styledTorch{position: protocol.Vec2{X: x, Y: y}, phase: float32(index*7+torchIndex*3) * 1.71})
+		}
+	}
+	s.ambientShadow = makeContactShadow()
+	s.world = makeCryptWorld(d)
+	s.initShadowResources()
+	for i, prop := range d.Props {
+		if prop.Kind == dungeon.Brazier {
+			s.torches = append(s.torches, styledTorch{position: prop.Position, phase: float32(i) * 1.71})
 		}
 	}
 	return s
@@ -195,7 +200,8 @@ func (s *StylizedScene) loadModel(name string) {
 			rl.TraceLog(rl.LogWarning, "STYLIZED: cannot load skin bind pose %s: %v", path, err)
 		}
 	}
-	if isActorModel(name) {
+	s.cryptActors[name] = makeCryptRig(name, model)
+	if isActorModel(name) && s.cryptActors[name] == nil {
 		centerAttachmentMeshes(model, metadata)
 	}
 	s.modelMeshes[name] = metadata
@@ -207,6 +213,9 @@ func (s *StylizedScene) loadModel(name string) {
 		model.Transform = rl.MatrixMultiply(rl.MatrixRotateX(math.Pi/2), model.Transform)
 	}
 	s.loadAnimations(name, path, model)
+	if s.cryptActors[name] != nil && strings.HasPrefix(name, "skeleton_") {
+		fitUndead(model, metadata, s.animations[name])
+	}
 	s.models[name] = model
 }
 
@@ -302,7 +311,8 @@ func (s *StylizedScene) setFloat(name string, value float32) {
 
 func (s *StylizedScene) setInt(name string, value int32) {
 	if location, ok := s.locations[name]; ok {
-		rl.SetShaderValue(s.shader, location, []float32{float32(value)}, rl.ShaderUniformInt)
+		// raylib reads these four bytes as a GLint, even with the Go float slice API.
+		rl.SetShaderValue(s.shader, location, []float32{math.Float32frombits(uint32(value))}, rl.ShaderUniformInt)
 	}
 }
 
@@ -315,19 +325,6 @@ func (s *StylizedScene) setVector(name string, value rl.Vector3) {
 func (s *StylizedScene) Update(snapshot protocol.Snapshot, camera rl.Camera3D, target rl.Vector3, dt float32) {
 	s.time += dt
 	s.drawCalls = 0
-	for _, door := range snapshot.Doors {
-		targetClosure := float32(0)
-		if door.Closed {
-			targetClosure = 1
-		}
-		closure, exists := s.doorClosure[door.ID]
-		if !exists {
-			closure = targetClosure
-		} else {
-			closure += (targetClosure - closure) * (1 - float32(math.Exp(float64(-dt*14))))
-		}
-		s.doorClosure[door.ID] = closure
-	}
 	s.registerHitParticles(snapshot)
 	s.updateParticles(dt, target)
 	s.setVector("viewPos", camera.Position)
@@ -386,6 +383,15 @@ func (s *StylizedScene) visible(position protocol.Vec2, radius float32, target r
 }
 
 func (s *StylizedScene) Close() {
+	s.ambientShadow.close()
+	s.world.close()
+	for _, rig := range s.cryptActors {
+		if rig != nil {
+			for _, part := range rig.parts {
+				releaseSculpture(part)
+			}
+		}
+	}
 	for _, mixer := range s.animationMixers {
 		mixer.close()
 	}

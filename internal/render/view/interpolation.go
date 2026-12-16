@@ -1,6 +1,7 @@
 package view
 
 import (
+	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
 	"time"
 )
@@ -75,6 +76,9 @@ func interpolateEnemies(old, current []protocol.EnemyState, alpha float32) []pro
 				result[index].Position = lerp(before.Position, result[index].Position, alpha)
 				result[index].Velocity = lerp(before.Velocity, result[index].Velocity, alpha)
 				result[index].Aim = lerp(before.Aim, result[index].Aim, alpha)
+				if current[index].LungeLeft > 0 {
+					result[index].Aim = result[index].Position.Add(current[index].Aim.Sub(current[index].Position))
+				}
 				break
 			}
 		}
@@ -88,13 +92,39 @@ func interpolateProjectiles(old, current []protocol.ProjectileState, alpha float
 		for _, before := range old {
 			if before.ID == result[index].ID {
 				result[index].Position = lerp(before.Position, result[index].Position, alpha)
+				result[index].Height = before.Height + (result[index].Height-before.Height)*alpha
+				result[index].Life = before.Life + (result[index].Life-before.Life)*alpha
 				found = true
 				break
 			}
 		}
 		if !found {
 			origin := result[index].SpawnPosition
-			if origin == (protocol.Vec2{}) {
+			if result[index].Kind == protocol.Net {
+				p := &result[index]
+				p.Height = config.NetReleaseHeight + (p.Height-config.NetReleaseHeight)*alpha
+				if speed := p.Velocity.Length(); speed > 0 {
+					p.Life += origin.Distance(p.Position) * (1 - alpha) / speed
+				}
+			} else if !result[index].Hostile && (result[index].Kind == protocol.Bolt || result[index].Kind == protocol.Arrow) {
+				// Start at the weapon in the previous rendered pose, then
+				// converge to the server's trajectory over one snapshot.
+				p := &result[index]
+				for _, owner := range players {
+					if owner.ID != p.OwnerID || owner.Aim.Length() == 0 {
+						continue
+					}
+					forward := owner.Aim.Normalize()
+					right := protocol.Vec2{X: forward.Y, Y: -forward.X}
+					if owner.Class == protocol.Cleric && p.Kind == protocol.Bolt {
+						origin = owner.Position.Add(right.Mul(config.StaffSide)).Add(forward.Mul(config.StaffForward))
+					} else if owner.Class == protocol.Ranger && p.Kind == protocol.Arrow && owner.AttackPending {
+						origin = owner.Position.Add(right.Mul(config.BowSide)).Add(forward.Mul(RangerNockForward + RangerArrowLength))
+						p.Velocity = lerp(forward.Mul(p.Velocity.Length()), p.Velocity, alpha)
+					}
+					break
+				}
+			} else if origin == (protocol.Vec2{}) {
 				origin, _ = projectileOwnerPosition(result[index].OwnerID, players, enemies)
 			}
 			result[index].Position = lerp(origin, result[index].Position, alpha)

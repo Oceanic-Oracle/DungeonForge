@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 5
+	Version       = 6
 	TickRate      = 30
 	SnapshotEvery = 2
 )
@@ -67,6 +67,7 @@ type Input struct {
 type ActionKind string
 
 const (
+	ActionStart    ActionKind = "start"
 	ActionAttack   ActionKind = "attack"
 	ActionDash     ActionKind = "dash"
 	ActionAbility  ActionKind = "ability"
@@ -130,6 +131,7 @@ const (
 )
 
 type EnemyState struct {
+	LungeLeft               float32
 	ID                      EntityID
 	RoomID                  RoomID
 	Kind                    EnemyKind
@@ -205,6 +207,8 @@ type HitEffect struct {
 }
 
 type Snapshot struct {
+	WaitingHost EntityID
+	LobbyLimit  int
 	Tick        uint64
 	Players     []PlayerState
 	Enemies     []EnemyState
@@ -240,9 +244,24 @@ type Event struct {
 	RoomID             RoomID
 }
 
+const MaxParty = 3
+
+type LobbyInfo struct {
+	ID           EntityID
+	Host         string
+	Limit, Count int
+	Taken        []ClassID
+	Started      bool
+}
+
 type MessageKind string
 
 const (
+	MessageList     MessageKind = "list"
+	MessageCreate   MessageKind = "create"
+	MessageEnter    MessageKind = "enter"
+	MessageLeave    MessageKind = "leave"
+	MessageLobbies  MessageKind = "lobbies"
 	MessageHello    MessageKind = "hello"
 	MessageWelcome  MessageKind = "welcome"
 	MessageAction   MessageKind = "action"
@@ -252,6 +271,8 @@ const (
 )
 
 type Message struct {
+	Lobby    LobbyInfo
+	Lobbies  []LobbyInfo
 	Kind     MessageKind
 	Hello    *Hello
 	Welcome  *Welcome

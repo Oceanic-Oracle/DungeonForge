@@ -121,7 +121,7 @@ func segmentTransform(start, end rl.Vector3, width float32) rl.Matrix {
 	if length < .0001 {
 		return modelTransform(start, rl.Vector3{X: width, Y: .001, Z: width}, 0)
 	}
-	rotation := rl.QuaternionToMatrix(rl.QuaternionFromVector3ToVector3(rl.Vector3{Y: 1}, rl.Vector3Scale(direction, 1/length)))
+	rotation := rl.MatrixTranspose(rl.QuaternionToMatrix(rl.QuaternionFromVector3ToVector3(rl.Vector3{Y: 1}, rl.Vector3Scale(direction, 1/length))))
 	midpoint := rl.Vector3Scale(rl.Vector3Add(start, end), .5)
 	transform := rl.MatrixMultiply(rl.MatrixScale(width, length, width), rotation)
 	return rl.MatrixMultiply(transform, rl.MatrixTranslate(midpoint.X, midpoint.Y, midpoint.Z))

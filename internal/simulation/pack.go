@@ -1,42 +1,160 @@
 package simulation
 
 import (
+	"dungeonforge/internal/combat"
+	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
-	"sort"
 )
 
-func (w *World) warriorPackDirection(enemy *Enemy, target *Player) protocol.Vec2 {
-	direct := target.Position.Sub(enemy.Position).Normalize()
-	pack := make([]*Enemy, 0, 4)
-	for _, ally := range w.Enemies {
-		if !ally.Dead && ally.Kind == protocol.SkeletonWarrior && ally.RoomID == enemy.RoomID && ally.TargetID == enemy.TargetID {
-			pack = append(pack, ally)
-		}
-	}
-	if len(pack) < 2 {
+// At range split around a stationary target. Against a runner the nearer
+// warrior pressures from behind, the other cuts across the escape route.
+func (w *World) warriorPackDirection(e *Enemy, p *Player) protocol.Vec2 {
+	delta := p.Position.Sub(e.Position)
+	distance := delta.Length()
+	direct := delta.Normalize()
+	if distance < 2.35 {
 		return direct
 	}
-	sort.Slice(pack, func(i, j int) bool { return pack[i].ID < pack[j].ID })
-	index := 0
-	for i, ally := range pack {
-		if ally.ID == enemy.ID {
-			index = i
-			break
+	var partner *Enemy
+	for _, a := range w.Enemies {
+		if a != e && !a.Dead && a.Kind == protocol.SkeletonWarrior && a.RoomID == e.RoomID && a.TargetID == e.TargetID && (partner == nil || a.ID < partner.ID) {
+			partner = a
 		}
 	}
-	side := float32(1)
-	if index%2 == 1 {
-		side = -1
+	forward := p.Velocity.Normalize()
+	running := p.Velocity.Length() > 1
+	goal := p.Position
+	if running {
+		goal = goal.Add(p.Velocity.Mul(min(.55, (distance-2.35)*.16)))
 	}
-	targetDirection := target.Velocity.Normalize()
-	if targetDirection == (protocol.Vec2{}) {
-		targetDirection = direct
+	if partner != nil {
+		mid := e.Position.Add(partner.Position).Mul(.5)
+		axis := p.Position.Sub(mid).Normalize()
+		if axis == (protocol.Vec2{}) {
+			axis = protocol.Vec2{Y: 1}
+		}
+		lateral := axis.Perp()
+		side := float32(1)
+		projection := e.Position.Sub(partner.Position).Dot(lateral)
+		if projection < 0 || projection == 0 && e.ID < partner.ID {
+			side = -1
+		}
+		spread := min(1, (distance-2.35)/2.5)
+		if running {
+			other := partner.Position.Distance(p.Position)
+			if distance > other || distance == other && e.ID > partner.ID {
+				goal = goal.Add(forward.Mul(2.2 * spread)).Add(lateral.Mul(side * 1.35 * spread))
+			} else {
+				goal = p.Position.Add(p.Velocity.Mul(.12 * spread))
+			}
+		} else {
+			goal = goal.Add(lateral.Mul(side * 2.65 * spread))
+		}
 	}
-	destination := target.Position.Add(targetDirection.Perp().Mul(side * 2.4)).Add(targetDirection.Mul(-.8))
-	return destination.Sub(enemy.Position).Normalize()
+	// Clamp the intercept to reachable floor when the runner hugs a wall.
+	goal = w.Dungeon.Move(p.Position, goal.Sub(p.Position), e.Radius)
+	dir := goal.Sub(e.Position).Normalize()
+	if dir.Dot(direct) < .15 {
+		return direct
+	}
+	return dir
 }
+
+func (w *World) advanceWarrior(e *Enemy, dir protocol.Vec2, speed, dt float32) {
+	// Look ahead before committing to a route past a cage or brazier.
+	if w.Dungeon.Move(e.Position, dir.Mul(1.15), e.Radius).Sub(e.Position).Dot(dir) < .85 {
+		best := float32(-1)
+		choice := dir
+		for _, a := range []float32{.55, -.55, 1, -1, 1.48, -1.48} {
+			candidate := combat.Rotate(dir, a)
+			step := w.Dungeon.Move(e.Position, candidate.Mul(1.5), e.Radius).Sub(e.Position)
+			score := step.Length() + step.Dot(dir)*.65
+			if score > best {
+				best = score
+				choice = candidate
+			}
+		}
+		dir = choice
+	}
+	e.Velocity = dir.Mul(speed)
+	e.Position = w.Dungeon.Move(e.Position, e.Velocity.Mul(dt), e.Radius)
+}
+
+func (w *World) canLunge(e *Enemy, p *Player) bool {
+	if w.Time < e.LungeReadyAt {
+		return false
+	}
+	// Give the player time to react to one attacker at a time.
+	for _, ally := range w.Enemies {
+		if ally != e && !ally.Dead && ally.RoomID == e.RoomID && ally.TargetID == p.ID && ally.LungeReadyAt > w.Time+config.LungeCooldown-1.5 {
+			return false
+		}
+	}
+	return true
+}
+
+func (w *World) warriorStrike(e *Enemy, p *Player, dt float32) {
+	// Advance along the telegraphed line only. A sidestep or dash can
+	// evade the blow, and a slow also reduces the forward step.
+	before := e.StateLeft
+	e.StateLeft -= dt
+	e.Velocity = protocol.Vec2{}
+	hit := e.AttackDuration * .4
+	lunge := e.State == "lunge"
+	if lunge && !e.AttackHitDone {
+		hit = config.LungeDuration - config.LungeImpact
+		window := config.LungeTravel
+		elapsed := max(0, min(before, hit+window)-max(e.StateLeft, hit))
+		offset := p.Position.Sub(e.Position)
+		step := min(max(0, offset.Dot(e.StrikeDirection)-1.05), elapsed*config.LungeDistance/window)
+		if e.SlowUntil > w.Time {
+			step *= .45
+		}
+		if step > 0 {
+			// A collision must not slide the strike sideways out of the warning.
+			next := e.Position.Add(e.StrikeDirection.Mul(step))
+			if w.Dungeon.Move(e.Position, next.Sub(e.Position), e.Radius).Distance(next) < .001 {
+				e.Position = next
+				e.Velocity = e.StrikeDirection.Mul(step / dt)
+			}
+		}
+	}
+	e.Aim = e.Position.Add(e.StrikeDirection)
+	if !e.AttackHitDone && e.StateLeft <= hit+.00001 {
+		e.AttackHitDone = true
+		remaining := p.Position.Sub(e.Position)
+		reach := remaining.Length()
+		inArc := reach < .35 || remaining.Dot(e.StrikeDirection) > .45*reach
+		side := remaining.Dot(e.StrikeDirection.Perp())
+		inLane := !lunge || (side >= -config.LungeHalfWidth && side <= config.LungeHalfWidth && remaining.Dot(e.StrikeDirection) >= 0)
+		if !p.Dead && reach < config.WarriorReach && inArc && inLane && w.Dungeon.LineClear(e.Position, p.Position) {
+			w.damagePlayer(p, e.Damage)
+			if e.AttackStuns {
+				w.applyStunToPlayer(p, .75)
+			}
+		}
+	}
+	if e.StateLeft <= 0 {
+		e.AttackPending = false
+		e.AttackStuns = false
+		e.State = "move"
+	}
+}
+
+func warriorSpeed(e *Enemy, p *Player) float32 {
+	speed := config.Monsters[e.Kind].Speed
+	away := p.Position.Sub(e.Position).Normalize()
+	if p.Velocity.Dot(away) > 2.5 {
+		speed = config.PlayerSpeed * 1.13
+	}
+	if e.Elite {
+		speed *= 1.1
+	}
+	return speed
+}
+
 func (w *World) applyStunToPlayer(player *Player, duration float32) {
-	if player.ControlImmuneUntil > w.Time {
+	if player.ControlImmuneUntil > w.Time || player.StunnedUntil > w.Time {
 		return
 	}
 	player.StunnedUntil = w.Time + duration

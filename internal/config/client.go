@@ -7,13 +7,16 @@ import (
 )
 
 type ClientSettings struct {
-	Renderer string `json:"renderer"`
-	Debug    bool   `json:"debug"`
-	Assets   string `json:"assets"`
+	Language   string `json:"language"`
+	Fullscreen bool   `json:"fullscreen"`
+	FPS        int    `json:"fps"`
+	Renderer   string `json:"renderer"`
+	Debug      bool   `json:"debug"`
+	Assets     string `json:"assets"`
 }
 
 func DefaultClientSettings() ClientSettings {
-	return ClientSettings{Renderer: "3d", Assets: "assets/stylized"}
+	return ClientSettings{Language: "ru", Fullscreen: true, FPS: 60, Renderer: "3d", Assets: "assets/stylized"}
 }
 
 func LoadClientSettings(path string) (ClientSettings, error) {
@@ -30,6 +33,12 @@ func LoadClientSettings(path string) (ClientSettings, error) {
 	}
 	if settings.Renderer != "voxel" && settings.Renderer != "3d" {
 		return DefaultClientSettings(), fmt.Errorf("%s: renderer must be voxel or 3d", path)
+	}
+	if settings.Language != "en" && settings.Language != "ru" {
+		settings.Language = DefaultClientSettings().Language
+	}
+	if settings.FPS < 30 || settings.FPS > 240 {
+		settings.FPS = 60
 	}
 	if settings.Assets == "" {
 		settings.Assets = "assets/stylized"

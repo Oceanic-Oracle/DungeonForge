@@ -17,9 +17,21 @@ func (r *Renderer) drawRoomDecor(room *dungeon.Room) {
 	for y := room.Bounds.Min.Y + 2; y < room.Bounds.Max.Y; y += 2 {
 		rl.DrawLine3D(worldPosition(protocol.Vec2{X: room.Bounds.Min.X, Y: y}, .015), worldPosition(protocol.Vec2{X: room.Bounds.Max.X, Y: y}, .015), grid)
 	}
-	if room.ID != "start" && room.ID != "fountain" {
-		r.drawBrazier(protocol.Vec2{X: room.Bounds.Min.X + .7, Y: room.Bounds.Center().Y})
-		r.drawBrazier(protocol.Vec2{X: room.Bounds.Max.X - .7, Y: room.Bounds.Center().Y})
+}
+func (r *Renderer) drawVoxelProps() {
+	for _, p := range r.dungeon.Props {
+		switch p.Kind {
+		case dungeon.Brazier:
+			r.drawBrazier(p.Position)
+		case dungeon.Cage:
+			r.geometry.Draw(ShapeCylinder, worldPosition(p.Position, .93), v3(.84, 1.66, .84), 0, rgb(0x675345))
+		case dungeon.Sarcophagus, dungeon.Throne:
+			h := float32(1)
+			if p.Kind == dungeon.Throne {
+				h = 2.2
+			}
+			r.geometry.Draw(ShapeCube, worldPosition(p.Position, h*.5), v3(p.Half.X*2, h, p.Half.Y*2), p.Yaw, rgb(0x64636a))
+		}
 	}
 }
 func (r *Renderer) drawBrazier(position protocol.Vec2) {

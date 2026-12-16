@@ -15,7 +15,16 @@ func TestClientSettingsOptionalAndRoundTrip(t *testing.T) {
 	if settings.Renderer != "3d" {
 		t.Fatalf("default renderer = %q", settings.Renderer)
 	}
-	settings.Renderer = "3d"
+	if !settings.Fullscreen || settings.FPS != 60 {
+		t.Fatalf("unexpected defaults %+v", settings)
+	}
+	if settings.Language != "ru" {
+		t.Fatal(settings.Language)
+	}
+	settings.Language = "en"
+	settings.Fullscreen = false
+	settings.FPS = 144
+	settings.Renderer = "voxel"
 	settings.Debug = true
 	if err := SaveClientSettings(path, settings); err != nil {
 		t.Fatal(err)

@@ -45,9 +45,18 @@ func TestThreeClientsExchangeStateAndReconnect(t *testing.T) {
 		}
 		return client
 	}
+	lobby, err := Dial(ctx, server.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lobby.Close()
 	first := connect("Guardian", protocol.Guardian)
 	defer first.Close()
-	second := connect("Ranger", protocol.Ranger)
+	waitSnapshot(t, first, func(s protocol.Snapshot) bool { return len(s.Players) == 1 })
+	second, err := lobby.Join(ctx, "Ranger", protocol.Ranger)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer second.Close()
 	third := connect("Cleric", protocol.Cleric)
 	for _, client := range []*Client{first, second, third} {

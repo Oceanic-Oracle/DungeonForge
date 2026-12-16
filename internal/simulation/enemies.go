@@ -86,44 +86,39 @@ func (w *World) selectTarget(e *Enemy) *Player {
 }
 
 func (w *World) updateWarrior(e *Enemy, target *Player, dt float32) {
-	speed := config.Monsters[e.Kind].Speed
-	if e.Elite {
-		speed *= 1.15
+	if e.AttackPending {
+		w.warriorStrike(e, target, dt)
+		return
 	}
+	speed := warriorSpeed(e, target)
 	if e.SlowUntil > w.Time {
 		speed *= .45
 	}
-	if e.AttackPending {
-		if !e.AttackStuns {
-			e.State = "attack"
-		}
-		e.StateLeft -= dt
-		e.Velocity = protocol.Vec2{}
-		if !e.AttackHitDone && e.StateLeft <= e.AttackDuration*.4 {
-			e.AttackHitDone = true
-			if !target.Dead && e.Position.Distance(target.Position) < 2.2 && w.Dungeon.LineClear(e.Position, target.Position) {
-				w.damagePlayer(target, e.Damage)
-				if e.AttackStuns {
-					w.applyStunToPlayer(target, .75)
-				}
-			}
-		}
-		if e.StateLeft <= 0 {
-			e.AttackPending = false
-			e.AttackStuns = false
-			e.State = "move"
-		}
-		return
-	}
 	distance := e.Position.Distance(target.Position)
 	e.Aim = target.Position
-	if distance < 1.75 && e.AttackCooldown <= 0 && w.Dungeon.LineClear(e.Position, target.Position) {
+	lunge := distance >= 1.65 && distance < 2.15 && w.canLunge(e, target)
+	if (distance < 1.75 || lunge) && e.AttackCooldown <= 0 && w.Dungeon.LineClear(e.Position, target.Position) {
 		e.AttackPending = true
+		e.StrikeDirection = target.Position.Sub(e.Position).Normalize()
+		if e.StrikeDirection == (protocol.Vec2{}) {
+			e.StrikeDirection = protocol.Vec2{Y: 1}
+		}
+		e.TargetCooldown = config.LungeDuration + .05
 		e.AttackHitDone = false
-		e.AttackStuns = e.StunCooldown <= 0
+		e.AttackStuns = !lunge && e.StunCooldown <= 0
 		e.State = "attack"
 		e.StateLeft = .65
-		if e.AttackStuns {
+		if lunge {
+			// Predict once. Never turn the warning to follow a dodge.
+			predicted := target.Position.Add(target.Velocity.Mul(.48)).Sub(e.Position)
+			if predicted.Dot(e.StrikeDirection) > .3 {
+				e.StrikeDirection = predicted.Normalize()
+			}
+			e.Aim = e.Position.Add(e.StrikeDirection)
+			e.State = "lunge"
+			e.LungeReadyAt = w.Time + config.LungeCooldown
+			e.StateLeft = config.LungeDuration
+		} else if e.AttackStuns {
 			e.StunCooldown = 7
 			e.State = "stun_attack"
 			e.StateLeft = .85
@@ -133,10 +128,14 @@ func (w *World) updateWarrior(e *Enemy, target *Player, dt float32) {
 		e.Velocity = protocol.Vec2{}
 		return
 	}
+	if distance < 1.22 {
+		e.State = "move"
+		e.Velocity = protocol.Vec2{}
+		return
+	}
 	direction := w.warriorPackDirection(e, target)
 	e.State = "move"
-	e.Velocity = direction.Mul(speed)
-	e.Position = w.Dungeon.Move(e.Position, e.Velocity.Mul(dt), e.Radius)
+	w.advanceWarrior(e, direction, speed, dt)
 }
 
 func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
@@ -147,6 +146,9 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 	if decision.Retreat {
 		w.archerRetreat(e, target)
 	}
+	if decision.State == ai.Retreat {
+		e.Aim = target.Position
+	}
 	if decision.State == ai.PlaceTrap {
 		e.Aim = e.Position
 	}
@@ -155,23 +157,26 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 		w.Traps[id] = &Trap{ID: id, OwnerID: e.ID, Position: e.Position, Hostile: true, ArmTime: .8, Life: 20}
 	}
 	if decision.ThrowNet {
-		direction := e.Aim.Sub(e.Position).Normalize()
-		origin, height := archerWeaponMuzzle(e.Position, direction)
-		projectile := w.spawnProjectile(protocol.Net, e.ID, true, origin, direction, 12, 0, .25, 2)
-		projectile.Height = height
+		// Right-hand socket at the forward swing of the Throw clip.
+		origin, _ := offsetWeaponMuzzle(e.Position, e.Aim.Sub(e.Position), -.26, .76, config.NetReleaseHeight)
+		if w.Dungeon.LineClear(e.Position, origin) {
+			w.throwNet(e.ID, origin, e.Aim)
+		}
 	}
 	if decision.Fire {
 		direction := e.Aim.Sub(e.Position).Normalize()
-		errorAngle := (w.rng.Float32() - .5) * .04
-		direction = combat.Rotate(direction, errorAngle)
 		origin, height := archerWeaponMuzzle(e.Position, direction)
+		if !w.Dungeon.LineClear(e.Position, origin) {
+			origin = e.Position
+		}
+		direction = combat.Rotate(e.Aim.Sub(origin).Normalize(), (w.rng.Float32()-.5)*.032)
 		if decision.Mode == ai.AimFan {
 			for _, angle := range []float32{-.14, 0, .14} {
-				projectile := w.spawnProjectile(protocol.Arrow, e.ID, true, origin, combat.Rotate(direction, angle), 15, e.Damage, .18, 3)
+				projectile := w.spawnProjectile(protocol.Arrow, e.ID, true, origin, combat.Rotate(direction, angle), config.ArcherArrowSpeed, e.Damage, .18, 3)
 				projectile.Height = height
 			}
 		} else {
-			projectile := w.spawnProjectile(protocol.Arrow, e.ID, true, origin, direction, 15, e.Damage, .18, 3)
+			projectile := w.spawnProjectile(protocol.Arrow, e.ID, true, origin, direction, config.ArcherArrowSpeed, e.Damage, .18, 3)
 			projectile.Height = height
 		}
 	}
@@ -182,11 +187,15 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 	if e.SlowUntil > w.Time {
 		speed *= .45
 	}
-	if decision.State == ai.Shoot {
-		speed *= .65
-	}
-	if decision.State != ai.Retreat && decision.State != ai.PlaceTrap && decision.State != ai.ThrowNet {
+	if decision.State != ai.Retreat && decision.State != ai.PlaceTrap && decision.State != ai.ThrowNet && decision.State != ai.RecoverNet {
+		if escape, ok := w.archerEscape(e, target, decision.Move); ok {
+			decision.Move = escape
+			speed *= 1.24
+		} else if decision.State == ai.Shoot {
+			speed *= .65
+		}
 		if dodge := w.evadeDirection(e, dt); dodge != (protocol.Vec2{}) {
+			e.EscapeUntil = 0
 			decision.Move = dodge
 			speed *= 1.3
 			if decision.State != ai.Shoot {

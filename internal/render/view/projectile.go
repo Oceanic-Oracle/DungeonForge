@@ -2,6 +2,12 @@ package view
 
 import "dungeonforge/internal/protocol"
 
+// Local distances along the ranger's aim at full draw.
+const (
+	RangerNockForward = .137
+	RangerArrowLength = .9
+)
+
 type ProjectileAppearance struct {
 	HalfLength, ShaftRadius float32
 	HeadRadius, HeadLength  float32

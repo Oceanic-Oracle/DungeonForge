@@ -33,22 +33,20 @@ func (s *StylizedScene) initShadowResources() {
 	s.shadowsEnabled = true
 	rl.SetTextureFilter(s.shadowTarget.Depth, rl.FilterPoint)
 	rl.SetTextureWrap(s.shadowTarget.Depth, rl.WrapClamp)
-	s.bindShadowMap()
+	s.setInt("shadowsEnabled", 0)
+	s.setFloat("shadowTexelSize", 1/float32(shadowMapSize))
 }
 
-func (s *StylizedScene) bindShadowMap() {
-	s.setInt("shadowsEnabled", 1)
-	s.setFloat("shadowTexelSize", 1/float32(shadowMapSize))
-	if location, ok := s.locations["shadowMap"]; ok {
-		rl.SetShaderValueTexture(s.shader, location, s.shadowTarget.Depth)
-	}
-}
+// Keep the depth sampler outside the slots managed by DrawMesh and rlgl batches.
+const shadowTextureSlot = 12
 
 func (s *StylizedScene) RenderShadows(snapshot protocol.Snapshot, target rl.Vector3) {
 	if !s.shadowsEnabled {
 		return
 	}
-	s.bindShadowMap()
+	rl.ActiveTextureSlot(shadowTextureSlot)
+	rl.DisableTexture()
+	rl.ActiveTextureSlot(0)
 	const extent = float32(22)
 	lightDirection := rl.Vector3Normalize(rl.Vector3{X: -.48, Y: -1, Z: -.32})
 	lightPosition := rl.Vector3Subtract(target, rl.Vector3Scale(lightDirection, 26))
@@ -71,6 +69,14 @@ func (s *StylizedScene) RenderShadows(snapshot protocol.Snapshot, target rl.Vect
 	rl.ClearBackground(color.RGBA{R: 255, G: 255, B: 255, A: 255})
 	rl.BeginMode3D(lightCamera)
 	s.DrawDungeon(snapshot, target)
+	for _, p := range snapshot.Projectiles {
+		if p.Kind == protocol.Net && s.visible(p.Position, 1, target) {
+			drawNet(p)
+		}
+		if p.Kind == protocol.Arrow && !p.Hostile && s.cryptActors["ranger"] != nil && s.visible(p.Position, 1, target) {
+			s.DrawProjectile(p)
+		}
+	}
 	for _, fountain := range snapshot.Fountains {
 		if s.visible(fountain.Position, 2, target) {
 			s.DrawFountain(fountain)
@@ -89,6 +95,11 @@ func (s *StylizedScene) RenderShadows(snapshot protocol.Snapshot, target rl.Vect
 	rl.EndMode3D()
 	rl.EndTextureMode()
 	s.shadowPass = false
+	s.setInt("shadowMap", shadowTextureSlot)
+	s.setInt("shadowsEnabled", 1)
+	rl.ActiveTextureSlot(shadowTextureSlot)
+	rl.EnableTexture(s.shadowTarget.Depth.ID)
+	rl.ActiveTextureSlot(0)
 	if location, ok := s.locations["lightMatrix"]; ok {
 		rl.SetShaderValueMatrix(s.shader, location, lightMatrix)
 	}

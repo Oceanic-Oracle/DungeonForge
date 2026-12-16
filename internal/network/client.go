@@ -26,6 +26,28 @@ type Client struct {
 }
 
 func Connect(ctx context.Context, address, name string, class protocol.ClassID) (*Client, error) {
+	lobby, err := Dial(ctx, address)
+	if err != nil {
+		return nil, err
+	}
+	client, err := lobby.Join(ctx, name, class)
+	if err != nil {
+		lobby.Close()
+	}
+	return client, err
+}
+
+// Lobby holds the live transport until the player chooses a class.
+type Lobby struct {
+	conn    quic.Connection
+	stream  quic.Stream
+	current protocol.EntityID
+}
+
+func (l *Lobby) Done() <-chan struct{} { return l.conn.Context().Done() }
+func (l *Lobby) Close()                { _ = l.conn.CloseWithError(0, "left lobby") }
+
+func Dial(ctx context.Context, address string) (*Lobby, error) {
 	connection, err := quic.DialAddr(ctx, address, clientTLSConfig(), &quic.Config{MaxIdleTimeout: 15 * time.Second, KeepAlivePeriod: 5 * time.Second, EnableDatagrams: true})
 	if err != nil {
 		return nil, fmt.Errorf("QUIC connect: %w", err)
@@ -35,20 +57,58 @@ func Connect(ctx context.Context, address, name string, class protocol.ClassID) 
 		_ = connection.CloseWithError(1, "stream failed")
 		return nil, err
 	}
-	if err = protocol.WriteMessage(stream, protocol.Message{Kind: protocol.MessageHello, Hello: &protocol.Hello{Protocol: protocol.Version, Name: name, Class: string(class)}}); err != nil {
-		_ = connection.CloseWithError(2, "hello failed")
-		return nil, err
+	return &Lobby{conn: connection, stream: stream}, nil
+}
+
+// Request and Join run serially on one reliable stream. Rejections leave it usable.
+func (l *Lobby) Request(ctx context.Context, kind protocol.MessageKind, name string, info protocol.LobbyInfo, class protocol.ClassID) (protocol.Message, error) {
+	deadline := time.Now().Add(5 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
 	}
-	_ = stream.SetReadDeadline(time.Now().Add(5 * time.Second))
-	message, err := protocol.ReadMessage(stream)
-	_ = stream.SetReadDeadline(time.Time{})
+	_ = l.stream.SetDeadline(deadline)
+	defer l.stream.SetDeadline(time.Time{})
+	req := protocol.Message{Kind: kind, Lobby: info, Hello: &protocol.Hello{Protocol: protocol.Version, Name: name, Class: string(class)}}
+	if err := protocol.WriteMessage(l.stream, req); err != nil {
+		l.Close()
+		return protocol.Message{}, err
+	}
+	reply, err := protocol.ReadMessage(l.stream)
 	if err != nil {
-		_ = connection.CloseWithError(3, "welcome failed")
-		return nil, fmt.Errorf("read welcome: %w", err)
+		l.Close()
+		return protocol.Message{}, err
 	}
-	if message.Kind == protocol.MessageError {
-		_ = connection.CloseWithError(4, "rejected")
-		return nil, errors.New(message.Error)
+	if reply.Kind == protocol.MessageError {
+		return reply, errors.New(reply.Error)
+	}
+	if reply.Kind == protocol.MessageLobbies {
+		l.current = reply.Lobby.ID
+	}
+	return reply, nil
+}
+
+func (l *Lobby) Join(ctx context.Context, name string, class protocol.ClassID) (*Client, error) {
+	// Direct callers without a menu use the first available party.
+	if l.current == 0 {
+		list, err := l.Request(ctx, protocol.MessageList, name, protocol.LobbyInfo{}, "")
+		if err != nil {
+			return nil, err
+		}
+		kind, info := protocol.MessageCreate, protocol.LobbyInfo{Limit: protocol.MaxParty}
+		for _, room := range list.Lobbies {
+			if room.Count < room.Limit {
+				kind, info = protocol.MessageEnter, protocol.LobbyInfo{ID: room.ID}
+				break
+			}
+		}
+		if _, err = l.Request(ctx, kind, name, info, ""); err != nil {
+			return nil, err
+		}
+	}
+	connection, stream := l.conn, l.stream
+	message, err := l.Request(ctx, protocol.MessageHello, name, protocol.LobbyInfo{}, class)
+	if err != nil {
+		return nil, err
 	}
 	if message.Kind != protocol.MessageWelcome || message.Welcome == nil {
 		_ = connection.CloseWithError(5, "invalid welcome")

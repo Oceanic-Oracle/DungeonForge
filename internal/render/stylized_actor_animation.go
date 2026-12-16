@@ -1,6 +1,27 @@
 package render
 
-import "dungeonforge/internal/protocol"
+import (
+	"dungeonforge/internal/config"
+	"dungeonforge/internal/protocol"
+)
+
+func (pose *actorPose) syncAttack(player protocol.PlayerState) {
+	if player.Dead || player.Class != protocol.Guardian {
+		pose.guardianSwing = 0
+	}
+	if !player.AttackPending || player.Dead || player.AttackDuration <= 0 {
+		pose.attackLeft, pose.attackDuration, pose.restart = 0, 0, false
+		return
+	}
+	// Consecutive attacks can arrive without an idle snapshot in between.
+	if pose.attackDuration == 0 || player.AttackStateLeft > pose.attackLeft+.001 {
+		pose.restart = true
+		if player.Class == protocol.Guardian {
+			pose.guardianSwing = pose.guardianSwing%3 + 1
+		}
+	}
+	pose.attackLeft, pose.attackDuration = player.AttackStateLeft, player.AttackDuration
+}
 
 func playerAnimation(player protocol.PlayerState) (string, bool) {
 	if player.Dead {
@@ -27,7 +48,7 @@ func enemyAnimation(enemy protocol.EnemyState) (string, bool) {
 		return "Death_A", false
 	}
 	switch enemy.State {
-	case "attack", "stun_attack":
+	case "attack", "stun_attack", "lunge":
 		return "1H_Melee_Attack_Slice_Diagonal", false
 	case "shoot":
 		if enemy.Kind == protocol.SkeletonArcher {
@@ -39,7 +60,7 @@ func enemyAnimation(enemy protocol.EnemyState) (string, bool) {
 		return "1H_Ranged_Shoot", false
 	case "heal":
 		return "Spellcast_Summon", false
-	case "throw_net":
+	case "throw_net", "recover_net":
 		return "Throw", false
 	case "place_trap":
 		return "Interact", false
@@ -59,4 +80,32 @@ func enemyModelName(kind protocol.EnemyKind) string {
 	default:
 		return "skeleton_warrior"
 	}
+}
+
+// Enemy snapshots carry an action name but no remaining time. Match the
+// durations in simulation/enemies.go, simulation/cleric.go and ai/archer.go.
+func enemyActionDuration(enemy protocol.EnemyState) float32 {
+	if enemy.Dead {
+		return 0
+	}
+	switch enemy.State {
+	case "lunge":
+		return config.LungeDuration
+	case "stun_attack":
+		return .85
+	case "attack":
+		return .65
+	case "shoot":
+		if enemy.Kind == protocol.SkeletonArcher {
+			return .45
+		}
+		return .65
+	case "heal":
+		return .8
+	case "throw_net", "recover_net":
+		return config.NetWindup + config.NetRecovery
+	case "place_trap":
+		return .75
+	}
+	return 0
 }

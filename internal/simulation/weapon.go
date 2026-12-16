@@ -1,13 +1,16 @@
 package simulation
 
-import "dungeonforge/internal/protocol"
+import (
+	"dungeonforge/internal/config"
+	"dungeonforge/internal/protocol"
+)
 
 func weaponMuzzle(position, direction protocol.Vec2, class protocol.ClassID) (protocol.Vec2, float32) {
 	switch class {
 	case protocol.Ranger:
-		return offsetWeaponMuzzle(position, direction, -.187, 1.355, 1.114)
+		return offsetWeaponMuzzle(position, direction, config.BowSide, config.BowForward, config.BowHeight)
 	case protocol.Cleric:
-		return offsetWeaponMuzzle(position, direction, -.446, .94, 1.18)
+		return offsetWeaponMuzzle(position, direction, config.StaffSide, config.StaffForward, config.StaffHeight)
 	default:
 		return offsetWeaponMuzzle(position, direction, 0, 0, .9)
 	}

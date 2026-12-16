@@ -11,11 +11,19 @@ import (
 )
 
 func bar(x, y, width, height int32, value, maximum float32, tint color.RGBA) {
-	rl.DrawRectangle(x, y, width, height, color.RGBA{R: 25, G: 27, B: 32, A: 230})
+	rl.DrawRectangle(x, y, width, height, ink)
 	if maximum > 0 {
-		rl.DrawRectangle(x+2, y+2, int32(float32(width-4)*value/maximum), height-4, tint)
+		fill := int32(float32(width-4) * min(1, max(0, value/maximum)))
+		if fill > 0 {
+			dark := color.RGBA{tint.R / 2, tint.G / 2, tint.B / 2, 255}
+			rl.DrawRectangleGradientV(x+2, y+2, fill, height-4, tint, dark)
+			rl.DrawRectangle(x+2, y+2, fill, 1, color.RGBA{255, 255, 255, 100})
+			if height >= 16 {
+				rl.DrawRectangle(x+1+fill, y+2, 1, height-4, white)
+			}
+		}
 	}
-	rl.DrawRectangleLines(x, y, width, height, color.RGBA{R: 130, G: 130, B: 135, A: 255})
+	rl.DrawRectangleLines(x, y, width, height, uiBronze)
 }
 func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 	for _, player := range snapshot.Players {
@@ -37,138 +45,165 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 	local, ok := LocalPlayer(snapshot, localID)
 	if !ok {
 		if status != "" {
-			rl.DrawText(status, 250, 350, 22, white)
+			drawText(status, 250, 350, 22, white)
 		}
 		return
 	}
 	resources := local.Resources
-	rl.DrawRectangle(15, 15, 300, 88, color.RGBA{R: 12, G: 14, B: 20, A: 220})
-	rl.DrawText(fmt.Sprintf("%s  %s  Level %d", local.Name, local.Class, local.Level), 25, 20, 20, white)
+	panel(15, 15, 300, 88, uiBronze)
+	drawText(fmt.Sprintf(Text("%s  %s  Level %d"), local.Name, Text(config.Classes[local.Class].Name), local.Level), 25, 21, 18, gold)
 	bar(25, 48, 270, 20, resources.HP, resources.MaxHP, color.RGBA{R: 190, G: 50, B: 50, A: 255})
-	rl.DrawText(fmt.Sprintf("HP %.0f / %.0f", resources.HP, resources.MaxHP), 30, 50, 16, white)
+	drawText(fmt.Sprintf(Text("HP %.0f / %.0f"), resources.HP, resources.MaxHP), 30, 50, 16, white)
 	if resources.MaxMana > 0 {
 		bar(25, 76, 270, 18, resources.Mana, resources.MaxMana, color.RGBA{R: 55, G: 105, B: 220, A: 255})
-		rl.DrawText(fmt.Sprintf("Mana %.0f / %.0f", resources.Mana, resources.MaxMana), 30, 77, 15, white)
+		drawText(fmt.Sprintf(Text("Mana %.0f / %.0f"), resources.Mana, resources.MaxMana), 30, 77, 15, white)
 	} else {
-		rl.DrawText("Ability cells are shown in the hotbar", 25, 78, 16, white)
+		drawText(Text("Ability cells are shown in the hotbar"), 25, 78, 16, white)
 	}
 	partyY := 120
 	for _, player := range snapshot.Players {
 		if player.ID == localID {
 			continue
 		}
-		rl.DrawText(fmt.Sprintf("%s (%s)", player.Name, player.Class), 22, int32(partyY), 17, classColor(player.Class))
+		drawText(fmt.Sprintf("%s (%s)", player.Name, Text(config.Classes[player.Class].Name)), 22, int32(partyY), 17, classColor(player.Class))
 		bar(22, int32(partyY+22), 220, 13, player.Resources.HP, player.Resources.MaxHP, color.RGBA{R: 65, G: 170, B: 75, A: 255})
 		if player.Dead {
-			rl.DrawText("DEAD", 250, int32(partyY+18), 15, color.RGBA{R: 230, G: 70, B: 60, A: 255})
+			drawText(Text("DEAD"), 250, int32(partyY+18), 15, color.RGBA{R: 230, G: 70, B: 60, A: 255})
 		}
 		partyY += 50
 	}
-	r.drawAbilities(local)
+	if snapshot.WaitingHost == 0 {
+		r.drawAbilities(local)
+	}
 	messageY := int32(rl.GetScreenHeight()) - 230
 	for index := len(messages) - 1; index >= 0 && index >= len(messages)-5; index-- {
-		rl.DrawText(messages[index], 20, messageY, 18, white)
+		drawText(eventText(messages[index]), 20, messageY, 18, white)
 		messageY -= 22
 	}
 	if status != "" {
-		rl.DrawRectangle(250, 12, 790, 32, color.RGBA{R: 15, G: 15, B: 20, A: 210})
-		rl.DrawText(status, 260, 18, 18, color.RGBA{R: 240, G: 190, B: 90, A: 255})
+		centerText(Text(status), int32(rl.GetScreenWidth()/2), 110, 16, gold)
 	}
 	for _, room := range snapshot.Rooms {
 		if room.ID == local.RoomID {
-			text := room.Name
+			text := roomName(room.Name)
 			if room.State == "active" {
-				text += fmt.Sprintf(" - enemies: %d", room.EnemiesLeft)
+				text += fmt.Sprintf(Text(" - enemies: %d"), room.EnemiesLeft)
 			}
-			rl.DrawText(text, 850, 55, 22, white)
+			w := textWidth(text, 18) + 36
+			x := int32(rl.GetScreenWidth()) - w - 16
+			panel(x, 16, w, 42, uiBronze)
+			centerText(text, x+w/2, 28, 18, gold)
 		}
 	}
 	for _, fountain := range snapshot.Fountains {
-		if local.Position.Distance(fountain.Position) < 3 && !local.FountainUsed {
-			rl.DrawText("F - activate fountain (one full restore + level)", 360, 130, 20, color.RGBA{R: 90, G: 210, B: 245, A: 255})
+		if local.Position.Distance(fountain.Position) <= config.InteractionRange && !local.FountainUsed {
+			centerText(Text("F - activate fountain (one full restore + level)"), int32(rl.GetScreenWidth()/2), 130, 20, mist)
 		}
 	}
 	if local.PendingUpgrade {
 		r.drawUpgrade(local)
 	}
+	cx, cy := int32(rl.GetScreenWidth()/2), int32(rl.GetScreenHeight()/2)
 	if local.Dead {
 		rl.DrawRectangle(0, 0, int32(rl.GetScreenWidth()), int32(rl.GetScreenHeight()), color.RGBA{A: 100})
-		rl.DrawText("YOU DIED", 450, 270, 48, color.RGBA{R: 220, G: 60, B: 55, A: 255})
-		rl.DrawText("The party respawns at its checkpoint after a group wipe.", 310, 335, 20, white)
+		centerText(Text("YOU DIED"), cx, cy-50, 48, color.RGBA{R: 220, G: 60, B: 55, A: 255})
+		centerText(Text("The party respawns at its checkpoint after a group wipe."), cx, cy+15, 20, white)
 	}
 	if snapshot.Victory {
-		rl.DrawRectangle(250, 180, 800, 180, color.RGBA{R: 10, G: 20, B: 16, A: 235})
-		rl.DrawText("DUNGEON COMPLETED", 335, 220, 38, clericColor)
-		rl.DrawText("The group is victorious. Esc opens the exit menu.", 350, 290, 20, white)
+		panel(cx-330, cy-80, 660, 160, gold)
+		centerText(Text("DUNGEON COMPLETED"), cx, cy-44, 38, clericColor)
+		centerText(Text("The group is victorious. Esc opens the exit menu."), cx, cy+22, 20, white)
 	}
 }
 func (r *Renderer) drawAbilities(local protocol.PlayerState) {
 	definition := config.Classes[local.Class]
 	slots := []protocol.AbilitySlot{protocol.SlotQ, protocol.SlotE, protocol.SlotR}
-	y := int32(rl.GetScreenHeight()) - 92
-	mouse := rl.GetMousePosition()
+	cx := int32(rl.GetScreenWidth() / 2)
+	y := int32(rl.GetScreenHeight()) - 114
+	panel(cx-250, y-10, 500, 110, uiBronze)
+
 	for index := 0; index < 4; index++ {
-		x := int32(340 + index*150)
+		x := cx - 236 + int32(index)*120
 		isDash := index == len(slots)
-		label := "SPACE Dash"
-		cost := fmt.Sprintf("%.0f mana", config.DashManaCost)
+		key, label := "SPACE", Text("Dash")
+		locked := false
+		cost := fmt.Sprintf(Text("%.0f mana"), config.DashManaCost)
 		cooldown := local.DashCooldown
-		description := "Dash: unlimited fixed-distance evasive movement. Costs mana and has a cooldown."
+		description := Text("Dash: unlimited fixed-distance evasive movement. Costs mana and has a cooldown.")
 		if !isDash {
 			slot := slots[index]
 			ability := definition.Abilities[slot]
-			label = string(slot) + " " + ability.Name
+			key, label = string(slot), Text(ability.Name)
 			cost = ""
 			if ability.Mana > 0 {
-				cost = fmt.Sprintf("%.0f mana", ability.Mana)
+				cost = fmt.Sprintf(Text("%.0f mana"), ability.Mana)
 			}
 			if local.Class == protocol.Cleric {
 				cells, maximum := local.Resources.Ordinary, local.Resources.MaxOrdinary
 				if slot == protocol.SlotR {
 					cells, maximum = local.Resources.Heavy, local.Resources.MaxHeavy
 				}
-				rl.DrawRectangle(x, y-30, 140, 24, color.RGBA{R: 20, G: 24, B: 32, A: 235})
-				rl.DrawRectangleLines(x, y-30, 140, 24, classColor(local.Class))
-				rl.DrawText(fmt.Sprintf("Cells %d/%d", cells, maximum), x+6, y-26, 16, white)
+				cost = fmt.Sprintf(Text("Cells %d/%d"), cells, maximum)
 			}
 			if slot == protocol.SlotR && !local.RUnlocked {
-				label = string(slot) + " LOCKED"
+				locked = true
 			}
 			cooldown = local.Cooldowns[slot]
-			description = view.AbilityDescription(local.Class, slot)
+			description = Text(view.AbilityDescription(local.Class, slot))
 		}
-		rl.DrawRectangle(x, y, 140, 72, color.RGBA{R: 20, G: 24, B: 32, A: 235})
-		rl.DrawRectangleLines(x, y, 140, 72, classColor(local.Class))
-		rl.DrawText(label, x+6, y+7, 16, white)
-		rl.DrawText(cost, x+6, y+32, 16, white)
+		hot := over(x, y, 112, 90)
+		edge := uiBronze
+		if hot {
+			edge = gold
+		}
+		panel(x, y, 112, 90, edge)
+		tint := classColor(local.Class)
+		if isDash {
+			tint = mist
+		}
+		if locked {
+			tint = uiBronze
+			cost = Text("LOCKED")
+		}
+		iconX := x + 56
+		if isDash {
+			iconX += 12
+		}
+		rl.DrawCircle(iconX, y+26, 23, ink)
+		spellIcon(iconX, y+26, local.Class, index, tint)
 		if cooldown > 0 {
-			rl.DrawText(fmt.Sprintf("%.1fs", cooldown), x+48, y+48, 20, color.RGBA{R: 245, G: 145, B: 75, A: 255})
+			rl.DrawRectangle(x+1, y+1, 110, 49, color.RGBA{5, 9, 16, 198})
+			centerText(fmt.Sprintf("%.1f", cooldown), iconX, y+15, 22, gold)
 		}
-		if int32(mouse.X) >= x && int32(mouse.X) <= x+140 && int32(mouse.Y) >= y && int32(mouse.Y) <= y+72 {
-			tooltipX := x - 100
-			rl.DrawRectangle(tooltipX, y-88, 640, 48, color.RGBA{R: 12, G: 16, B: 24, A: 245})
-			rl.DrawText(description, tooltipX+8, y-74, 16, white)
+		drawText(key, x+6, y+5, 12, gold)
+		fontSize := int32(16)
+		for fontSize > 11 && textWidth(label, fontSize) > 106 {
+			fontSize--
+		}
+		centerText(label, x+56, y+52, fontSize, white)
+		centerText(cost, x+56, y+72, 14, mist)
+		if hot {
+			width := int32(rl.GetScreenWidth()) - 40
+			size := int32(16)
+			for size > 10 && textWidth(description, size) > width-30 {
+				size--
+			}
+			width = min(width, textWidth(description, size)+30)
+			panel(cx-width/2, y-64, width, 42, gold)
+			centerText(description, cx, y-51, size, white)
 		}
 	}
-	rl.DrawText("LMB attack | Q/E/R abilities | Space/Shift dash | F fountain | Esc menu", 340, y+78, 17, white)
 }
 func (r *Renderer) drawUpgrade(local protocol.PlayerState) {
-	rl.DrawRectangle(250, 155, 800, 205, color.RGBA{R: 18, G: 23, B: 35, A: 245})
-	rl.DrawText("LEVEL UP - choose one upgrade", 340, 175, 28, clericColor)
-	rl.DrawText("1  +25 maximum health (does not heal)", 310, 225, 21, white)
-	resource := "2  +1 maximum ordinary cell and refill it"
+	rl.DrawRectangleGradientV(0, 0, int32(rl.GetScreenWidth()), int32(rl.GetScreenHeight()), rgb(0x101f2a), rgb(0x060a11))
+	x, y := int32(rl.GetScreenWidth()/2)-320, int32(rl.GetScreenHeight()/2)-103
+	panel(x, y, 640, 205, gold)
+	drawText(Text("LEVEL UP - choose one upgrade"), x+45, y+20, 28, clericColor)
+	drawText(Text("1  +25 maximum health (does not heal)"), x+45, y+70, 21, white)
+	resource := Text("2  +1 maximum ordinary cell and refill it")
 	if local.Class != protocol.Cleric {
-		resource = "2  +20 maximum mana and restore 20 mana"
+		resource = Text("2  +20 maximum mana and restore 20 mana")
 	}
-	rl.DrawText(resource, 310, 265, 21, white)
-	rl.DrawText("3  Unlock R, or improve its power by 25%", 310, 305, 21, white)
-}
-func (r *Renderer) drawMenu() {
-	rl.DrawRectangle(350, 135, 600, 395, color.RGBA{R: 15, G: 18, B: 27, A: 245})
-	rl.DrawText("SETTINGS / MENU", 450, 165, 32, white)
-	rl.DrawText("Esc - return to game", 430, 230, 22, white)
-	rl.DrawText(fmt.Sprintf("R - switch renderer (current: %s)", r.mode), 430, 280, 22, white)
-	rl.DrawText("Renderer choice is saved automatically", 430, 315, 18, color.RGBA{R: 180, G: 185, B: 190, A: 255})
-	rl.DrawText("X - exit client", 430, 365, 22, color.RGBA{R: 235, G: 110, B: 85, A: 255})
-	rl.DrawText("The server simulation keeps running.", 430, 440, 19, color.RGBA{R: 180, G: 185, B: 190, A: 255})
+	drawText(resource, x+45, y+110, 21, white)
+	drawText(Text("3  Unlock R, or improve its power by 25%"), x+45, y+150, 21, white)
 }

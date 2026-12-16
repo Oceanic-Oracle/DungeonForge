@@ -19,6 +19,11 @@ func (s *StylizedScene) DrawPlayer(player protocol.PlayerState, tick uint64) {
 	}
 	modelName := string(player.Class)
 	clip, loop := playerAnimation(player)
+	if s.actorPoses[player.ID] == nil {
+		s.actorPoses[player.ID] = &actorPose{}
+	}
+	pose := s.actorPoses[player.ID]
+	pose.syncAttack(player)
 	moving := player.Velocity.Length() > .1
 	if !s.drawActorModelMotion(modelName, player.ID, clip, loop, moving, base, yaw) && !s.drawActorModelMotion("player", player.ID, clip, loop, moving, base, yaw) {
 		switch player.Class {
@@ -37,7 +42,7 @@ func (s *StylizedScene) DrawPlayer(player protocol.PlayerState, tick uint64) {
 		rl.DrawSphereWires(rl.Vector3Add(base, rl.Vector3{Y: 1}), 1.15, 8, 12, color.RGBA{R: 70, G: 190, B: 245, A: 170})
 	}
 	if player.RootedUntil > float32(tick)/30 {
-		rl.DrawCircle3D(worldPosition(player.Position, .08), .9, rl.Vector3{X: 1}, 90, color.RGBA{R: 150, G: 80, B: 200, A: 255})
+		drawSnare(player.Position)
 	}
 	if player.StunnedUntil > float32(tick)/30 {
 		rl.DrawCircle3D(rl.Vector3Add(base, rl.Vector3{Y: 2.05}), .45, rl.Vector3{X: 1}, 90, color.RGBA{R: 250, G: 200, B: 65, A: 255})
@@ -202,6 +207,19 @@ func (s *StylizedScene) DrawEnemy(enemy protocol.EnemyState) {
 	base := worldPosition(enemy.Position, 0)
 	yaw := float32(math.Atan2(float64(enemy.Aim.X-enemy.Position.X), float64(enemy.Aim.Y-enemy.Position.Y)))
 	clip, loop := enemyAnimation(enemy)
+	if s.actorPoses[enemy.ID] == nil {
+		s.actorPoses[enemy.ID] = &actorPose{}
+	}
+	pose := s.actorPoses[enemy.ID]
+	pose.attackDuration = enemyActionDuration(enemy)
+	if enemy.State == "recover_net" && !pose.netReleased {
+		pose.started = s.time - config.NetWindup
+	}
+	pose.netReleased = enemy.State == "recover_net"
+	pose.attackLeft = pose.attackDuration
+	if pose.netReleased {
+		pose.attackLeft = config.NetRecovery
+	}
 	moving := enemy.Velocity.Length() > .1
 	tint := color.RGBA{R: 240, G: 232, B: 216, A: 255}
 	if enemy.Kind == protocol.SkeletonArcher {
@@ -261,7 +279,7 @@ func (s *StylizedScene) DrawEnemy(enemy protocol.EnemyState) {
 		s.draw(styledCone, materialMetal, modelPoint(base, yaw, 0, 1.84, -.03), rl.Vector3{X: .52, Y: .3, Z: .5}, yaw, rust)
 		s.draw(styledShield, materialMetal, modelPoint(base, yaw, -.48, .98, .12), rl.Vector3{X: .7, Y: .78, Z: .8}, yaw, rust)
 		progress := float32(0)
-		attacking := enemy.State == "attack" || enemy.State == "stun_attack"
+		attacking := enemy.State == "attack" || enemy.State == "stun_attack" || enemy.State == "lunge"
 		if attacking {
 			progress = .5 + .5*float32(math.Sin(float64(s.time*7)))
 		}

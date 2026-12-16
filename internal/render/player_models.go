@@ -28,7 +28,7 @@ func (r *Renderer) drawPlayerModel(player protocol.PlayerState, tick uint64) {
 		rl.DrawSphereWires(rl.Vector3Add(base, rl.Vector3{Y: 1}), 1.15, 8, 12, color.RGBA{R: 70, G: 190, B: 245, A: 170})
 	}
 	if player.RootedUntil > float32(tick)/30 {
-		rl.DrawCircle3D(worldPosition(player.Position, .08), .9, rl.Vector3{X: 1}, 90, color.RGBA{R: 150, G: 80, B: 200, A: 255})
+		drawSnare(player.Position)
 	}
 	if player.StunnedUntil > float32(tick)/30 {
 		rl.DrawCircle3D(rl.Vector3Add(base, rl.Vector3{Y: 2.05}), .45, rl.Vector3{X: 1}, 90, color.RGBA{R: 250, G: 200, B: 65, A: 255})

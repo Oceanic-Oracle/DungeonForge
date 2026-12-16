@@ -166,13 +166,13 @@ func TestFountainOnlyOnceAndUpgrade(t *testing.T) {
 
 func TestDashBlockedByWall(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Guardian)
-	p.Position = protocol.Vec2{X: 7, Y: 0}
+	p.Position = protocol.Vec2{X: 9, Y: 67}
 	p.Aim = protocol.Vec2{X: 1}
 	p.Input.Move = protocol.Vec2{}
 	if err := w.dash(p); err != nil {
 		t.Fatal(err)
 	}
-	if p.Position.X > 7.46 {
+	if p.Position.X > 9.46 {
 		t.Fatalf("dash crossed wall: %+v", p.Position)
 	}
 	if p.Resources.Mana != p.Resources.MaxMana-config.DashManaCost {
@@ -227,5 +227,19 @@ func TestGroupWipeResetsRoomAndRespawns(t *testing.T) {
 	}
 	if p.Resources.HP != p.Resources.MaxHP || p.Resources.Heavy != p.Resources.MaxHeavy {
 		t.Fatal("respawn resources not defined as full")
+	}
+}
+func TestFountainApproachAndCheckpoint(t *testing.T) {
+	w, p := newTestWorld(t, protocol.Guardian)
+	f := w.Dungeon.Fountains[0].Position
+	p.Position = w.Dungeon.Move(f.Add(protocol.Vec2{Y: -3}), protocol.Vec2{Y: 3}, .55)
+	if p.Position.Distance(f) < 1.82 {
+		t.Fatal("entered fountain")
+	}
+	if err := w.ActivateFountain(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !w.Dungeon.CanOccupy(w.Checkpoint, .55) {
+		t.Fatal("blocked respawn")
 	}
 }

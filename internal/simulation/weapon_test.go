@@ -50,6 +50,33 @@ func TestBasicProjectilesReleaseFromVisibleWeapon(t *testing.T) {
 	}
 }
 
+func TestBasicProjectilesUseAimFromReleaseTick(t *testing.T) {
+	for _, class := range []protocol.ClassID{protocol.Ranger, protocol.Cleric} {
+		w, p := newTestWorld(t, class)
+		p.Aim = protocol.Vec2{Y: 1}
+		if err := w.attack(p); err != nil {
+			t.Fatal(err)
+		}
+		for p.AttackStateLeft-config.FixedDelta > p.AttackDuration*.5 {
+			w.updatePlayers(config.FixedDelta)
+		}
+		aim := protocol.Vec2{X: 1}
+		if err := w.ApplyInput(p.ID, protocol.Input{Sequence: 1, Aim: aim}); err != nil {
+			t.Fatal(err)
+		}
+		w.updatePlayers(config.FixedDelta)
+		if len(w.Projectiles) != 1 {
+			t.Fatalf("%v: expected one projectile on release", class)
+		}
+		origin, _ := weaponMuzzle(p.Position, aim, class)
+		for _, shot := range w.Projectiles {
+			if shot.SpawnPosition != origin || shot.Velocity != aim.Mul(config.Classes[class].ProjectileSpeed) {
+				t.Fatalf("%v: wrong release position or velocity: %+v", class, shot)
+			}
+		}
+	}
+}
+
 func TestSkeletonClericReleasesBoltDuringStaffCast(t *testing.T) {
 	w, p, cleric, _ := clericTestWorld(t)
 	cleric.HealCharges = 0

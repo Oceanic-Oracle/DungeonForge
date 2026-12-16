@@ -84,16 +84,16 @@ func (w *World) bestEvasion(enemy *Enemy, directions []protocol.Vec2, distance f
 	bestPosition := enemy.Position
 	bestMoved := float32(0)
 	bestScore := float32(-1)
-	for index, direction := range directions {
+	for _, direction := range directions {
 		candidate := w.Dungeon.Move(enemy.Position, direction.Mul(distance), enemy.Radius)
 		moved := candidate.Distance(enemy.Position)
 		if moved < .05 {
 			continue
 		}
-		score := moved + w.openSpaceScore(candidate, enemy.Radius)*.12
-		if index < 2 {
-			score += .5
-		}
+		// Reward actual displacement across the projectile path, including
+		// sliding along a wall. Open space alone can favor running into it.
+		lateral := float32(math.Abs(float64(candidate.Sub(enemy.Position).Dot(directions[0]))))
+		score := moved + lateral + w.openSpaceScore(candidate, enemy.Radius)*.06
 		if score > bestScore {
 			bestDirection = direction
 			bestPosition = candidate

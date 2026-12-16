@@ -17,11 +17,20 @@ type animationMixer struct {
 }
 
 type animationPoseRequest struct {
+	guardian        *cryptRig
+	swing           uint8
+	progress        float32
+	clericIdle      *cryptRig
+	castingCleric   *cryptRig
+	carryRig        *cryptRig
+	carryScale      float32
+	recoveryClip    *rl.ModelAnimation
+	recoveryFrame   float32
+	recoveryWeight  float32
 	clip            rl.ModelAnimation
 	frame           float32
 	loop            bool
-	previous        *rl.ModelAnimation
-	previousFrame   float32
+	previous        []rl.Transform
 	transition      float32
 	locomotion      *rl.ModelAnimation
 	locomotionFrame float32
@@ -65,11 +74,19 @@ var actorAnimationAliases = map[string]map[string]string{
 }
 
 func actorAnimation(clips map[string]rl.ModelAnimation, modelName, requested string) (rl.ModelAnimation, bool) {
+	if requested == "Idle" && (modelName == "guardian" || modelName == "ranger") {
+		if ready, ok := clips["idle_attacking"]; ok {
+			return ready, true
+		}
+	}
 	name := requested
 	if alias := actorAnimationAliases[modelName][requested]; alias != "" {
 		name = alias
 	}
 	clip, ok := clips[strings.ToLower(name)]
+	if !ok && name != requested {
+		clip, ok = clips[strings.ToLower(requested)]
+	}
 	if !ok {
 		clip, ok = clips["idle"]
 	}
@@ -158,22 +175,73 @@ func newAnimationMixer(model rl.Model) *animationMixer {
 	return &animationMixer{animation: rl.ModelAnimation{BoneCount: model.BoneCount, FrameCount: 1, Bones: model.Bones, FramePoses: framePoses}, poses: poses}
 }
 
-func (m *animationMixer) update(model rl.Model, request animationPoseRequest) {
+func (m *animationMixer) update(model rl.Model, request animationPoseRequest, skin bool) {
 	poses := unsafe.Slice(m.poses, m.animation.BoneCount)
 	bones := model.GetBones()
+	// Both rigs store absolute joint positions. Anchor the whole upper body
+	// (including hand sockets) to the running hips before blending.
+	var offset rl.Vector3
+	if request.locomotion != nil {
+		for i, b := range bones {
+			if strings.EqualFold(boneInfoName(b), "hips") {
+				run := sampleAnimationTransform(*request.locomotion, request.locomotionFrame, i, true)
+				action := sampleAnimationTransform(request.clip, request.frame, i, request.loop)
+				offset = rl.Vector3Subtract(run.Translation, action.Translation)
+				break
+			}
+		}
+	}
+	// Run swings the wrist behind the hip. Pose the weapon arm relative
+	// to the running shoulder before mixing in attacks and transitions.
+	var shoulder point3
+	if rig := request.carryRig; rig != nil {
+		clip, frame := request.clip, request.frame
+		if request.recoveryClip != nil {
+			clip, frame = *request.recoveryClip, request.recoveryFrame
+		}
+		shoulder = sampleAnimationTransform(clip, frame, rig.arms[1][0], true).Translation
+	}
 	for index := range poses {
 		current := sampleAnimationTransform(request.clip, request.frame, index, request.loop)
+		if rig := request.castingCleric; rig != nil && index == rig.head {
+			// Spell1 bows the head with the torso. Keep the gaze on target.
+			current.Rotation = model.GetBindPose()[index].Rotation
+		}
+		if rig := request.carryRig; rig != nil && request.recoveryClip == nil {
+			current.Translation = rig.runningArm(index, current.Translation, shoulder, request.carryScale)
+		}
+		if rig := request.clericIdle; rig != nil && request.recoveryClip == nil {
+			current.Translation = rig.clericStance(index, current.Translation)
+		}
 		if request.locomotion != nil && lowerBodyBone(boneInfoName(bones[index])) {
 			current = sampleAnimationTransform(*request.locomotion, request.locomotionFrame, index, true)
+		} else {
+			current.Translation = rl.Vector3Add(current.Translation, offset)
 		}
-		if request.previous != nil && request.transition < 1 {
-			previous := sampleAnimationTransform(*request.previous, request.previousFrame, index, false)
-			amount := request.transition * request.transition * (3 - 2*request.transition)
-			current = blendTransform(previous, current, amount)
+		if clip := request.recoveryClip; clip != nil {
+			ready := sampleAnimationTransform(*clip, request.recoveryFrame, index, true)
+			if rig := request.carryRig; rig != nil {
+				ready.Translation = rig.runningArm(index, ready.Translation, shoulder, request.carryScale)
+			}
+			if rig := request.clericIdle; rig != nil {
+				ready.Translation = rig.clericStance(index, ready.Translation)
+			}
+			current = blendTransform(current, ready, request.recoveryWeight)
 		}
 		poses[index] = current
 	}
-	rl.UpdateModelAnimation(model, m.animation, 0)
+	if request.guardian != nil {
+		request.guardian.swingPose(poses, request.swing, request.progress, request.locomotion != nil)
+	}
+	if len(request.previous) == len(poses) && request.transition < 1 {
+		amount := request.transition * request.transition * (3 - 2*request.transition)
+		for i := range poses {
+			poses[i] = blendTransform(request.previous[i], poses[i], amount)
+		}
+	}
+	if skin {
+		rl.UpdateModelAnimation(model, m.animation, 0)
+	}
 }
 
 func (m *animationMixer) close() {

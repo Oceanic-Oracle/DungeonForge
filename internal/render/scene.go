@@ -21,8 +21,14 @@ var (
 )
 
 type Renderer struct {
-	geometry            *PrimitiveGeometry
-	stylized            *StylizedScene
+	gates    gateSet
+	traps    [2]rl.Mesh
+	geometry *PrimitiveGeometry
+	stylized *StylizedScene
+	// Retain the GPU resources across quality switches. Only the active
+	// scene is exposed through stylized to the drawing code.
+	parked3D            *StylizedScene
+	zoom3D              float32
 	mode                Mode
 	debug               bool
 	camera              rl.Camera3D
@@ -45,28 +51,48 @@ func New(options ...Options) *Renderer {
 	}
 	mode, err := ParseMode(settings.Renderer)
 	if err != nil {
-		mode = ModeVoxel
+		mode = ModeStylized
 	}
 	if settings.AssetRoot == "" {
 		settings.AssetRoot = "assets/stylized"
 	}
-	r := &Renderer{geometry: NewPrimitiveGeometry(), mode: mode, debug: settings.Debug, dungeon: dungeon.Standard(), interpolation: view.NewInterpolator(), distance: 19, attackStarted: make(map[protocol.EntityID]time.Time), playerAttackStarted: make(map[protocol.EntityID]time.Time)}
+	r := &Renderer{traps: [2]rl.Mesh{runeTrap(false), runeTrap(true)}, geometry: NewPrimitiveGeometry(), mode: mode, debug: settings.Debug, dungeon: dungeon.Standard(), interpolation: view.NewInterpolator(), distance: 19, attackStarted: make(map[protocol.EntityID]time.Time), playerAttackStarted: make(map[protocol.EntityID]time.Time)}
+	r.gates = gateSet{arch: gateArch(), leaf: gateLeaf(), motion: make(map[string]gateMotion)}
 	r.camera = rl.NewCamera3D(rl.Vector3{X: 10, Y: 17, Z: 14}, rl.Vector3{}, rl.Vector3{Y: 1}, 48, rl.CameraPerspective)
 	if mode == ModeStylized {
 		r.distance = 15
 		r.camera.Fovy = 43
-		r.stylized = NewStylizedScene(r.dungeon, settings.AssetRoot)
+		r.stylized = NewStylizedScene(r.dungeon, settings.AssetRoot, &r.gates)
 	}
 	return r
 }
 func (r *Renderer) Close() {
+	if r.parked3D != nil {
+		r.parked3D.Close()
+	}
 	if r.stylized != nil {
 		r.stylized.Close()
+	}
+	releaseSculpture(r.gates.arch)
+	releaseSculpture(r.gates.leaf)
+	for _, m := range r.traps {
+		releaseSculpture(m)
 	}
 	r.geometry.Close()
 }
 func (r *Renderer) AddSnapshot(snapshot protocol.Snapshot) { r.interpolation.Add(snapshot, time.Now()) }
-func (r *Renderer) Ready() bool                            { return r.interpolation.Ready() }
+func (r *Renderer) ResetSession() {
+	r.interpolation = view.NewInterpolator()
+	r.cameraInitialized = false
+	clear(r.attackStarted)
+	clear(r.playerAttackStarted)
+	if r.stylized != nil {
+		clear(r.stylized.actorPoses)
+		clear(r.stylized.particles[:])
+	}
+}
+func (r *Renderer) SetDebug(enabled bool) { r.debug = enabled }
+func (r *Renderer) Ready() bool           { return r.interpolation.Ready() }
 func (r *Renderer) Current(localID protocol.EntityID) protocol.Snapshot {
 	return r.interpolation.Sample(localID, time.Now())
 }
@@ -75,23 +101,35 @@ func (r *Renderer) Camera() rl.Camera3D       { return r.camera }
 func (r *Renderer) Mode() Mode                { return r.mode }
 
 func (r *Renderer) ToggleMode(assetRoot string) Mode {
-	if r.stylized != nil {
-		r.stylized.Close()
-		r.stylized = nil
-	}
-	if assetRoot == "" {
-		assetRoot = "assets/stylized"
-	}
 	if r.mode == ModeStylized {
+		r.zoom3D = r.distance
+		r.parked3D, r.stylized = r.stylized, nil
+		rl.ActiveTextureSlot(shadowTextureSlot)
+		rl.DisableTexture()
+		rl.ActiveTextureSlot(0)
 		r.mode = ModeVoxel
 		r.distance = 19
 		r.camera.Fovy = 48
 		return r.mode
 	}
 	r.mode = ModeStylized
-	r.distance = 15
+	r.distance = r.zoom3D
+	if r.distance == 0 {
+		r.distance = 15
+	}
 	r.camera.Fovy = 43
-	r.stylized = NewStylizedScene(r.dungeon, assetRoot)
+	if r.parked3D != nil && r.parked3D.root != resolveAssetRoot(assetRoot) {
+		r.parked3D.Close()
+		r.parked3D = nil
+	}
+	if r.parked3D == nil {
+		r.stylized = NewStylizedScene(r.dungeon, assetRoot, &r.gates)
+	} else {
+		r.stylized, r.parked3D = r.parked3D, nil
+		clear(r.stylized.actorPoses)
+
+		clear(r.stylized.particles[:])
+	}
 	return r.mode
 }
 
@@ -189,8 +227,9 @@ func (r *Renderer) Movement() protocol.Vec2 {
 	return move.Normalize()
 }
 
-func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, aim protocol.Vec2, messages []string, menu bool, status string) {
+func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, aim protocol.Vec2, messages []string, overlay func(), status string) {
 	r.registerHitFeedback(snapshot, localID)
+	r.updateGates(snapshot.Doors, rl.GetFrameTime())
 	if r.stylized != nil {
 		r.stylized.Update(snapshot, r.camera, r.cameraTarget, rl.GetFrameTime())
 		r.stylized.RenderShadows(snapshot, r.cameraTarget)
@@ -201,7 +240,7 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	r.drawDungeon(snapshot)
 	r.drawTelegraphs(snapshot)
 	r.drawDashEffects(snapshot)
-	r.drawFountains(snapshot)
+	r.drawFountains(snapshot, localID)
 	r.drawTraps(snapshot, localID)
 	r.drawEntities(snapshot)
 	r.drawHitEffects3D(snapshot)
@@ -218,16 +257,17 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	if r.debug {
 		r.drawDebug(snapshot)
 	}
-	if menu {
-		r.drawMenu()
+	if overlay != nil {
+		overlay()
 	}
-	rl.EndDrawing()
+	finishFrame()
 }
 func (r *Renderer) drawDungeon(snapshot protocol.Snapshot) {
 	if r.stylized != nil {
 		r.stylized.DrawDungeon(snapshot, r.cameraTarget)
 		return
 	}
+	r.drawVoxelProps()
 	states := make(map[protocol.RoomID]string)
 	for _, room := range snapshot.Rooms {
 		states[room.ID] = room.State
@@ -254,7 +294,7 @@ func (r *Renderer) drawDungeon(snapshot protocol.Snapshot) {
 		r.wall(protocol.Vec2{X: corridor.Max.X, Y: center.Y}, .25, size.Y)
 	}
 	for _, door := range snapshot.Doors {
-		r.drawDoor(door)
+		r.drawVoxelDoor(door)
 	}
 }
 func (r *Renderer) wall(center protocol.Vec2, width, length float32) {
@@ -281,16 +321,6 @@ func (r *Renderer) roomWalls(room *dungeon.Room) {
 	r.horizontalWall(bounds.Min.Y, bounds.Min.X, bounds.Max.X, southOpening)
 	r.horizontalWall(bounds.Max.Y, bounds.Min.X, bounds.Max.X, northOpening)
 }
-func (r *Renderer) drawDoor(door protocol.DoorState) {
-	if door.Closed {
-		r.geometry.Draw(ShapeCube, worldPosition(door.Position, 1.15), rl.Vector3{X: door.Width, Y: 2.5, Z: .35}, 0, color.RGBA{R: 145, G: 55, B: 48, A: 255})
-		return
-	}
-	for _, side := range []float32{-1, 1} {
-		position := door.Position.Add(protocol.Vec2{X: side * (door.Width/2 - .15)})
-		r.geometry.Draw(ShapeCube, worldPosition(position, 1), rl.Vector3{X: .25, Y: 2.2, Z: .35}, 0, color.RGBA{R: 65, G: 150, B: 95, A: 255})
-	}
-}
 func (r *Renderer) drawTelegraphs(snapshot protocol.Snapshot) {
 	for _, enemy := range snapshot.Enemies {
 		if enemy.Dead {
@@ -299,9 +329,11 @@ func (r *Renderer) drawTelegraphs(snapshot protocol.Snapshot) {
 		origin := worldPosition(enemy.Position, .12)
 		switch enemy.State {
 		case "place_trap":
-			rl.DrawCircle3D(worldPosition(enemy.Aim, .12), .65, rl.Vector3{X: 1}, 90, color.RGBA{R: 240, G: 100, B: 45, A: 220})
+			r.drawSeal(protocol.TrapState{Hostile: true, Position: enemy.Position, ArmTime: .8})
 		case "retreat":
 			rl.DrawCircle3D(origin, .9, rl.Vector3{X: 1}, 90, color.RGBA{R: 240, G: 160, B: 45, A: 180})
+		case "lunge":
+			r.drawLungeWarning(enemy)
 		case "stun_attack":
 			rl.DrawCircle3D(origin, 1.15, rl.Vector3{X: 1}, 90, color.RGBA{R: 250, G: 190, B: 55, A: 240})
 		case "heal":
@@ -312,36 +344,19 @@ func (r *Renderer) drawTelegraphs(snapshot protocol.Snapshot) {
 		}
 	}
 }
-func (r *Renderer) drawFountains(snapshot protocol.Snapshot) {
+func (r *Renderer) drawFountains(snapshot protocol.Snapshot, localID protocol.EntityID) {
+	local, ok := LocalPlayer(snapshot, localID)
 	for _, fountain := range snapshot.Fountains {
 		if r.stylized != nil {
 			r.stylized.DrawFountain(fountain)
-			continue
+		} else {
+			r.geometry.Draw(ShapeCylinder, worldPosition(fountain.Position, 0), v3(2.2, .72, 2.2), 0, rgb(0x505969))
+			r.geometry.Draw(ShapeCylinder, worldPosition(fountain.Position, .72), v3(1.86, .01, 1.86), 0, rgb(0x2a3440))
 		}
-		position := worldPosition(fountain.Position, 0)
-		r.geometry.Draw(ShapeCylinder, rl.Vector3Add(position, rl.Vector3{Y: .25}), rl.Vector3{X: 2, Y: .5, Z: 2}, 0, color.RGBA{R: 75, G: 90, B: 105, A: 255})
-		r.geometry.Draw(ShapeCylinder, rl.Vector3Add(position, rl.Vector3{Y: .8}), rl.Vector3{X: .45, Y: 1.2, Z: .45}, 0, color.RGBA{R: 85, G: 150, B: 190, A: 255})
-		r.geometry.Draw(ShapeSphere, rl.Vector3Add(position, rl.Vector3{Y: 1.65}), rl.Vector3{X: .7, Y: .7, Z: .7}, 0, color.RGBA{R: 70, G: 190, B: 240, A: 255})
-		rl.DrawCircle3D(rl.Vector3Add(position, rl.Vector3{Y: .04}), 1.5, rl.Vector3{X: 1}, 90, color.RGBA{R: 60, G: 190, B: 240, A: 180})
-	}
-}
-func (r *Renderer) drawTraps(snapshot protocol.Snapshot, localID protocol.EntityID) {
-	for _, trap := range snapshot.Traps {
-		if !view.TrapVisible(trap, localID) {
-			continue
+		// Active is the party checkpoint. Each player drains their own bowl.
+		if ok && !local.FountainUsed {
+			r.geometry.drawWater(worldPosition(fountain.Position, .75))
 		}
-		tint := color.RGBA{R: 220, G: 170, B: 45, A: 220}
-		if trap.Hostile {
-			tint = color.RGBA{R: 220, G: 65, B: 45, A: 220}
-		}
-		if trap.Triggered {
-			tint.A = 255
-		} else if trap.ArmTime <= 0 && trap.OwnerID == localID {
-			tint.A = 120
-		}
-		position := worldPosition(trap.Position, .06)
-		r.geometry.Draw(ShapeCylinder, position, rl.Vector3{X: 1.1, Y: .1, Z: 1.1}, 0, tint)
-		rl.DrawCircle3D(position, .8, rl.Vector3{X: 1}, 90, tint)
 	}
 }
 func (r *Renderer) drawAim(aim protocol.Vec2) {
@@ -375,7 +390,7 @@ func (r *Renderer) drawProjectile(projectile protocol.ProjectileState) {
 		tint = color.RGBA{R: 100, G: 190, B: 245, A: 255}
 	}
 	if projectile.Kind == protocol.Net {
-		r.drawNet(projectile)
+		drawNet(projectile)
 		return
 	}
 	if r.stylized != nil && r.stylized.DrawProjectile(projectile) {
@@ -403,16 +418,5 @@ func (r *Renderer) drawProjectile(projectile protocol.ProjectileState) {
 	}
 	rl.DrawCylinderEx(tail3, head3, appearance.ShaftRadius, appearance.ShaftRadius, 6, tint)
 	rl.DrawCylinderEx(head3, rl.Vector3Add(head3, rl.Vector3Scale(direction, appearance.HeadLength)), appearance.HeadRadius, 0, 6, tint)
-}
-func (r *Renderer) DrawClassSelection(status string) {
-	rl.BeginDrawing()
-	rl.ClearBackground(color.RGBA{R: 12, G: 15, B: 22, A: 255})
-	rl.DrawText("DUNGEONFORGE", 300, 100, 48, clericColor)
-	rl.DrawText("Choose a class", 440, 180, 24, white)
-	rl.DrawText("1  GUARDIAN - melee, group shield, stun", 330, 260, 22, guardianColor)
-	rl.DrawText("2  RANGER   - arrows, power shot, traps", 330, 310, 22, rangerColor)
-	rl.DrawText("3  CLERIC   - limited healing, cleanse", 330, 360, 22, clericColor)
-	rl.DrawText(status, 250, 450, 20, color.RGBA{R: 240, G: 130, B: 100, A: 255})
-	rl.EndDrawing()
 }
 func DebugText(value interface{}) string { return fmt.Sprint(value) }

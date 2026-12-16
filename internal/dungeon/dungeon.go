@@ -51,6 +51,7 @@ type Fountain struct {
 }
 
 type Dungeon struct {
+	Props     []Prop
 	Rooms     []*Room
 	Corridors []Rect
 	Doors     map[string]*Door
@@ -61,7 +62,7 @@ type Dungeon struct {
 func Standard() *Dungeon {
 	d := &Dungeon{Doors: make(map[string]*Door), Start: protocol.Vec2{X: 0, Y: 0}}
 	d.Rooms = []*Room{
-		{ID: "start", Name: "Приют", Bounds: Rect{Min: protocol.Vec2{X: -8, Y: -6}, Max: protocol.Vec2{X: 8, Y: 6}}, State: RoomCleared},
+		{ID: "start", DoorIDs: []string{"start_out"}, Name: "Приют", Bounds: Rect{Min: protocol.Vec2{X: -8, Y: -6}, Max: protocol.Vec2{X: 8, Y: 6}}, State: RoomCleared},
 		{ID: "hall", Name: "Зал костей", Bounds: Rect{Min: protocol.Vec2{X: -9, Y: 14}, Max: protocol.Vec2{X: 9, Y: 30}}, DoorIDs: []string{"hall_in", "hall_out"}, Spawns: []Spawn{
 			{Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: -3, Y: 23}}, {Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: 3, Y: 25}}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: 0, Y: 27}},
 		}},
@@ -88,6 +89,7 @@ func Standard() *Dungeon {
 			r.State = RoomIdle
 		}
 	}
+	d.addDoor("start_out", 6, false)
 	d.addDoor("hall_in", 14, false)
 	d.addDoor("hall_out", 30, true)
 	d.addDoor("gallery_in", 58, false)
@@ -96,6 +98,7 @@ func Standard() *Dungeon {
 	d.addDoor("crypt_out", 102, true)
 	d.addDoor("throne_in", 110, false)
 	d.Fountains = []Fountain{{ID: "fountain_1", Position: protocol.Vec2{X: 0, Y: 44}}}
+	d.placeProps()
 	return d
 }
 
@@ -145,6 +148,11 @@ func (d *Dungeon) pointOnFloor(p protocol.Vec2) bool {
 }
 
 func (d *Dungeon) CanOccupy(p protocol.Vec2, radius float32) bool {
+	for _, prop := range d.Props {
+		if prop.Overlaps(p, radius) {
+			return false
+		}
+	}
 	points := []protocol.Vec2{p, {X: p.X + radius, Y: p.Y}, {X: p.X - radius, Y: p.Y}, {X: p.X, Y: p.Y + radius}, {X: p.X, Y: p.Y - radius}}
 	for i := 0; i < 4; i++ {
 		a := float64(i)*math.Pi/2 + math.Pi/4

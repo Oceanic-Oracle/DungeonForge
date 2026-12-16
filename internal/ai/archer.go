@@ -3,7 +3,7 @@ package ai
 import (
 	"math/rand"
 
-	"dungeonforge/internal/combat"
+	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
 )
 
@@ -17,6 +17,7 @@ const (
 	Retreat      State = "retreat"
 	PlaceTrap    State = "place_trap"
 	ThrowNet     State = "throw_net"
+	RecoverNet   State = "recover_net"
 	Dead         State = "dead"
 )
 
@@ -102,13 +103,22 @@ func (b *ArcherBrain) Step(dt float32, observation Observation) Decision {
 	decision.Move = b.distanceMovement(observation)
 	switch b.state {
 	case Shoot:
+		// Commit to the last observed trajectory before release, leaving
+		// time for a late change of direction to beat the prediction.
+		if b.stateLeft > .10 && observation.Visible {
+			if b.mode == AimDirect && observation.TargetVelocity.Length() >= .15 {
+				b.mode = AimPredictive
+			}
+			b.aim = b.calculateAim(observation, b.mode)
+		}
 		decision.Aim = b.aim
 		b.stateLeft -= dt
 		if b.stateLeft <= 0 {
 			decision.Fire = true
 			decision.Mode = b.mode
 			b.state = KeepDistance
-			b.shootCooldown = 1.3
+			b.shootCooldown = 1.05
+			b.strafe = -b.strafe
 		}
 	case Retreat:
 		b.stateLeft -= dt
@@ -124,13 +134,26 @@ func (b *ArcherBrain) Step(dt float32, observation Observation) Decision {
 		}
 	case ThrowNet:
 		decision.Move = protocol.Vec2{}
+		if b.stateLeft > .15 && observation.Visible {
+			b.aim = intercept(observation, b.stateLeft, config.NetSpeed, .76, .55)
+		}
 		decision.Aim = b.aim
 		b.stateLeft -= dt
-		if b.stateLeft <= 0 {
+		if b.stateLeft <= .00001 {
 			decision.ThrowNet = true
+			b.state = RecoverNet
+			b.stateLeft = config.NetRecovery
+		}
+	case RecoverNet:
+		decision.Move = protocol.Vec2{}
+		decision.Aim = b.aim
+		b.stateLeft -= dt
+		if b.stateLeft <= .00001 {
 			b.state = KeepDistance
 		}
 	default:
+		b.aim = observation.TargetPosition
+		decision.Aim = b.aim
 		decision = b.chooseAction(observation, decision)
 	}
 	decision.State = b.state
@@ -146,18 +169,18 @@ func (b *ArcherBrain) chooseAction(observation Observation, decision Decision) D
 	case observation.Distance < 3.8 && b.retreatCooldown == 0:
 		b.state = Retreat
 		b.stateLeft = .25
-		b.retreatCooldown = 7
+		b.retreatCooldown = 5
 		decision.Retreat = true
 		decision.Move = protocol.Vec2{}
 		decision.Aim = observation.SelfPosition.Add(observation.SelfPosition.Sub(observation.TargetPosition).Normalize().Mul(5))
-	case b.netCooldown == 0 && observation.Visible && observation.Distance < 12:
+	case b.netCooldown == 0 && observation.Visible && observation.Distance < 12 && observation.Distance > 3:
 		b.state = ThrowNet
-		b.stateLeft = .9
+		b.stateLeft = config.NetWindup
 		b.netCooldown = 12
-		b.aim = combat.LeadingShot(observation.SelfPosition, observation.TargetPosition, observation.TargetVelocity, 12)
+		b.aim = intercept(observation, b.stateLeft, config.NetSpeed, .76, .55)
 		decision.Move = protocol.Vec2{}
 		decision.Aim = b.aim
-	case b.trapCooldown == 0 && observation.ActiveTraps < 2:
+	case b.trapCooldown == 0 && observation.ActiveTraps < 2 && observation.Distance > 4:
 		b.state = PlaceTrap
 		b.stateLeft = .75
 		b.trapCooldown = 10
@@ -168,6 +191,9 @@ func (b *ArcherBrain) chooseAction(observation Observation, decision Decision) D
 		b.state = Shoot
 		b.stateLeft = .45
 		b.mode = b.chooseAimMode()
+		if observation.TargetVelocity.Length() < .15 && b.mode != AimFan {
+			b.mode = AimDirect
+		}
 		b.aim = b.calculateAim(observation, b.mode)
 		decision.Aim = b.aim
 	}
@@ -188,34 +214,34 @@ func (b *ArcherBrain) distanceMovement(observation Observation) protocol.Vec2 {
 
 func (b *ArcherBrain) chooseAimMode() AimMode {
 	roll := b.rng.Float32()
-	if roll < .05 && b.fanCooldown == 0 {
+	if roll < .04 {
+		return AimFlank
+	}
+	if b.fanCooldown == 0 && roll < .28 {
 		b.fanCooldown = 7
 		return AimFan
 	}
-	if roll < .55 {
-		return AimDirect
-	}
-	if roll < .95 {
-		return AimPredictive
-	}
-	return AimFlank
+	return AimPredictive
 }
 
-func (b *ArcherBrain) calculateAim(observation Observation, mode AimMode) protocol.Vec2 {
+func (b *ArcherBrain) calculateAim(o Observation, mode AimMode) protocol.Vec2 {
 	switch mode {
-	case AimPredictive, AimFan:
-		return combat.LeadingShot(observation.SelfPosition, observation.TargetPosition, observation.TargetVelocity, 15)
+	case AimDirect:
+		return o.TargetPosition
 	case AimFlank:
-		velocity := observation.TargetVelocity.Normalize()
-		if velocity == (protocol.Vec2{}) {
-			velocity = observation.TargetPosition.Sub(observation.SelfPosition).Normalize().Perp()
-		}
-		side := float32(1)
-		if b.rng.Intn(2) == 0 {
-			side = -side
-		}
-		return observation.TargetPosition.Add(velocity.Mul(-.8)).Add(velocity.Perp().Mul(side))
+		return o.TargetPosition.Add(o.TargetVelocity.Normalize().Mul(1.1))
 	default:
-		return observation.TargetPosition
+		return intercept(o, b.stateLeft, config.ArcherArrowSpeed, .94, 0)
 	}
+}
+
+// Iterate flight time because the target moves during both windup and flight.
+func intercept(o Observation, delay, speed, forward, minTime float32) protocol.Vec2 {
+	release := o.TargetPosition.Add(o.TargetVelocity.Mul(delay))
+	aim := release
+	for i := 0; i < 5; i++ {
+		flight := max(minTime, (o.SelfPosition.Distance(aim)-forward)/speed)
+		aim = release.Add(o.TargetVelocity.Mul(min(flight, 1.5)))
+	}
+	return aim
 }

@@ -75,3 +75,17 @@ func TestDeadBrainDoesNothing(t *testing.T) {
 		t.Fatalf("got %+v", d)
 	}
 }
+func TestReleaseBeforeRecovery(t *testing.T) {
+	b := NewArcherBrain(3)
+	b.netCooldown = 0
+	obs := observation()
+	if d := b.Step(1.0/30, obs); d.State != ThrowNet {
+		t.Fatalf("no windup %+v", d)
+	}
+	for tick := 1; tick <= 27; tick++ {
+		d := b.Step(1.0/30, obs)
+		if d.ThrowNet != (tick == 15) || (tick >= 15 && tick < 27 && d.State != RecoverNet) {
+			t.Fatalf("tick %d %+v", tick, d)
+		}
+	}
+}
