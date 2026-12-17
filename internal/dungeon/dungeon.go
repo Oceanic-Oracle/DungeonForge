@@ -1,6 +1,7 @@
 package dungeon
 
 import (
+	"fmt"
 	"math"
 
 	"dungeonforge/internal/protocol"
@@ -28,6 +29,7 @@ type Spawn struct {
 }
 
 type Room struct {
+	Visited bool
 	ID      protocol.RoomID
 	Name    string
 	Bounds  Rect
@@ -60,44 +62,61 @@ type Dungeon struct {
 }
 
 func Standard() *Dungeon {
-	d := &Dungeon{Doors: make(map[string]*Door), Start: protocol.Vec2{X: 0, Y: 0}}
-	d.Rooms = []*Room{
-		{ID: "start", DoorIDs: []string{"start_out"}, Name: "Приют", Bounds: Rect{Min: protocol.Vec2{X: -8, Y: -6}, Max: protocol.Vec2{X: 8, Y: 6}}, State: RoomCleared},
-		{ID: "hall", Name: "Зал костей", Bounds: Rect{Min: protocol.Vec2{X: -9, Y: 14}, Max: protocol.Vec2{X: 9, Y: 30}}, DoorIDs: []string{"hall_in", "hall_out"}, Spawns: []Spawn{
-			{Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: -3, Y: 23}}, {Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: 3, Y: 25}}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: 0, Y: 27}},
-		}},
-		{ID: "fountain", Name: "Тихий источник", Bounds: Rect{Min: protocol.Vec2{X: -7, Y: 38}, Max: protocol.Vec2{X: 7, Y: 50}}, State: RoomCleared},
-		{ID: "gallery", Name: "Галерея стрел", Bounds: Rect{Min: protocol.Vec2{X: -10, Y: 58}, Max: protocol.Vec2{X: 10, Y: 76}}, DoorIDs: []string{"gallery_in", "gallery_out"}, Spawns: []Spawn{
-			{Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: -2, Y: 65}}, {Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: 2, Y: 67}}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: -5, Y: 71}}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: 5, Y: 72}}, {Kind: protocol.SkeletonCleric, Position: protocol.Vec2{X: 0, Y: 73}},
-		}},
-		{ID: "crypt", Name: "Склеп", Bounds: Rect{Min: protocol.Vec2{X: -10, Y: 84}, Max: protocol.Vec2{X: 10, Y: 102}}, DoorIDs: []string{"crypt_in", "crypt_out"}, Spawns: []Spawn{
-			{Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: -4, Y: 91}}, {Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: 4, Y: 93}}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: -5, Y: 98}}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: 5, Y: 98}}, {Kind: protocol.SkeletonCleric, Position: protocol.Vec2{X: 0, Y: 99}},
-		}},
-		{ID: "throne", Name: "Тронный зал", Bounds: Rect{Min: protocol.Vec2{X: -12, Y: 110}, Max: protocol.Vec2{X: 12, Y: 132}}, Final: true, DoorIDs: []string{"throne_in"}, Spawns: []Spawn{
-			{Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: -5, Y: 118}, Elite: true}, {Kind: protocol.SkeletonWarrior, Position: protocol.Vec2{X: 5, Y: 118}, Elite: true}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: -6, Y: 126}, Elite: true}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: 6, Y: 126}, Elite: true}, {Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: 0, Y: 128}, Elite: true}, {Kind: protocol.SkeletonCleric, Position: protocol.Vec2{X: 0, Y: 123}, Elite: true},
-		}},
-	}
-	d.Corridors = []Rect{
-		{Min: protocol.Vec2{X: -2, Y: 6}, Max: protocol.Vec2{X: 2, Y: 14}},
-		{Min: protocol.Vec2{X: -2, Y: 30}, Max: protocol.Vec2{X: 2, Y: 38}},
-		{Min: protocol.Vec2{X: -2, Y: 50}, Max: protocol.Vec2{X: 2, Y: 58}},
-		{Min: protocol.Vec2{X: -2, Y: 76}, Max: protocol.Vec2{X: 2, Y: 84}},
-		{Min: protocol.Vec2{X: -2, Y: 102}, Max: protocol.Vec2{X: 2, Y: 110}},
-	}
-	for _, r := range d.Rooms {
-		if r.State == "" {
-			r.State = RoomIdle
+	d := &Dungeon{Doors: make(map[string]*Door)}
+	// Place rooms in travel order. Spawn coordinates are offsets from the room center.
+	addRoom := func(id protocol.RoomID, name string, halfWidth, halfDepth float32) *Room {
+		y := float32(-6)
+		if n := len(d.Rooms); n > 0 {
+			end := d.Rooms[n-1].Bounds.Max.Y
+			y = end + 8
+			d.Corridors = append(d.Corridors, Rect{Min: protocol.Vec2{X: -2, Y: end}, Max: protocol.Vec2{X: 2, Y: y}})
 		}
+		r := &Room{ID: id, Name: name, State: RoomCleared, Bounds: Rect{Min: protocol.Vec2{X: -halfWidth, Y: y}, Max: protocol.Vec2{X: halfWidth, Y: y + 2*halfDepth}}}
+		d.Rooms = append(d.Rooms, r)
+		return r
 	}
-	d.addDoor("start_out", 6, false)
-	d.addDoor("hall_in", 14, false)
-	d.addDoor("hall_out", 30, true)
-	d.addDoor("gallery_in", 58, false)
-	d.addDoor("gallery_out", 76, true)
-	d.addDoor("crypt_in", 84, false)
-	d.addDoor("crypt_out", 102, true)
-	d.addDoor("throne_in", 110, false)
-	d.Fountains = []Fountain{{ID: "fountain_1", Position: protocol.Vec2{X: 0, Y: 44}}}
+	start := addRoom("start", "Приют", 8, 6)
+	start.Visited = true
+	start.DoorIDs = []string{"start_out"}
+	d.addDoor("start_out", start.Bounds.Max.Y, false)
+	battle := func(id protocol.RoomID, name string, width, depth float32, spawns ...Spawn) {
+		r := addRoom(id, name, width, depth)
+		r.State = RoomIdle
+		r.Final = id == "throne"
+		r.Spawns = spawns
+		for i := range spawns {
+			spawns[i].Position = spawns[i].Position.Add(r.Bounds.Center())
+		}
+		in, out := string(id)+"_in", string(id)+"_out"
+		r.DoorIDs = []string{in}
+		d.addDoor(in, r.Bounds.Min.Y, false)
+		n := len(d.Fountains) + 1
+		var pos protocol.Vec2
+		if r.Final {
+			pos = protocol.Vec2{X: 5, Y: r.Bounds.Max.Y - 3}
+		} else {
+			d.addDoor(out, r.Bounds.Max.Y, true)
+			r.DoorIDs = append(r.DoorIDs, out)
+			spring := protocol.RoomID("fountain")
+			if n > 1 {
+				spring = protocol.RoomID(fmt.Sprintf("fountain_%d", n))
+			}
+			pos = addRoom(spring, "Тихий источник", 7, 6).Bounds.Center()
+		}
+		d.Fountains = append(d.Fountains, Fountain{ID: fmt.Sprintf("fountain_%d", n), Position: pos})
+	}
+	warrior, archer, cleric := protocol.SkeletonWarrior, protocol.SkeletonArcher, protocol.SkeletonCleric
+	mob := func(kind protocol.EnemyKind, x, y float32) Spawn {
+		return Spawn{Kind: kind, Position: protocol.Vec2{X: x, Y: y}}
+	}
+	elite := func(kind protocol.EnemyKind, x, y float32) Spawn { s := mob(kind, x, y); s.Elite = true; return s }
+	battle("warrior", "Караульная", 9, 8, mob(warrior, 0, 2))
+	battle("archer", "Стрельбище", 10, 9, mob(archer, 0, 4))
+	battle("cleric", "Часовня", 9, 8, mob(cleric, 0, 3))
+	battle("hall", "Зал костей", 9, 8, mob(warrior, -3, 1), mob(warrior, 3, 3), mob(archer, 0, 5))
+	battle("gallery", "Галерея стрел", 10, 9, mob(warrior, -2, -2), mob(warrior, 2, 0), mob(archer, -5, 4), mob(archer, 5, 5), mob(cleric, 0, 6))
+	battle("crypt", "Склеп", 10, 9, mob(warrior, -4, -2), mob(warrior, 4, 0), mob(archer, -5, 5), mob(archer, 5, 5), mob(cleric, 0, 6))
+	battle("throne", "Тронный зал", 12, 11, elite(warrior, -5, -3), elite(warrior, 5, -3), elite(archer, -6, 5), elite(archer, 6, 5), elite(archer, 0, 7), elite(cleric, 0, 2))
 	d.placeProps()
 	return d
 }
@@ -113,6 +132,11 @@ func (d *Dungeon) Room(id protocol.RoomID) *Room {
 		}
 	}
 	return nil
+}
+
+func (d *Dungeon) Lit(pos protocol.Vec2) bool {
+	room := d.Room(d.FindRoom(pos))
+	return room == nil || room.Visited
 }
 
 func (d *Dungeon) FindRoom(p protocol.Vec2) protocol.RoomID {

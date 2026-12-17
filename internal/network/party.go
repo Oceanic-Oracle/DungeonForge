@@ -5,16 +5,18 @@ import (
 	"dungeonforge/internal/simulation"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Only the simulation loop mutates parties. Members include people choosing a hero.
 type party struct {
-	id, host protocol.EntityID
-	limit    int
-	members  map[protocol.EntityID]string
-	roster   map[string]protocol.ClassID
-	world    *simulation.World
-	started  bool
+	id, host   protocol.EntityID
+	limit      int
+	members    map[protocol.EntityID]string
+	roster     map[string]protocol.ClassID
+	world      *simulation.World
+	started    bool
+	emptySince time.Time
 }
 
 func (p *party) info() protocol.LobbyInfo {
@@ -37,7 +39,12 @@ func (s *Server) leave(id protocol.EntityID) {
 	}
 	p.world.RemovePlayer(id)
 	if len(p.members) == 0 {
-		delete(s.rooms, p.id)
+		if p.started && !p.world.Defeat && !p.world.Victory {
+			p.emptySince = time.Now()
+			p.host = 0
+		} else {
+			delete(s.rooms, p.id)
+		}
 		return
 	}
 	if p.host == id {
@@ -69,7 +76,7 @@ func (s *Server) lobbyRequest(id protocol.EntityID, req protocol.Message) protoc
 	case protocol.MessageList:
 		if p == nil {
 			for _, room := range s.rooms {
-				if !room.started {
+				if !room.started || (room.roster[name] != "" && !room.world.Defeat && !room.world.Victory) {
 					reply.Lobbies = append(reply.Lobbies, room.info())
 				}
 			}
@@ -103,6 +110,9 @@ func (s *Server) lobbyRequest(id protocol.EntityID, req protocol.Message) protoc
 					return reject("name is already in use")
 				}
 			}
+		}
+		if p.host == 0 {
+			p.host = id
 		}
 		p.members[id] = name
 		s.membership[id] = p

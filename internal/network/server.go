@@ -105,6 +105,9 @@ func (s *Server) Serve(ctx context.Context) error {
 			s.processCommands(ctx)
 			for _, p := range s.rooms {
 				if len(p.world.Players) == 0 {
+					if len(p.members) == 0 && time.Since(p.emptySince) > 5*time.Minute {
+						delete(s.rooms, p.id)
+					}
 					continue
 				}
 				p.world.Step(1.0 / protocol.TickRate)
@@ -331,11 +334,6 @@ func (s *Server) broadcastSnapshot(p *party) {
 		snapshot.WaitingHost = p.host
 		snapshot.LobbyLimit = p.limit
 	}
-	packets, err := protocol.EncodeSnapshotPackets(snapshot)
-	if err != nil {
-		return
-	}
-	message := protocol.Message{Kind: protocol.MessageSnapshot, Snapshot: &snapshot}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for id := range p.world.Players {
@@ -343,6 +341,12 @@ func (s *Server) broadcastSnapshot(p *party) {
 		if client == nil {
 			continue
 		}
+		personal := personalSnapshot(snapshot, id)
+		packets, err := protocol.EncodeSnapshotPackets(personal)
+		if err != nil {
+			continue
+		}
+		message := protocol.Message{Kind: protocol.MessageSnapshot, Snapshot: &personal}
 		sent := true
 		for _, packet := range packets {
 			if err = client.conn.SendDatagram(packet); err != nil {
@@ -417,3 +421,14 @@ func (s *Server) closeAll() {
 }
 
 func (s *Server) String() string { return fmt.Sprintf("DungeonForge server %s", s.Addr()) }
+func personalSnapshot(s protocol.Snapshot, id protocol.EntityID) protocol.Snapshot {
+	s.Players = append([]protocol.PlayerState(nil), s.Players...)
+	for i, p := range s.Players {
+		if p.ID != id {
+			s.Players[i].Offer = protocol.Offer{}
+			s.Players[i].Used = nil
+			s.Players[i].RewardHistory = nil
+		}
+	}
+	return s
+}

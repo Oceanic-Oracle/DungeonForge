@@ -44,6 +44,9 @@ func (m *Menu) browser(x, y int32) {
 		top := y - 96 + int32(i)*46
 		panel(x-268, top, 536, 40, uiBronze)
 		label := fmt.Sprintf("#%d   %s", room.ID, room.Host)
+		if room.Started {
+			label = fmt.Sprintf("#%d   %s", room.ID, Text("Resume run"))
+		}
 		size := int32(18)
 		for size > 12 && textWidth(label, size) > 285 {
 			size--

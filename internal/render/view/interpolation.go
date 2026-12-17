@@ -51,18 +51,17 @@ func (i *Interpolator) Sample(localID protocol.EntityID, now time.Time) protocol
 		alpha = 1
 	}
 	result := i.latest
-	result.Players = append([]protocol.PlayerState(nil), i.latest.Players...)
-	for index := range result.Players {
-		current := &result.Players[index]
-		for _, old := range i.previous.Players {
-			if old.ID == current.ID {
-				current.Position = lerp(old.Position, current.Position, alpha)
-				current.Velocity = lerp(old.Velocity, current.Velocity, alpha)
-				current.Aim = lerp(old.Aim, current.Aim, alpha).Normalize()
-				break
+	result.Players = interpolatePlayers(i.previous.Players, i.latest.Players, alpha)
+	for _, d := range result.Dashes {
+		if d.Teleport && d.StartTick >= i.previous.Tick && d.StartTick <= i.latest.Tick {
+			for j, p := range result.Players {
+				if p.ID == d.EntityID {
+					result.Players[j].Position = i.latest.Players[j].Position
+				}
 			}
 		}
 	}
+	result.Ghosts = interpolatePlayers(i.previous.Ghosts, i.latest.Ghosts, alpha)
 	result.Enemies = interpolateEnemies(i.previous.Enemies, i.latest.Enemies, alpha)
 	result.Projectiles = interpolateProjectiles(i.previous.Projectiles, i.latest.Projectiles, alpha, i.previous.Players, i.previous.Enemies)
 	return result
@@ -144,4 +143,19 @@ func projectileOwnerPosition(id protocol.EntityID, players []protocol.PlayerStat
 		}
 	}
 	return protocol.Vec2{}, false
+}
+func interpolatePlayers(old, current []protocol.PlayerState, alpha float32) []protocol.PlayerState {
+	result := append([]protocol.PlayerState(nil), current...)
+	for i := range result {
+		p := &result[i]
+		for _, before := range old {
+			if before.ID == p.ID {
+				p.Position = lerp(before.Position, p.Position, alpha)
+				p.Velocity = lerp(before.Velocity, p.Velocity, alpha)
+				p.Aim = lerp(before.Aim, p.Aim, alpha).Normalize()
+				break
+			}
+		}
+	}
+	return result
 }

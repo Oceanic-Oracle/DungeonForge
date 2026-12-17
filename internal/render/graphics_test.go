@@ -35,6 +35,8 @@ func TestGraphicsRoundTrip(t *testing.T) {
 		snap.Enemies = append(snap.Enemies, protocol.EnemyState{ID: protocol.EntityID(j + 10), Kind: kind, Position: protocol.Vec2{X: x, Y: -1}, Aim: protocol.Vec2{X: 1, Y: 7}})
 	}
 	frame := func(name string) []byte {
+		snap, local, choosing := rewardScene(snap, 1)
+		r.updateRoomLighting(snap)
 		r.updateGates(snap.Doors, 0)
 		s := r.stylized
 		if s != nil {
@@ -48,6 +50,9 @@ func TestGraphicsRoundTrip(t *testing.T) {
 			}
 		}
 		rl.BeginDrawing()
+		if choosing {
+			r.backdrop.begin()
+		}
 		rl.ClearBackground(rl.Black)
 		rl.BeginMode3D(r.camera)
 		r.drawDungeon(snap)
@@ -55,8 +60,11 @@ func TestGraphicsRoundTrip(t *testing.T) {
 		r.drawTelegraphs(snap)
 		r.drawTraps(snap, 1)
 		r.drawEntities(snap)
+		r.drawSkills(snap)
+		r.drawDashEffects(snap)
 		rl.EndMode3D()
-		if local, ok := LocalPlayer(snap, 1); ok && local.PendingUpgrade {
+		if choosing {
+			r.backdrop.end()
 			r.drawUpgrade(local)
 			rl.DrawRenderBatchActive()
 		}
@@ -75,6 +83,26 @@ func TestGraphicsRoundTrip(t *testing.T) {
 	}
 	r.distance = 12
 	frame("warmup")
+	for pass := 0; pass < 2; pass++ {
+		clearFrame := frame("before-ghost")
+		snap.Ghosts = []protocol.PlayerState{{ID: 99, Class: protocol.Ranger, Aim: protocol.Vec2{X: -1, Y: -.4}, Position: protocol.Vec2{X: 1.2}}}
+		if bytes.Equal(clearFrame, frame("ghost-"+string(r.Mode()))) {
+			t.Error("ghost not visible")
+		}
+		snap.Ghosts = nil
+		snap.Areas = []protocol.Area{{Skill: protocol.Dash, Radius: .9, Path: []protocol.Vec2{{X: -2}, {X: 2}}}}
+		if bytes.Equal(clearFrame, frame("trail-"+string(r.Mode()))) {
+			t.Error("trail not visible")
+		}
+		snap.Areas = nil
+		snap.Dashes = []protocol.DashEffect{{From: protocol.Vec2{X: -2}, To: protocol.Vec2{X: 2}, Teleport: true}}
+		if bytes.Equal(clearFrame, frame("blink-"+string(r.Mode()))) {
+			t.Error("blink not visible")
+		}
+		snap.Dashes = nil
+		r.ToggleMode("")
+	}
+	r.camera.Fovy = 23
 	unshadowed := frame("unshadowed")
 	original := frame("high")
 	lit := 0
@@ -326,21 +354,60 @@ func TestGraphicsRoundTrip(t *testing.T) {
 		snap.Doors = append(snap.Doors, protocol.DoorState{ID: d.ID, Position: d.Position, Closed: d.Closed, Width: d.Width})
 	}
 	for _, room := range r.dungeon.Rooms {
+		snap.Rooms = append(snap.Rooms, protocol.RoomState{ID: room.ID, Visited: true})
 		if room.ID == "fountain" {
 			for _, f := range r.dungeon.Fountains {
-				snap.Fountains = append(snap.Fountains, protocol.FountainState{Position: f.Position, Active: true})
+				snap.Fountains = append(snap.Fountains, protocol.FountainState{ID: f.ID, Position: f.Position, Active: true})
 			}
-			snap.Players = []protocol.PlayerState{{ID: 2, Class: protocol.Cleric, FountainUsed: true}, {ID: 1, Class: protocol.Guardian}}
+			snap.Players = []protocol.PlayerState{{ID: 2, Class: protocol.Cleric, Used: map[string]bool{"fountain_1": true}}, {ID: 1, Class: protocol.Guardian}}
 		}
 		r.cameraTarget = worldPosition(room.Bounds.Center(), 0)
 		r.camera.Target = r.cameraTarget
 		r.camera.Position = rl.Vector3Add(r.camera.Target, v3(5, 14, 10))
 		r.camera.Fovy = 43
-		frame(string(room.ID) + "-room")
+		if room.ID == "hall" {
+			hall := &snap.Rooms[len(snap.Rooms)-1]
+			hall.Visited = false
+			dark := frame("hall-dark")
+			// Aim across the far wall, with the doorway outside the frame.
+			savedCamera := r.camera
+			r.camera.Target = v3(0, 0, room.Bounds.Max.Y)
+			r.camera.Position = rl.Vector3Add(r.camera.Target, v3(0, 10, .1))
+			hidden := frame("hall-hidden-walls")
+			for i := 0; i < len(hidden); i += 4 {
+				if hidden[i] != 0 || hidden[i+1] != 0 || hidden[i+2] != 0 {
+					t.Errorf("unexplored room outline visible at pixel %d", i/4)
+					break
+				}
+			}
+			r.camera = savedCamera
+			hall.Visited = true
+			lit := frame("hall-room")
+			// Keep the camera fixed while moving the party's focus beyond the old light cutoff.
+			target := r.cameraTarget
+			r.cameraTarget.Z -= 30
+			frame("hall-distant")
+			// Each room up to and including the hall has four braziers.
+			if want := 4 * len(snap.Rooms); r.stylized.litTorches != want {
+				t.Errorf("expected all %d discovered torches to stay lit, got %d", want, r.stylized.litTorches)
+			}
+			r.cameraTarget = target
+			brighter := 0
+			for i := 1; i < len(lit); i += 4 {
+				if int(lit[i])-int(dark[i]) > 12 {
+					brighter++
+				}
+			}
+			if brighter < 10000 {
+				t.Errorf("hall did not light up on entry (%d pixels)", brighter)
+			}
+		} else {
+			frame(string(room.ID) + "-room")
+		}
 		if room.ID == "fountain" {
 			r.camera.Position = rl.Vector3Add(r.camera.Target, v3(1, 3.8, 3))
 			full := frame("fountain-full")
-			snap.Players[1].FountainUsed = true
+			snap.Players[1].Used = map[string]bool{"fountain_1": true}
 			empty := frame("fountain-empty")
 			brighter := 0
 			for i := 1; i < len(full); i += 4 {
@@ -351,12 +418,20 @@ func TestGraphicsRoundTrip(t *testing.T) {
 			if brighter < 1000 || r.geometry.waterTime < 0 {
 				t.Error("missing personal fountain water or water shader")
 			}
-			snap.Players[1].PendingUpgrade = true
+			snap.Players[1].Offer = protocol.Offer{Token: 1, Choices: [3]protocol.Reward{
+				{Stat: "health"}, {Upgrade: protocol.Upgrade{Ability: protocol.Dash, Rarity: "Epic"}}, {Skill: protocol.Avatar},
+			}}
+			snap.WaitingForReward = true
+			unloadFont := LoadUIFont()
+			SetLanguage("ru")
 			menu := frame("fountain-menu")
 			snap.Fountains = nil
 			if !bytes.Equal(menu, frame("upgrade-without-fountain")) {
 				t.Error("fountain visible behind upgrade menu")
 			}
+			snap.WaitingForReward = false
+			SetLanguage("en")
+			unloadFont()
 			snap.Players = nil
 		}
 	}

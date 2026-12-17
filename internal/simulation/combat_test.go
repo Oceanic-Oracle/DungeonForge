@@ -33,7 +33,7 @@ func TestProjectileHitsAndWallStops(t *testing.T) {
 	}
 }
 
-func TestCombatWaitsForWholeLivingGroup(t *testing.T) {
+func TestCombatGathersLivingGroup(t *testing.T) {
 	w, _ := newTestWorld(t, protocol.Guardian)
 	if err := w.AddPlayer(2, "Second", protocol.Ranger); err != nil {
 		t.Fatal(err)
@@ -43,19 +43,44 @@ func TestCombatWaitsForWholeLivingGroup(t *testing.T) {
 	p1.Position = room.Bounds.Center()
 	p1.RoomID = room.ID
 	w.Step(config.FixedDelta)
-	if room.State != dungeon.RoomIdle {
-		t.Fatal("combat started with party split")
+	if !room.Visited || p2.RoomID != room.ID || p2.Position.Distance(p1.Position) < 2*config.PlayerRadius || p2.Position.Distance(p1.Position) > 2 || !w.Dungeon.CanOccupy(p2.Position, config.PlayerRadius) {
+		t.Fatal("ally was not placed safely beside entrant")
 	}
-	p2.Position = room.Bounds.Center()
-	p2.RoomID = room.ID
-	w.Step(config.FixedDelta)
 	if room.State != dungeon.RoomActive {
 		t.Fatal("combat did not start with whole party")
 	}
 }
 
+func TestFountainDiscovery(t *testing.T) {
+	w, p := newTestWorld(t, protocol.Guardian)
+	if err := w.AddPlayer(2, "Second", protocol.Ranger); err != nil {
+		t.Fatal(err)
+	}
+	f := w.Dungeon.Room("fountain")
+	if w.Dungeon.Lit(f.Bounds.Center()) || !w.Dungeon.Lit(w.Dungeon.Start) {
+		t.Fatal("incorrect initial lighting")
+	}
+	p.Position = protocol.Vec2{Y: f.Bounds.Min.Y + 1}
+	w.Step(config.FixedDelta)
+	if !w.Dungeon.Lit(f.Bounds.Center()) || w.Players[2].RoomID != f.ID {
+		t.Fatal("fountain not discovered by party")
+	}
+	w.Players[2].Position = w.Dungeon.Start
+	w.Step(config.FixedDelta)
+	if w.Players[2].Position != w.Dungeon.Start {
+		t.Fatal("party gathered again")
+	}
+	for _, state := range w.Snapshot().Rooms {
+		if state.ID == f.ID && state.Visited {
+			return
+		}
+	}
+	t.Fatal("missing discovery in snapshot")
+}
+
 func TestClericHealConsumesLimitedCell(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Cleric)
+	p.Skills[protocol.SlotQ] = protocol.Heal
 	p.Resources.HP = 20
 	if err := w.useAbility(p, protocol.SlotQ); err != nil {
 		t.Fatal(err)
@@ -85,7 +110,7 @@ func TestNetRespectsControlImmunity(t *testing.T) {
 func TestArcherUsesRealSpecialActions(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Guardian)
 	room := w.Dungeon.Room("hall")
-	p.Position = protocol.Vec2{X: 0, Y: 19}
+	p.Position = protocol.Vec2{Y: room.Bounds.Min.Y + 5}
 	p.RoomID = room.ID
 	w.Step(config.FixedDelta)
 	var archer *Enemy
@@ -97,7 +122,7 @@ func TestArcherUsesRealSpecialActions(t *testing.T) {
 	if archer == nil {
 		t.Fatal("no archer")
 	}
-	archer.Position = protocol.Vec2{X: 0, Y: 24}
+	archer.Position = protocol.Vec2{Y: room.Bounds.Min.Y + 10}
 	sawShot := false
 	for i := 0; i < 600; i++ {
 		w.Step(config.FixedDelta)

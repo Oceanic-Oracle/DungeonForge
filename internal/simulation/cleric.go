@@ -79,7 +79,7 @@ func (w *World) updateCleric(cleric *Enemy, target *Player, dt float32) {
 		speed *= 1.05
 	}
 	if cleric.SlowUntil > w.Time {
-		speed *= .45
+		speed *= .5
 	}
 	cleric.State = "move"
 	cleric.Position = w.Dungeon.Move(cleric.Position, direction.Mul(speed*dt), cleric.Radius)

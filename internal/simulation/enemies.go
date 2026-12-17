@@ -43,6 +43,7 @@ func (w *World) updateEnemies(dt float32) {
 			e.Velocity = protocol.Vec2{}
 			continue
 		}
+		old := e.Position
 		switch e.Kind {
 		case protocol.SkeletonArcher:
 			w.updateArcher(e, target, dt)
@@ -51,19 +52,49 @@ func (w *World) updateEnemies(dt float32) {
 		default:
 			w.updateWarrior(e, target, dt)
 		}
+		if e.RootUntil > w.Time {
+			e.Position = old
+			e.Velocity = protocol.Vec2{}
+		}
 	}
 }
 
 func (w *World) selectTarget(e *Enemy) *Player {
+	if e.TauntUntil > w.Time {
+		if p := w.Players[e.Taunter]; p != nil && !p.Dead {
+			e.TargetID = p.ID
+			return p
+		}
+	}
+	// A visible decoy beats cached targets and threat, but not War shout.
+	var lure *Player
+	closest := float32(config.DecoyRange)
+	for _, g := range w.Ghosts {
+		if !g.Decoy || g.Dead || g.Expires <= w.Time {
+			continue
+		}
+		d := e.Position.Distance(g.Position)
+		if d <= closest && (d < closest || lure == nil || g.ID < lure.ID) && w.Dungeon.LineClear(e.Position, g.Position) {
+			lure, closest = g, d
+		}
+	}
+	if lure != nil {
+		e.TargetID = lure.ID
+		e.TargetCooldown = 0
+		return lure
+	}
 	current := w.Players[e.TargetID]
-	if e.TargetCooldown > 0 && current != nil && !current.Dead {
+	if current == nil {
+		current = w.Ghosts[e.TargetID]
+	}
+	if e.TargetCooldown > 0 && current != nil && !current.Dead && !current.Decoy {
 		return current
 	}
 	e.TargetCooldown = .55
 	var selected *Player
 	best := float32(-1000000)
-	for _, p := range w.Players {
-		if p.Dead {
+	for _, p := range w.targets() {
+		if p.Dead || p.Decoy {
 			continue
 		}
 		distance := e.Position.Distance(p.Position)
@@ -92,7 +123,7 @@ func (w *World) updateWarrior(e *Enemy, target *Player, dt float32) {
 	}
 	speed := warriorSpeed(e, target)
 	if e.SlowUntil > w.Time {
-		speed *= .45
+		speed *= .5
 	}
 	distance := e.Position.Distance(target.Position)
 	e.Aim = target.Position
@@ -143,7 +174,7 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 	decision := e.Brain.Step(dt, observation)
 	e.State = string(decision.State)
 	e.Aim = decision.Aim
-	if decision.Retreat {
+	if decision.Retreat && e.RootUntil <= w.Time {
 		w.archerRetreat(e, target)
 	}
 	if decision.State == ai.Retreat {
@@ -185,7 +216,7 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 		speed *= 1.05
 	}
 	if e.SlowUntil > w.Time {
-		speed *= .45
+		speed *= .5
 	}
 	if decision.State != ai.Retreat && decision.State != ai.PlaceTrap && decision.State != ai.ThrowNet && decision.State != ai.RecoverNet {
 		if escape, ok := w.archerEscape(e, target, decision.Move); ok {

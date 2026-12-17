@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 6
+	Version       = 10
 	TickRate      = 30
 	SnapshotEvery = 2
 )
@@ -50,6 +50,48 @@ func ParseClass(s string) (ClassID, error) {
 
 type EntityID uint64
 type RoomID string
+type SkillID string
+
+const (
+	Dash      SkillID = "dash"
+	Cleave    SkillID = "cleave"
+	Aegis     SkillID = "aegis"
+	Shout     SkillID = "shout"
+	Avatar    SkillID = "avatar"
+	PowerShot SkillID = "power"
+	Snare     SkillID = "snare"
+	Rain      SkillID = "rain"
+	Hunters   SkillID = "hunters"
+	Heal      SkillID = "heal"
+	HolyFire  SkillID = "fire"
+	Wave      SkillID = "wave"
+	Sanctuary SkillID = "sanctuary"
+)
+
+type Upgrade struct {
+	Ability SkillID
+	Rarity  string
+}
+type Upgrades map[Upgrade]bool
+
+func (u Upgrades) Dash(rarity string) bool { return u[Upgrade{Ability: Dash, Rarity: rarity}] }
+
+type Reward struct {
+	Upgrade Upgrade
+	Stat    string
+	Skill   SkillID
+}
+type Offer struct {
+	Fountain string
+	Token    uint64
+	Choices  [3]Reward
+}
+type Area struct {
+	Path              []Vec2
+	Skill             SkillID
+	Center, Direction Vec2
+	Radius, Until     float32
+}
 type AbilitySlot string
 
 const (
@@ -67,19 +109,24 @@ type Input struct {
 type ActionKind string
 
 const (
-	ActionStart    ActionKind = "start"
-	ActionAttack   ActionKind = "attack"
-	ActionDash     ActionKind = "dash"
-	ActionAbility  ActionKind = "ability"
-	ActionFountain ActionKind = "fountain"
-	ActionUpgrade  ActionKind = "upgrade"
+	ActionStart      ActionKind = "start"
+	ActionAttack     ActionKind = "attack"
+	ActionDash       ActionKind = "dash"
+	ActionAbility    ActionKind = "ability"
+	ActionFountain   ActionKind = "fountain"
+	ActionUpgrade    ActionKind = "upgrade"
+	ActionSwapSkills ActionKind = "swap_skills"
 )
 
 type Action struct {
-	Sequence uint32
-	Kind     ActionKind
-	Slot     AbilitySlot
-	Choice   int
+	Sequence   uint32
+	Kind       ActionKind
+	Slot       AbilitySlot
+	TargetSlot AbilitySlot
+	Choice     int
+	OfferToken uint64
+	AimPoint   Vec2
+	HasAim     bool
 }
 
 type Hello struct {
@@ -113,13 +160,17 @@ type PlayerState struct {
 	AttackCooldown, DashCooldown          float32
 	AttackPending                         bool
 	AttackStateLeft, AttackDuration       float32
-	ShieldUntil, DamageBuffUntil          float32
+	ShieldUntil                           float32
 	SlowUntil, RootedUntil, StunnedUntil  float32
 	ControlImmuneUntil, InvulnerableUntil float32
-	RUnlocked                             bool
-	RPower                                int
-	PendingUpgrade                        bool
-	FountainUsed                          bool
+	Upgrades                              Upgrades
+	EmpoweredArrow                        bool
+	Decoy                                 bool
+	Skills                                map[AbilitySlot]SkillID
+	Used                                  map[string]bool
+	Offer                                 Offer
+	RewardHistory                         []Reward
+	AvatarUntil, HasteUntil, TemporaryHP  float32
 }
 
 type EnemyKind string
@@ -131,17 +182,18 @@ const (
 )
 
 type EnemyState struct {
-	LungeLeft               float32
-	ID                      EntityID
-	RoomID                  RoomID
-	Kind                    EnemyKind
-	Position, Velocity, Aim Vec2
-	HP, MaxHP               float32
-	State                   string
-	TargetID                EntityID
-	HealTargetID            EntityID
-	Dead                    bool
-	SlowUntil               float32
+	RootUntil, BurnUntil, TauntUntil float32
+	LungeLeft                        float32
+	ID                               EntityID
+	RoomID                           RoomID
+	Kind                             EnemyKind
+	Position, Velocity, Aim          Vec2
+	HP, MaxHP                        float32
+	State                            string
+	TargetID                         EntityID
+	HealTargetID                     EntityID
+	Dead                             bool
+	SlowUntil                        float32
 }
 
 type ProjectileKind string
@@ -149,6 +201,7 @@ type ProjectileKind string
 const (
 	Arrow      ProjectileKind = "arrow"
 	Bolt       ProjectileKind = "bolt"
+	FireBolt   ProjectileKind = "fire_bolt"
 	PowerArrow ProjectileKind = "power_arrow"
 	Net        ProjectileKind = "net"
 )
@@ -180,6 +233,7 @@ type DoorState struct {
 }
 
 type RoomState struct {
+	Visited     bool
 	ID          RoomID
 	Name        string
 	State       string
@@ -193,6 +247,7 @@ type FountainState struct {
 }
 
 type DashEffect struct {
+	Teleport  bool
 	EntityID  EntityID
 	From, To  Vec2
 	StartTick uint64
@@ -207,19 +262,29 @@ type HitEffect struct {
 }
 
 type Snapshot struct {
-	WaitingHost EntityID
-	LobbyLimit  int
-	Tick        uint64
-	Players     []PlayerState
-	Enemies     []EnemyState
-	Projectiles []ProjectileState
-	Traps       []TrapState
-	Dashes      []DashEffect
-	Hits        []HitEffect
-	Doors       []DoorState
-	Rooms       []RoomState
-	Fountains   []FountainState
-	Victory     bool
+	WaitingForReward bool
+	Defeat           bool
+	Ghosts           []PlayerState
+	Areas            []Area
+	WaitingHost      EntityID
+	LobbyLimit       int
+	Tick             uint64
+	Players          []PlayerState
+	Enemies          []EnemyState
+	Projectiles      []ProjectileState
+	Traps            []TrapState
+	Dashes           []DashEffect
+	Hits             []HitEffect
+	Doors            []DoorState
+	Rooms            []RoomState
+	Fountains        []FountainState
+	Victory          bool
+}
+
+// RewardOpen controls both the modal and input capture. An offer can be
+// pending but suspended while a reconnected hero fights.
+func (s Snapshot) RewardOpen(p PlayerState) bool {
+	return s.WaitingForReward && p.Offer.Token != 0 && !p.Dead && !s.Defeat && !s.Victory
 }
 
 type EventKind string
@@ -234,6 +299,7 @@ const (
 	EventUpgradeOffer EventKind = "upgrade_offer"
 	EventRejected     EventKind = "rejected"
 	EventVictory      EventKind = "victory"
+	EventDefeat       EventKind = "defeat"
 )
 
 type Event struct {

@@ -23,7 +23,7 @@ func (w *World) updatePlayerAttack(player *Player, dt float32) {
 					continue
 				}
 				offset := enemy.Position.Sub(player.Position)
-				if offset.Length() <= definition.AttackRange+enemy.Radius && offset.Normalize().Dot(player.AttackAim) > .25 && w.Dungeon.LineClear(player.Position, enemy.Position) {
+				if offset.Length() <= player.AttackRange+enemy.Radius && offset.Normalize().Dot(player.AttackAim) > .25 && w.Dungeon.LineClear(player.Position, enemy.Position) {
 					w.damageEnemy(enemy, player.AttackDamage, player.ID)
 				}
 			}
@@ -37,7 +37,15 @@ func (w *World) updatePlayerAttack(player *Player, dt float32) {
 				aim = player.AttackAim
 			}
 			origin, height := weaponMuzzle(player.Position, aim, player.Class)
-			projectile := w.spawnProjectile(kind, player.ID, false, origin, aim, definition.ProjectileSpeed, player.AttackDamage, .18, 3)
+			if player.Class == protocol.Ranger && !w.Dungeon.LineClear(player.Position, origin) {
+				origin = player.Position
+			}
+			damage := player.AttackDamage
+			if player.Class == protocol.Ranger && player.EmpoweredArrow {
+				damage *= config.DashArrowMultiplier
+				player.EmpoweredArrow = false
+			}
+			projectile := w.spawnProjectile(kind, player.ID, false, origin, aim, definition.ProjectileSpeed, damage, .18, 3)
 			projectile.Height = height
 		}
 	}

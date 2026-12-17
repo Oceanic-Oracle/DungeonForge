@@ -46,7 +46,7 @@ func (w *World) advanceNet(p *Projectile, dt float32) {
 	delete(w.Projectiles, p.ID)
 	var caught *Player
 	nearest := p.Radius
-	for _, player := range w.Players {
+	for _, player := range w.targets() {
 		d := player.Position.Distance(next)
 		if !player.Dead && d <= nearest && w.Dungeon.LineClear(next, player.Position) &&
 			(caught == nil || d < nearest || player.ID < caught.ID) {
@@ -80,7 +80,7 @@ func (w *World) updateProjectiles(dt float32) {
 		}
 		hit := false
 		if p.Hostile {
-			for _, player := range w.Players {
+			for _, player := range w.targets() {
 				if player.Dead || !combat.SegmentCircle(p.Position, next, player.Position, p.Radius+.55) {
 					continue
 				}
@@ -90,10 +90,18 @@ func (w *World) updateProjectiles(dt float32) {
 			}
 		} else {
 			for _, enemy := range w.Enemies {
-				if enemy.Dead || !combat.SegmentCircle(p.Position, next, enemy.Position, p.Radius+enemy.Radius) {
+				if enemy.Dead || !combat.SegmentCircle(p.Position, next, enemy.Position, p.Radius+enemy.Radius) || (p.Kind == protocol.Arrow && !w.Dungeon.LineClear(next, enemy.Position)) {
 					continue
 				}
 				w.damageEnemy(enemy, p.Damage, p.OwnerID)
+				switch p.Kind {
+				case protocol.PowerArrow:
+					enemy.Position = w.Dungeon.Move(enemy.Position, p.Velocity.Normalize().Mul(.9), enemy.Radius)
+				case protocol.FireBolt:
+					enemy.NextBurn = w.Time + 1
+					enemy.BurnUntil = w.Time + 4
+					enemy.Burner = p.OwnerID
+				}
 				hit = true
 				break
 			}
@@ -121,7 +129,7 @@ func (w *World) updateTraps(dt float32) {
 		}
 		triggered := false
 		if t.Hostile {
-			for _, p := range w.Players {
+			for _, p := range w.targets() {
 				if !p.Dead && p.Position.Distance(t.Position) < 1 {
 					w.applySlowToPlayer(p, 2.5, false)
 					triggered = true
@@ -129,12 +137,21 @@ func (w *World) updateTraps(dt float32) {
 				}
 			}
 		} else {
+			var first *Enemy
 			for _, e := range w.Enemies {
-				if !e.Dead && e.Position.Distance(t.Position) < 1 {
-					e.SlowUntil = w.Time + 3
-					triggered = true
-					break
+				if !e.Dead && e.Position.Distance(t.Position) < 1 && w.Dungeon.LineClear(t.Position, e.Position) && (first == nil || e.ID < first.ID) {
+					first = e
 				}
+			}
+			if first != nil {
+				first.RootUntil = w.Time + 1.5
+				for _, e := range w.Enemies {
+					if e != first && !e.Dead && e.Position.Distance(t.Position) <= 2.5 && w.Dungeon.LineClear(t.Position, e.Position) {
+						e.SlowUntil = w.Time + 3
+					}
+				}
+				triggered = true
+				w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: protocol.Snare, Center: t.Position, Radius: 2.5, Until: w.Time + .5}})
 			}
 		}
 		if triggered {

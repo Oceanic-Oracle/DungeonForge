@@ -16,7 +16,7 @@ func modelPoint(base rl.Vector3, yaw, side, up, forward float32) rl.Vector3 {
 	return rl.Vector3Add(base, rl.Vector3{X: offset.X, Y: up, Z: offset.Y})
 }
 func (r *Renderer) modelCube(base rl.Vector3, yaw, side, up, forward, width, height, depth float32, tint color.RGBA) {
-	r.geometry.Draw(ShapeCube, modelPoint(base, yaw, side, up, forward), rl.Vector3{X: width, Y: height, Z: depth}, yaw, tint)
+	r.geometry.Draw(ShapeCube, modelPoint(base, yaw, side, up, forward), rl.Vector3{X: width, Y: height, Z: depth}, yaw, r.modelTint(tint))
 }
 func modelBob(velocity protocol.Vec2, id protocol.EntityID) float32 {
 	if velocity.Length() < .1 {
@@ -36,7 +36,7 @@ func (r *Renderer) drawQuiver(base rl.Vector3, yaw float32, tint color.RGBA) {
 	r.modelCube(base, yaw, -.22, 1.03, -.3, .24, .65, .24, tint)
 	for index := -1; index <= 1; index++ {
 		position := modelPoint(base, yaw, -.22+float32(index)*.065, 1.55, -.3)
-		rl.DrawCylinderEx(position, rl.Vector3Add(position, rl.Vector3{Y: .38}), .025, .025, 5, color.RGBA{R: 210, G: 180, B: 105, A: 255})
+		rl.DrawCylinderEx(position, rl.Vector3Add(position, rl.Vector3{Y: .38}), .025, .025, 5, r.modelTint(color.RGBA{R: 210, G: 180, B: 105, A: 255}))
 	}
 }
 func motionPhase(velocity protocol.Vec2, id protocol.EntityID) float32 {
@@ -56,6 +56,7 @@ func (r *Renderer) drawVoxelLimb(base rl.Vector3, yaw, side, hipY, footY, phase,
 	r.modelCube(base, yaw, side, (hipY+footY)*.52, phase*.12, width*2.2, width*2.2, width*2.2, tint)
 }
 func (r *Renderer) drawVoxelLeg(base rl.Vector3, yaw, side, width float32, tint color.RGBA, pose view.StepPose) {
+	tint = r.modelTint(tint)
 	const hipY = float32(.7)
 	footY := float32(.08) + pose.Lift*.22
 	footForward := pose.Stride * .32

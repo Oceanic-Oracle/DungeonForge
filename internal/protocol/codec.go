@@ -46,7 +46,13 @@ func ReadMessage(r io.Reader) (Message, error) {
 
 func EncodeDatagram(datagram Datagram) ([]byte, error) {
 	var raw bytes.Buffer
-	if err := gob.NewEncoder(&raw).Encode(datagram); err != nil {
+	// Gob includes type descriptors even for nil fields. Input must fit
+	// one QUIC datagram regardless of how large the snapshot schema grows.
+	var payload any = datagram
+	if datagram.Input != nil && datagram.Snapshot == nil && datagram.Fragment == nil {
+		payload = struct{ Input *Input }{datagram.Input}
+	}
+	if err := gob.NewEncoder(&raw).Encode(payload); err != nil {
 		return nil, err
 	}
 	var compressed bytes.Buffer

@@ -78,7 +78,7 @@ func (s *StylizedScene) RenderShadows(snapshot protocol.Snapshot, target rl.Vect
 		}
 	}
 	for _, fountain := range snapshot.Fountains {
-		if s.visible(fountain.Position, 2, target) {
+		if s.dungeon.Lit(fountain.Position) && s.visible(fountain.Position, 2, target) {
 			s.DrawFountain(fountain)
 		}
 	}

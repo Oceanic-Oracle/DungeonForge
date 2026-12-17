@@ -35,9 +35,16 @@ func TestMenuFrames(t *testing.T) {
 	if Text("Language") != "Язык" {
 		t.Fatal("Cyrillic font missing")
 	}
-	for _, name := range []string{"main", "loading", "create", "lobbies", "heroes", "start", "settings", "abilities", "english"} {
+	for _, name := range []string{"main", "loading", "create", "lobbies", "heroes", "start", "settings", "abilities", "offers", "slots", "replace", "equipped", "skills-menu", "english"} {
 		rl.BeginDrawing()
 		switch name {
+		case "skills-menu":
+			rl.ClearBackground(uiSlate)
+			ui.Overlay(protocol.PlayerState{
+				Class: protocol.Ranger, Level: 7,
+				Skills:        map[protocol.AbilitySlot]protocol.SkillID{"Q": protocol.Hunters, "R": protocol.Rain},
+				RewardHistory: []protocol.Reward{{Skill: protocol.Snare}, {Stat: "health"}, {Skill: protocol.Rain}, {Upgrade: protocol.Upgrade{Ability: protocol.Dash, Rarity: "Epic"}}, {Stat: "resource"}, {Skill: protocol.Hunters}},
+			}, func(protocol.Action) {})
 		case "create":
 			ui.screen = createScreen
 			ui.drawFront("")
@@ -55,6 +62,25 @@ func TestMenuFrames(t *testing.T) {
 			rl.ClearBackground(uiSlate)
 			r := Renderer{}
 			r.drawAbilities(protocol.PlayerState{Class: protocol.Ranger})
+		case "offers", "slots", "replace", "equipped":
+			rl.ClearBackground(ink)
+			p := protocol.PlayerState{Class: protocol.Ranger, Skills: map[protocol.AbilitySlot]protocol.SkillID{"Q": protocol.Rain, "R": protocol.PowerShot}, Offer: protocol.Offer{Token: 1, Choices: [3]protocol.Reward{{Skill: protocol.Snare}, {Skill: protocol.Hunters}, {Stat: "health"}}}}
+			r := Renderer{}
+			if name == "equipped" {
+				rl.ClearBackground(uiSlate)
+				r.drawAbilities(p)
+				break
+			}
+			if name != "offers" {
+				r.reward = rewardSelection{token: 1, choice: 2}
+			}
+			if name == "replace" {
+				r.reward.slot = "R"
+			}
+			r.drawUpgrade(p)
+			if name == "replace" && (!r.CancelReward(p) || r.reward.choice != 0) {
+				t.Fatal("cancel replacement")
+			}
 		case "loading":
 			ui.drawFront(Text("Connecting to server"))
 		case "english":

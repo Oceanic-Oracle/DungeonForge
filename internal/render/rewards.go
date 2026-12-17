@@ -1,0 +1,264 @@
+package render
+
+import (
+	"dungeonforge/internal/config"
+	"dungeonforge/internal/protocol"
+	"dungeonforge/internal/render/view"
+	"fmt"
+	rl "github.com/gen2brain/raylib-go/raylib"
+	"image/color"
+	"strings"
+)
+
+var skillIcon = map[protocol.SkillID]int{
+	protocol.Cleave: 4, protocol.Aegis: 0, protocol.Shout: 1, protocol.Avatar: 2,
+	protocol.PowerShot: 0, protocol.Snare: 1, protocol.Rain: 2, protocol.Hunters: 4,
+	protocol.Heal: 0, protocol.HolyFire: 1, protocol.Wave: 4, protocol.Sanctuary: 2,
+}
+
+func skillCost(a config.Ability) string {
+	if a.Heavy > 0 {
+		return Text("1 heavy cell")
+	}
+	if a.Ordinary > 0 {
+		return Text("1 ordinary cell")
+	}
+	return fmt.Sprintf(Text("%.0f mana"), a.Mana)
+}
+func skillDetails(a config.Ability) string {
+	return fmt.Sprintf(Text("%s / %s / CD %.0f s"), Text(a.Rarity), skillCost(a), a.Cooldown)
+}
+
+type rewardSelection struct {
+	token  uint64
+	choice int
+	slot   protocol.AbilitySlot
+}
+
+var skillSlots = [...]protocol.AbilitySlot{protocol.SlotQ, protocol.SlotE, protocol.SlotR}
+
+type rewardLayout struct{ cx, cy, width int32 }
+
+func currentRewardLayout() rewardLayout {
+	cx, cy := int32(rl.GetScreenWidth()/2), int32(rl.GetScreenHeight()/2)
+	return rewardLayout{cx, cy, min(900, 2*cx-32)}
+}
+
+func (l rewardLayout) card(i int) (x, y, w int32) {
+	w = (l.width - 60) / 3
+	return l.cx + (int32(i)-1)*(w+14), l.cy - 127, w
+}
+
+func overReward(x, y, w int32) bool {
+	return over(x-w/2, y, w, 268) || over(x-19, y-14, 38, 32)
+}
+
+func (l rewardLayout) overBack(confirm bool) bool {
+	y := l.cy + 147
+	if confirm {
+		y = l.cy + 65
+	}
+	return over(l.cx-185, y, 370, 34)
+}
+
+func (l rewardLayout) overConfirm() bool {
+	return over(l.cx-132, l.cy+11, 264, 42)
+}
+
+func (r *Renderer) CancelReward(p protocol.PlayerState) bool {
+	if p.Offer.Token == 0 || r.reward.choice == 0 {
+		return false
+	}
+	r.reward = rewardSelection{}
+	return true
+}
+func (r *Renderer) RewardInput(p protocol.PlayerState) (protocol.AbilitySlot, int) {
+	s := &r.reward
+	if s.token != p.Offer.Token {
+		*s = rewardSelection{token: p.Offer.Token}
+	}
+	layout := currentRewardLayout()
+	click := rl.IsMouseButtonPressed(rl.MouseButtonLeft)
+	if rl.IsKeyPressed(rl.KeyBackspace) || rl.IsMouseButtonPressed(rl.MouseButtonRight) || (s.choice != 0 && click && layout.overBack(s.slot != "")) {
+		r.CancelReward(p)
+		return "", 0
+	}
+	if s.choice == 0 {
+		for i, k := range []int32{rl.KeyOne, rl.KeyTwo, rl.KeyThree} {
+			if rl.IsKeyPressed(k) || (click && overReward(layout.card(i))) {
+				if p.Offer.Choices[i].Skill == "" {
+					return "", i + 1
+				}
+				s.choice = i + 1
+				break
+			}
+		}
+	} else if s.slot == "" {
+		for i, k := range []int32{rl.KeyQ, rl.KeyE, rl.KeyR} {
+			if rl.IsKeyPressed(k) || (click && overReward(layout.card(i))) {
+				slot := skillSlots[i]
+				if p.Skills[slot] == "" {
+					return slot, s.choice
+				}
+				s.slot = slot
+				break
+			}
+		}
+	} else if rl.IsKeyPressed(rl.KeyEnter) || (click && layout.overConfirm()) {
+		return s.slot, s.choice
+	}
+	return "", 0
+}
+
+func rewardEdge(rarity string) color.RGBA {
+	switch rarity {
+	case "Common":
+		return rgb(0xc9d5db)
+	case "Rare":
+		return rgb(0x55adff)
+	case "Epic":
+		return rgb(0xc087ff)
+	case "Legendary":
+		return rgb(0xffad39)
+	default:
+		return uiBronze
+	}
+}
+
+func rewardLine(label string, x, y, width, size int32, tint color.RGBA) {
+	for size > 10 && textWidth(label, size) > width {
+		size--
+	}
+	centerText(label, x, y, size, tint)
+}
+
+func rewardDescription(desc string, x, y, width int32) {
+	var lines []string
+	size := int32(18)
+	for ; size >= 12; size-- {
+		lines = lines[:0]
+		line := ""
+		for _, word := range strings.Fields(desc) {
+			next := strings.TrimSpace(line + " " + word)
+			if line != "" && textWidth(next, size) > width {
+				lines = append(lines, line)
+				line = word
+			} else {
+				line = next
+			}
+		}
+		lines = append(lines, line)
+		if int32(len(lines))*(size+3) <= 100 {
+			break
+		}
+	}
+	for i, line := range lines {
+		rewardLine(line, x, y+int32(i)*(size+3), width, size, white)
+	}
+}
+
+func rewardInfo(p protocol.PlayerState, o protocol.Reward, slot bool) (title, desc, rarity, details string) {
+	title, desc = Text("+25 maximum HP"), Text("Gain the extra HP immediately.")
+	switch {
+	case o.Skill != "":
+		a := config.Classes[p.Class].Abilities[o.Skill]
+		title, desc, rarity = Text(a.Name), Text(a.Effect), a.Rarity
+		details = fmt.Sprintf(Text("%s / CD %.0f s"), skillCost(a), a.Cooldown)
+	case slot:
+		title, desc = Text("Empty"), ""
+	case o.Upgrade.Ability == protocol.Dash:
+		rarity = o.Upgrade.Rarity
+		title, desc = Text("Dash upgrade"), dashDescription(p.Class, rarity)
+	case o.Stat == "resource":
+		title, desc = Text("+20 maximum mana"), Text("Refill to the new maximum.")
+		if p.Class == protocol.Cleric {
+			title = Text("+1 maximum ordinary cell")
+		}
+	}
+	return
+}
+
+func drawRewardCard(p protocol.PlayerState, o protocol.Reward, key string, x, y, w int32, slot bool) {
+	title, desc, rarity, details := rewardInfo(p, o, slot)
+	edge := rewardEdge(rarity)
+	left := x - w/2
+	panel(left, y, w, 268, edge)
+	if overReward(x, y, w) {
+		rl.DrawRectangle(left+1, y+1, w-2, 266, rl.Fade(edge, .18))
+		rl.DrawRectangle(left+3, y+261, w-6, 4, gold)
+	}
+	if rarity != "" {
+		rl.DrawRectangleLinesEx(rl.NewRectangle(float32(left), float32(y), float32(w), 268), 3, edge)
+		rl.DrawRectangleLines(left+6, y+6, w-12, 256, rl.Fade(edge, .4))
+	}
+	panel(x-19, y-14, 38, 32, edge)
+	centerText(key, x, y-10, 22, gold)
+	iy := y + 54
+	rl.DrawCircle(x, iy, 26, ink)
+	switch {
+	case o.Skill != "":
+		spellIcon(x, iy, p.Class, skillIcon[o.Skill], edge)
+	case slot:
+		centerText("-", x, iy-13, 26, mist)
+	case o.Upgrade.Ability == protocol.Dash:
+		spellIcon(x, iy, p.Class, 3, edge)
+	case o.Stat == "resource":
+		rl.DrawPoly(rl.NewVector2(float32(x), float32(iy)), 4, 15, 0, rgb(0x6ccfff))
+	default:
+		red := rgb(0xff7770)
+		rl.DrawRectangle(x-14, iy-4, 28, 8, red)
+		rl.DrawRectangle(x-4, iy-14, 8, 28, red)
+	}
+	rewardLine(title, x, y+89, w-28, 22, gold)
+	rewardLine(details, x, y+117, w-28, 16, mist)
+	rl.DrawRectangle(x-w/4, y+144, w/2, 1, edge)
+	rewardDescription(desc, x, y+155, w-32)
+}
+
+func (r *Renderer) drawUpgrade(p protocol.PlayerState) {
+	layout := currentRewardLayout()
+	cx, cy, width := layout.cx, layout.cy, layout.width
+	s := r.reward
+	slots := s.token == p.Offer.Token && s.choice != 0
+	header := Text("Fountain - choose 1 / 2 / 3")
+	footer := Text("All rewards grant a level, 50% max HP and full mana and cells.")
+	footerColor := white
+	if slots {
+		next := Text(config.Classes[p.Class].Abilities[p.Offer.Choices[s.choice-1].Skill].Name)
+		header = next + "  /  " + Text("Choose Q, E or R")
+		footer = Text("Esc / Backspace - back to rewards")
+		if layout.overBack(s.slot != "") {
+			footerColor = gold
+		}
+		if s.slot != "" {
+			old := Text(view.Assigned(p, s.slot).Name)
+			width = min(width, 680)
+			rl.DrawRectangle(cx-width/2, cy-124, width, 248, rgb(0x0a101b))
+			panel(cx-width/2, cy-124, width, 248, gold)
+			rewardLine(fmt.Sprintf(Text("Replace %s with %s on %s?"), old, next, s.slot), cx, cy-91, width-32, 24, gold)
+			rewardLine(fmt.Sprintf(Text("Upgrades stay with %s and will not transfer."), old), cx, cy-39, width-32, 19, white)
+			edge := uiBronze
+			if layout.overConfirm() {
+				edge = gold
+			}
+			panel(cx-132, cy+11, 264, 42, edge)
+			centerText(Text("Enter - confirm"), cx, cy+21, 22, gold)
+			centerText(footer, cx, cy+73, 18, footerColor)
+			return
+		}
+	}
+	rl.DrawRectangleGradientV(cx-width/2, cy-188, width, 376, rgb(0x121f30), rgb(0x080e18))
+	rl.DrawRectangleLines(cx-width/2, cy-188, width, 376, uiBronze)
+	rewardLine(header, cx, cy-179, width-32, 24, gold)
+	for i, o := range p.Offer.Choices {
+		key := fmt.Sprint(i + 1)
+		if slots {
+			slot := skillSlots[i]
+			key = string(slot)
+			o = protocol.Reward{Skill: p.Skills[slot]}
+		}
+		x, y, w := layout.card(i)
+		drawRewardCard(p, o, key, x, y, w, slots)
+	}
+	rewardLine(footer, cx, cy+155, width-32, 17, footerColor)
+}

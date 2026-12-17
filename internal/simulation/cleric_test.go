@@ -9,7 +9,7 @@ import (
 
 func clericTestWorld(t *testing.T) (*World, *Player, *Enemy, *Enemy) {
 	w, p := newTestWorld(t, protocol.Guardian)
-	room := w.Dungeon.Room("hall")
+	room := w.Dungeon.Room("warrior")
 	room.State = dungeon.RoomActive
 	p.Position = protocol.Vec2{X: 0, Y: 19}
 	p.RoomID = room.ID
@@ -38,7 +38,7 @@ func TestSkeletonClericHealsAllyAndConsumesCharge(t *testing.T) {
 }
 func TestSkeletonClericDoesNotHealThroughClosedDoor(t *testing.T) {
 	w, p, cleric, ally := clericTestWorld(t)
-	w.Dungeon.Doors["hall_in"].Closed = true
+	w.Dungeon.Doors["warrior_in"].Closed = true
 	cleric.Position = protocol.Vec2{X: 0, Y: 12}
 	ally.Position = protocol.Vec2{X: 0, Y: 16}
 	ally.RoomID = cleric.RoomID

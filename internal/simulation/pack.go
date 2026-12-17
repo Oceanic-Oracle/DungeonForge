@@ -108,9 +108,9 @@ func (w *World) warriorStrike(e *Enemy, p *Player, dt float32) {
 		offset := p.Position.Sub(e.Position)
 		step := min(max(0, offset.Dot(e.StrikeDirection)-1.05), elapsed*config.LungeDistance/window)
 		if e.SlowUntil > w.Time {
-			step *= .45
+			step *= .5
 		}
-		if step > 0 {
+		if e.RootUntil <= w.Time && step > 0 {
 			// A collision must not slide the strike sideways out of the warning.
 			next := e.Position.Add(e.StrikeDirection.Mul(step))
 			if w.Dungeon.Move(e.Position, next.Sub(e.Position), e.Radius).Distance(next) < .001 {
@@ -154,7 +154,7 @@ func warriorSpeed(e *Enemy, p *Player) float32 {
 }
 
 func (w *World) applyStunToPlayer(player *Player, duration float32) {
-	if player.ControlImmuneUntil > w.Time || player.StunnedUntil > w.Time {
+	if w.immune(player) || player.StunnedUntil > w.Time {
 		return
 	}
 	player.StunnedUntil = w.Time + duration

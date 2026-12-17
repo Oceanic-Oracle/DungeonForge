@@ -33,6 +33,10 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 		point := rl.GetWorldToScreen(rl.Vector3Add(worldPosition(player.Position, 0), rl.Vector3{Y: 2.25}), r.camera)
 		bar(int32(point.X)-35, int32(point.Y), 70, 8, player.Resources.HP, player.Resources.MaxHP, color.RGBA{R: 65, G: 190, B: 85, A: 255})
 	}
+	for _, g := range snapshot.Ghosts {
+		point := rl.GetWorldToScreen(worldPosition(g.Position, 2.25), r.camera)
+		bar(int32(point.X)-21, int32(point.Y), 42, 5, g.Resources.HP, g.Resources.MaxHP, white)
+	}
 	for _, enemy := range snapshot.Enemies {
 		if enemy.Dead {
 			continue
@@ -59,6 +63,9 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 		drawText(fmt.Sprintf(Text("Mana %.0f / %.0f"), resources.Mana, resources.MaxMana), 30, 77, 15, white)
 	} else {
 		drawText(Text("Ability cells are shown in the hotbar"), 25, 78, 16, white)
+	}
+	if local.TemporaryHP > 0 {
+		drawText(fmt.Sprintf("+%.0f HP", local.TemporaryHP), 325, 48, 18, gold)
 	}
 	partyY := 120
 	for _, player := range snapshot.Players {
@@ -96,18 +103,24 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 		}
 	}
 	for _, fountain := range snapshot.Fountains {
-		if local.Position.Distance(fountain.Position) <= config.InteractionRange && !local.FountainUsed {
-			centerText(Text("F - activate fountain (one full restore + level)"), int32(rl.GetScreenWidth()/2), 130, 20, mist)
+		if local.Position.Distance(fountain.Position) <= config.InteractionRange && !local.Used[fountain.ID] && local.Offer.Token == 0 && !local.Dead {
+			centerText(Text("F - choose a fountain reward"), int32(rl.GetScreenWidth()/2), 130, 20, mist)
 		}
 	}
-	if local.PendingUpgrade {
-		r.drawUpgrade(local)
+	if snapshot.WaitingForReward && !local.Dead {
+		centerText(Text("Waiting for a teammate to choose a reward before combat."), int32(rl.GetScreenWidth()/2), 158, 18, gold)
+	} else if local.Offer.Token != 0 && !local.Dead && !snapshot.Victory && !snapshot.Defeat {
+		centerText(Text("Reward saved until combat ends."), int32(rl.GetScreenWidth()/2), 130, 18, gold)
 	}
 	cx, cy := int32(rl.GetScreenWidth()/2), int32(rl.GetScreenHeight()/2)
-	if local.Dead {
+	if snapshot.Defeat {
+		panel(cx-280, cy-65, 560, 130, gold)
+		centerText(Text("RUN OVER"), cx, cy-39, 32, gold)
+		centerText(Text("Esc - leave and start a new run"), cx, cy+12, 20, white)
+	} else if local.Dead {
 		rl.DrawRectangle(0, 0, int32(rl.GetScreenWidth()), int32(rl.GetScreenHeight()), color.RGBA{A: 100})
 		centerText(Text("YOU DIED"), cx, cy-50, 48, color.RGBA{R: 220, G: 60, B: 55, A: 255})
-		centerText(Text("The party respawns at its checkpoint after a group wipe."), cx, cy+15, 20, white)
+		centerText(Text("Wait for the first visit to a fountain."), cx, cy+15, 20, white)
 	}
 	if snapshot.Victory {
 		panel(cx-330, cy-80, 660, 160, gold)
@@ -116,7 +129,7 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 	}
 }
 func (r *Renderer) drawAbilities(local protocol.PlayerState) {
-	definition := config.Classes[local.Class]
+
 	slots := []protocol.AbilitySlot{protocol.SlotQ, protocol.SlotE, protocol.SlotR}
 	cx := int32(rl.GetScreenWidth() / 2)
 	y := int32(rl.GetScreenHeight()) - 114
@@ -126,30 +139,34 @@ func (r *Renderer) drawAbilities(local protocol.PlayerState) {
 		x := cx - 236 + int32(index)*120
 		isDash := index == len(slots)
 		key, label := "SPACE", Text("Dash")
-		locked := false
-		cost := fmt.Sprintf(Text("%.0f mana"), config.DashManaCost)
+		icon := 3
+		var cost, description string
 		cooldown := local.DashCooldown
-		description := Text("Dash: unlimited fixed-distance evasive movement. Costs mana and has a cooldown.")
-		if !isDash {
+		var lines []string
+		if isDash {
+			cost, lines = dashTooltip(local)
+		} else {
 			slot := slots[index]
-			ability := definition.Abilities[slot]
-			key, label = string(slot), Text(ability.Name)
-			cost = ""
-			if ability.Mana > 0 {
-				cost = fmt.Sprintf(Text("%.0f mana"), ability.Mana)
+			a := view.Assigned(local, slot)
+			key, label = string(slot), Text(a.Name)
+			cost = skillCost(a)
+			icon = skillIcon[local.Skills[slot]]
+			description = skillDetails(a) + "  " + Text(a.Effect)
+			if a.Name == "" {
+				icon = -1
+				label = Text("Empty")
+				description = Text("Find a skill at a fountain.")
+				cost = ""
 			}
-			if local.Class == protocol.Cleric {
+			if a.Ordinary > 0 || a.Heavy > 0 {
 				cells, maximum := local.Resources.Ordinary, local.Resources.MaxOrdinary
-				if slot == protocol.SlotR {
+				if a.Heavy > 0 {
 					cells, maximum = local.Resources.Heavy, local.Resources.MaxHeavy
 				}
 				cost = fmt.Sprintf(Text("Cells %d/%d"), cells, maximum)
 			}
-			if slot == protocol.SlotR && !local.RUnlocked {
-				locked = true
-			}
 			cooldown = local.Cooldowns[slot]
-			description = Text(view.AbilityDescription(local.Class, slot))
+			lines = []string{description}
 		}
 		hot := over(x, y, 112, 90)
 		edge := uiBronze
@@ -161,23 +178,24 @@ func (r *Renderer) drawAbilities(local protocol.PlayerState) {
 		if isDash {
 			tint = mist
 		}
-		if locked {
+		if icon < 0 {
 			tint = uiBronze
-			cost = Text("LOCKED")
 		}
 		iconX := x + 56
 		if isDash {
 			iconX += 12
 		}
 		rl.DrawCircle(iconX, y+26, 23, ink)
-		spellIcon(iconX, y+26, local.Class, index, tint)
+		if icon >= 0 {
+			spellIcon(iconX, y+26, local.Class, icon, tint)
+		}
 		if cooldown > 0 {
 			rl.DrawRectangle(x+1, y+1, 110, 49, color.RGBA{5, 9, 16, 198})
 			centerText(fmt.Sprintf("%.1f", cooldown), iconX, y+15, 22, gold)
 		}
 		drawText(key, x+6, y+5, 12, gold)
 		fontSize := int32(16)
-		for fontSize > 11 && textWidth(label, fontSize) > 106 {
+		for fontSize > 9 && textWidth(label, fontSize) > 106 {
 			fontSize--
 		}
 		centerText(label, x+56, y+52, fontSize, white)
@@ -185,25 +203,20 @@ func (r *Renderer) drawAbilities(local protocol.PlayerState) {
 		if hot {
 			width := int32(rl.GetScreenWidth()) - 40
 			size := int32(16)
-			for size > 10 && textWidth(description, size) > width-30 {
-				size--
+			var widest int32
+			for _, line := range lines {
+				for size > 10 && textWidth(line, size) > width-30 {
+					size--
+				}
+				widest = max(widest, textWidth(line, size))
 			}
-			width = min(width, textWidth(description, size)+30)
-			panel(cx-width/2, y-64, width, 42, gold)
-			centerText(description, cx, y-51, size, white)
+			width = min(width, widest+30)
+			height := int32(len(lines))*22 + 20
+			top := y - height - 22
+			panel(cx-width/2, top, width, height, gold)
+			for j, line := range lines {
+				centerText(line, cx, top+13+int32(j)*22, size, white)
+			}
 		}
 	}
-}
-func (r *Renderer) drawUpgrade(local protocol.PlayerState) {
-	rl.DrawRectangleGradientV(0, 0, int32(rl.GetScreenWidth()), int32(rl.GetScreenHeight()), rgb(0x101f2a), rgb(0x060a11))
-	x, y := int32(rl.GetScreenWidth()/2)-320, int32(rl.GetScreenHeight()/2)-103
-	panel(x, y, 640, 205, gold)
-	drawText(Text("LEVEL UP - choose one upgrade"), x+45, y+20, 28, clericColor)
-	drawText(Text("1  +25 maximum health (does not heal)"), x+45, y+70, 21, white)
-	resource := Text("2  +1 maximum ordinary cell and refill it")
-	if local.Class != protocol.Cleric {
-		resource = Text("2  +20 maximum mana and restore 20 mana")
-	}
-	drawText(resource, x+45, y+110, 21, white)
-	drawText(Text("3  Unlock R, or improve its power by 25%"), x+45, y+150, 21, white)
 }

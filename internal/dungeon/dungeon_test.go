@@ -7,7 +7,7 @@ import (
 
 func TestStandardLayout(t *testing.T) {
 	d := Standard()
-	if len(d.Rooms) != 6 {
+	if len(d.Rooms) != 14 {
 		t.Fatalf("got %d rooms", len(d.Rooms))
 	}
 	combat := 0
@@ -16,17 +16,17 @@ func TestStandardLayout(t *testing.T) {
 			combat++
 		}
 	}
-	if combat != 4 {
+	if combat != 7 {
 		t.Fatalf("got %d combat rooms", combat)
 	}
-	if len(d.Fountains) != 1 {
+	if len(d.Fountains) != 7 {
 		t.Fatal("missing fountain")
 	}
 }
 
 func TestClosedDoorBlocksDashAndLine(t *testing.T) {
 	d := Standard()
-	d.Doors["hall_in"].Closed = true
+	d.Doors["warrior_in"].Closed = true
 	from := protocol.Vec2{X: 0, Y: 11}
 	got := d.Move(from, protocol.Vec2{Y: 6}, .55)
 	if got.Y >= 13.5 {
@@ -35,7 +35,7 @@ func TestClosedDoorBlocksDashAndLine(t *testing.T) {
 	if d.LineClear(from, protocol.Vec2{X: 0, Y: 16}) {
 		t.Fatal("line crossed closed door")
 	}
-	d.Doors["hall_in"].Closed = false
+	d.Doors["warrior_in"].Closed = false
 	got = d.Move(from, protocol.Vec2{Y: 6}, .55)
 	if got.Y < 16.9 {
 		t.Fatalf("open door blocked movement: %+v", got)

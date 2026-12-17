@@ -309,8 +309,10 @@ func main() {
 			ui.Front("")
 			continue
 		}
-		if rl.IsKeyPressed(rl.KeyEscape) {
+		choosing := snapshot.RewardOpen(local)
+		if rl.IsKeyPressed(rl.KeyEscape) && (menu || !choosing || !renderer.CancelReward(local)) {
 			menu = !menu
+			ui.ResetSkillSelection()
 		}
 		if !hasLocal {
 			ui.Front(gameRender.Text("Waiting for hero"))
@@ -318,7 +320,7 @@ func main() {
 		}
 		aim := renderer.MouseGround()
 		move := protocol.Vec2{}
-		if !menu {
+		if !menu && !choosing {
 			move = renderer.Movement()
 		}
 		aimDirection := protocol.Vec2{Y: 1}
@@ -336,22 +338,20 @@ func main() {
 			_ = client.SendInput(protocol.Input{Sequence: inputSequence, Move: move, Aim: aimDirection})
 			lastInput = now
 		}
-		send := func(kind protocol.ActionKind, slot protocol.AbilitySlot, choice int) {
+		sendAction := func(action protocol.Action) {
 			actionSequence++
-			if err := client.SendAction(protocol.Action{Sequence: actionSequence, Kind: kind, Slot: slot, Choice: choice}); err != nil {
+			action.Sequence = actionSequence
+			if err := client.SendAction(action); err != nil {
 				status = err.Error()
 			}
 		}
-		if !menu && snapshot.WaitingHost == 0 {
-			if local.PendingUpgrade {
-				if rl.IsKeyPressed(rl.KeyOne) {
-					send(protocol.ActionUpgrade, "", 1)
-				}
-				if rl.IsKeyPressed(rl.KeyTwo) {
-					send(protocol.ActionUpgrade, "", 2)
-				}
-				if rl.IsKeyPressed(rl.KeyThree) {
-					send(protocol.ActionUpgrade, "", 3)
+		send := func(kind protocol.ActionKind, slot protocol.AbilitySlot, choice int) {
+			sendAction(protocol.Action{Kind: kind, Slot: slot, Choice: choice, OfferToken: local.Offer.Token, HasAim: kind == protocol.ActionAbility, AimPoint: aim})
+		}
+		if !menu && snapshot.WaitingHost == 0 && !snapshot.Defeat && !snapshot.Victory && !local.Dead {
+			if choosing {
+				if slot, choice := renderer.RewardInput(local); choice != 0 {
+					send(protocol.ActionUpgrade, slot, choice)
 				}
 			} else {
 				if rl.IsMouseButtonPressed(rl.MouseButtonLeft) {
@@ -376,7 +376,7 @@ func main() {
 		}
 		var overlay func()
 		if menu {
-			overlay = ui.Overlay
+			overlay = func() { ui.Overlay(local, sendAction) }
 		} else {
 			renderer.UpdateCamera(snapshot, localID, rl.GetFrameTime())
 			if snapshot.WaitingHost != 0 {

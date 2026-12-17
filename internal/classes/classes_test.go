@@ -6,7 +6,7 @@ import (
 )
 
 func TestAbilityValidation(t *testing.T) {
-	if _, err := Ability(protocol.Guardian, protocol.SlotQ); err != nil {
+	if _, err := Ability(protocol.Guardian, protocol.Cleave); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Ability(protocol.Guardian, "F"); err == nil {

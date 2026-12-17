@@ -50,6 +50,9 @@ func (s *StylizedScene) updateParticles(dt float32, target rl.Vector3) {
 	s.emissionAccumulator = 0
 	emitted := 0
 	for _, torch := range s.torches {
+		if !s.dungeon.Lit(torch.position) {
+			continue
+		}
 		position := worldPosition(torch.position, 1.55)
 		if rl.Vector3DistanceSqr(position, target) > 15*15 {
 			continue

@@ -26,6 +26,9 @@ func TestDatagramRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(data) > MaxDatagramSize {
+		t.Fatalf("input packet is %d bytes", len(data))
+	}
 	got, err := DecodeDatagram(data)
 	if err != nil {
 		t.Fatal(err)

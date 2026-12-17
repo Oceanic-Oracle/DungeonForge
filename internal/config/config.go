@@ -34,10 +34,10 @@ const (
 )
 
 type Ability struct {
-	Name            string
-	Ordinary, Heavy int
-	Mana            float32
-	Cooldown        float32
+	Name, Rarity, Effect string
+	Ordinary, Heavy      int
+	Mana                 float32
+	Cooldown             float32
 }
 
 type Class struct {
@@ -46,38 +46,43 @@ type Class struct {
 	Ordinary, Heavy                 int
 	AttackDamage, AttackRange       float32
 	AttackCooldown, ProjectileSpeed float32
-	Abilities                       map[protocol.AbilitySlot]Ability
+	Abilities                       map[protocol.SkillID]Ability
 }
 
 var Classes = map[protocol.ClassID]Class{
 	protocol.Guardian: {
 		Name: "Guardian", MaxHP: 180, MaxMana: 100, ManaRegen: 9,
 		AttackDamage: 22, AttackRange: 2.3, AttackCooldown: .65,
-		Abilities: map[protocol.AbilitySlot]Ability{
-			protocol.SlotQ: {Name: "Aegis", Mana: 30, Cooldown: 8},
-			protocol.SlotE: {Name: "War shout", Mana: 35, Cooldown: 10},
-			protocol.SlotR: {Name: "Bastion", Mana: 60, Cooldown: 18},
+		Abilities: map[protocol.SkillID]Ability{
+			protocol.Cleave: {Name: "Cleave", Rarity: "Common", Mana: 20, Cooldown: 5, Effect: "45 damage in a frontal semicircle, 3.5 m."},
+			protocol.Aegis:  {Name: "Aegis", Rarity: "Rare", Mana: 30, Cooldown: 8, Effect: "Remove your slow. Allies within 4 m and you take 60% less damage for 4 s."},
+			protocol.Shout:  {Name: "War shout", Rarity: "Epic", Mana: 40, Cooldown: 12, Effect: "Interrupt, stun 1.5 s and taunt 5 s within 5 m. Gain 30% speed for 4 s."},
+			protocol.Avatar: {Name: "Avatar of war", Rarity: "Legendary", Mana: 70, Cooldown: 35, Effect: "10 s of +50% basic damage, +40% reach, control immunity and 40 temporary HP."},
 		},
 	},
 	protocol.Ranger: {
 		Name: "Ranger", MaxHP: 110, MaxMana: 100, ManaRegen: 11,
 		AttackDamage: 15, AttackRange: 15, AttackCooldown: .5, ProjectileSpeed: 19,
-		Abilities: map[protocol.AbilitySlot]Ability{
-			protocol.SlotQ: {Name: "Power shot", Mana: 30, Cooldown: 5},
-			protocol.SlotE: {Name: "Snare", Mana: 25, Cooldown: 8},
-			protocol.SlotR: {Name: "Arrow fan", Mana: 55, Cooldown: 12},
+		Abilities: map[protocol.SkillID]Ability{
+			protocol.PowerShot: {Name: "Power shot", Rarity: "Common", Mana: 25, Cooldown: 5, Effect: "Fast oversized arrow deals 50 damage and pushes the target back."},
+			protocol.Snare:     {Name: "Snare", Rarity: "Rare", Mana: 25, Cooldown: 8, Effect: "Trap at feet (15 s, max 2). Root first foe 1.5 s, slow others within 2.5 m by 50% for 3 s."},
+			protocol.Rain:      {Name: "Arrow rain", Rarity: "Epic", Mana: 45, Cooldown: 15, Effect: "At cursor, radius 3.5 m. Deal 10 every 0.5 s for 4 s (80 max)."},
+			protocol.Hunters:   {Name: "Ghost hunter", Rarity: "Legendary", Mana: 70, Cooldown: 35, Effect: "Two independent archers for 10 s, 30 HP each, 50% basic shot damage."},
 		},
 	},
 	protocol.Cleric: {
 		Name: "Cleric", MaxHP: 125, MaxMana: 100, ManaRegen: 10, Ordinary: 4, Heavy: 1,
 		AttackDamage: 13, AttackRange: 14, AttackCooldown: .65, ProjectileSpeed: 17,
-		Abilities: map[protocol.AbilitySlot]Ability{
-			protocol.SlotQ: {Name: "Heal", Ordinary: 1, Cooldown: 3},
-			protocol.SlotE: {Name: "Cleanse", Ordinary: 1, Cooldown: 6},
-			protocol.SlotR: {Name: "Sanctuary", Heavy: 1, Cooldown: 16},
+		Abilities: map[protocol.SkillID]Ability{
+			protocol.Heal:      {Name: "Heal", Rarity: "Common", Ordinary: 1, Cooldown: 3, Effect: "Restore 45 HP to the most injured ally within 8 m, including yourself."},
+			protocol.HolyFire:  {Name: "Holy fire", Rarity: "Rare", Mana: 25, Cooldown: 6, Effect: "Projectile deals 30 damage plus 6 per second for 4 s."},
+			protocol.Wave:      {Name: "Light wave", Rarity: "Epic", Mana: 40, Cooldown: 12, Effect: "Within 5 m deal 40, interrupt and push 3 m. Remove nets and slows from allies."},
+			protocol.Sanctuary: {Name: "Sanctuary", Rarity: "Legendary", Heavy: 1, Cooldown: 25, Effect: "5 m at cursor for 8 s. Allies gain 6 HP/s, 35% protection and control immunity. Foes lose 5 HP/s."},
 		},
 	},
 }
+
+var RewardWeights = map[string]int{"health": 30, "resource": 30, "Common": 40, "Rare": 25, "Epic": 15, "Legendary": 5}
 
 type Monster struct{ MaxHP, Speed, Damage, Radius float32 }
 

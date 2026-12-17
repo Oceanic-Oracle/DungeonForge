@@ -22,7 +22,7 @@ func (r *Renderer) drawPlayerModel(player protocol.PlayerState, tick uint64) {
 	case protocol.Ranger:
 		r.drawRangerModel(base, yaw, tint, player.Velocity, player.ID)
 	case protocol.Cleric:
-		r.drawClericModel(base, yaw, tint, player.DamageBuffUntil > float32(tick)/30, player.Velocity, player.ID)
+		r.drawClericModel(base, yaw, tint, player.AttackPending, player.Velocity, player.ID)
 	}
 	if player.ShieldUntil > float32(tick)/30 {
 		rl.DrawSphereWires(rl.Vector3Add(base, rl.Vector3{Y: 1}), 1.15, 8, 12, color.RGBA{R: 70, G: 190, B: 245, A: 170})

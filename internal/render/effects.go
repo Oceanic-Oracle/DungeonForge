@@ -15,6 +15,14 @@ func (r *Renderer) drawDashEffects(snapshot protocol.Snapshot) {
 		if fade <= 0 {
 			continue
 		}
+		if effect.Teleport {
+			for j := 0; j < 5; j++ {
+				h := float32(j) * .35
+				rl.DrawCircle3D(worldPosition(effect.From, h+1-fade), .7*fade, rl.Vector3{X: 1}, 90, rl.SkyBlue)
+				rl.DrawCircle3D(worldPosition(effect.To, h+fade), .15+.6*(1-fade), rl.Vector3{X: 1}, 90, gold)
+			}
+			continue
+		}
 		tint := boneColor
 		shape := ShapeCylinder
 		current := effect.To

@@ -24,6 +24,7 @@ void main() {
 
 const styledFragmentShader = `#version 330
 in vec3 fragWorldPosition;
+` + roomDarknessGLSL + `
 in vec3 localPosition;
 in vec3 fragNormal;
 in vec2 fragTexCoord;
@@ -41,11 +42,12 @@ uniform vec3 lightColor;
 uniform vec3 fogColor;
 uniform float fogDensity;
 uniform int torchCount;
-uniform vec3 torchPositions[4];
-uniform vec3 torchColors[4];
+uniform vec3 torchPositions[TORCH_CAPACITY];
+uniform vec3 torchColors[TORCH_CAPACITY];
 uniform int useNormalMap;
 uniform float specularStrength;
 uniform float actorLight;
+uniform float ghost;
 out vec4 finalColor;
 
 float grain(vec2 p) {
@@ -92,6 +94,7 @@ float keyShadow(vec3 normal, vec3 keyDirection) {
 }
 
 void main() {
+    if (ghost > 0.5) { finalColor = vec4(vec3(0.82 + 0.18 * abs(normalize(fragNormal).y)),0.55); return; }
     vec4 texel = texture(texture0, fragTexCoord);
     vec3 albedo = colDiffuse.rgb * fragColor.rgb * texel.rgb;
     vec3 normal = mappedNormal(fragNormal);
@@ -126,9 +129,9 @@ void main() {
     color += actorLight * (albedo * fill * mix(.65,1.0,shadow) + vec3(0.088, 0.112, 0.135) * rim * shadow);
     if (actorLight > 0.5 && fragColor.r > .95 && fragColor.g < .32)
         color += vec3(1.0,.165,.025);
-    for (int i = 0; i < 4; i++) {
-        if (i >= torchCount) break;
+    for (int i = 0; i < torchCount; i++) {
         vec3 delta = torchPositions[i] - fragWorldPosition;
+        if (dot(delta, delta) >= 64.0) continue;
         float distanceToLight = length(delta);
         vec3 direction = delta / max(distanceToLight, 0.001);
         float attenuation = max(1.0 - distanceToLight / 8.0, 0.0);
@@ -143,7 +146,7 @@ void main() {
     fog = clamp(fog, 0.0, 0.82);
     color = mix(color, fogColor, fog);
     color = max(vec3(0.0),color - .013);
-    finalColor = vec4(color, colDiffuse.a * fragColor.a * texel.a);
+    finalColor = vec4(roomLight(color), colDiffuse.a * fragColor.a * texel.a);
 }`
 
 const shadowVertexShader = `#version 330

@@ -9,16 +9,36 @@ import (
 
 func TestFullDungeonVictory(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Guardian)
+	if err := w.AddPlayer(2, "Scout", protocol.Ranger); err != nil {
+		t.Fatal(err)
+	}
+	solo := []protocol.EnemyKind{protocol.SkeletonWarrior, protocol.SkeletonArcher, protocol.SkeletonCleric}
 	completed := 0
-	for _, room := range w.Dungeon.Rooms {
+	for _, room := range w.Dungeon.Rooms[1:] {
 		if len(room.Spawns) == 0 {
+			f := &w.Dungeon.Fountains[completed-1]
+			p.Position = f.Position.Add(protocol.Vec2{Y: -2})
+			w.Step(config.FixedDelta)
+			if p.RoomID != room.ID || !f.Active || w.ActivateFountain(p.ID) != nil {
+				t.Fatalf("unavailable fountain after fight %d", completed)
+			}
+			chooseFirstReward(t, w, p)
 			continue
+		}
+		if completed < len(solo) && (len(room.Spawns) != 1 || room.Spawns[0].Kind != solo[completed] || room.Spawns[0].Elite) {
+			t.Fatalf("unexpected encounter in %s", room.ID)
 		}
 		p.Position = room.Bounds.Center()
 		p.RoomID = room.ID
 		w.Step(config.FixedDelta)
 		if room.State != dungeon.RoomActive {
 			t.Fatalf("%s did not start", room.ID)
+		}
+		if room.Final {
+			if w.Dungeon.Fountains[completed].Active {
+				t.Fatal("final fountain activated before victory")
+			}
+			w.damagePlayer(w.Players[2], 999)
 		}
 		for _, enemy := range w.Enemies {
 			w.damageEnemy(enemy, 10000, p.ID)
@@ -29,7 +49,7 @@ func TestFullDungeonVictory(t *testing.T) {
 		}
 		completed++
 	}
-	if completed != 4 || !w.Victory {
+	if completed != 7 || !w.Victory || len(p.Used) != 6 || !w.Dungeon.Fountains[6].Active || w.Players[2].Dead {
 		t.Fatalf("completed=%d victory=%v", completed, w.Victory)
 	}
 }
@@ -56,6 +76,8 @@ func TestGuardianProtectsAlliesAndClericCleanses(t *testing.T) {
 	}
 	cleric := w.Players[2]
 	cleric.Position = guardian.Position
+	guardian.Skills[protocol.SlotQ] = protocol.Aegis
+	cleric.Skills[protocol.SlotE] = protocol.Wave
 	if err := w.useAbility(guardian, protocol.SlotQ); err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +91,7 @@ func TestGuardianProtectsAlliesAndClericCleanses(t *testing.T) {
 	if err := w.useAbility(cleric, protocol.SlotE); err != nil {
 		t.Fatal(err)
 	}
-	if cleric.SlowUntil != 0 || cleric.RootedUntil != 0 || cleric.DamageBuffUntil <= w.Time {
-		t.Fatal("cleanse/buff failed")
+	if cleric.SlowUntil != 0 || cleric.RootedUntil != 0 {
+		t.Fatal("cleanse failed")
 	}
 }

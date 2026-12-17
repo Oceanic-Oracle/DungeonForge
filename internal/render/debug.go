@@ -20,5 +20,5 @@ func (r *Renderer) drawDebug(snapshot protocol.Snapshot) {
 	}
 	drawText(fmt.Sprintf(Text("draw calls %d (shadow %d)"), r.stylized.drawCalls, r.stylized.shadowDraws), x, 146, 16, white)
 	drawText(fmt.Sprintf(Text("particles %d/%d  models %d"), r.stylized.ActiveParticles(), len(r.stylized.particles), len(r.stylized.models)), x, 168, 16, white)
-	drawText(fmt.Sprintf(Text("shadow map %t  torches 4 max"), r.stylized.shadowsEnabled), x, 190, 16, white)
+	drawText(fmt.Sprintf(Text("shadow map %t  torches %d"), r.stylized.shadowsEnabled, r.stylized.litTorches), x, 190, 16, white)
 }

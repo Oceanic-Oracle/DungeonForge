@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"dungeonforge/internal/dungeon"
@@ -31,6 +32,7 @@ type surfaceStyle struct {
 }
 
 type styledTorch struct {
+	room     *dungeon.Room
 	position protocol.Vec2
 	phase    float32
 }
@@ -61,6 +63,7 @@ type StylizedScene struct {
 	shadowPass          bool
 	locations           map[string]int32
 	torches             []styledTorch
+	litTorches          int
 	particles           [128]styledParticle
 	particleCursor      int
 	emissionAccumulator float32
@@ -80,10 +83,16 @@ func NewStylizedScene(d *dungeon.Dungeon, root string, gates *gateSet) *Stylized
 		animations: make(map[string]map[string]rl.ModelAnimation), animationSets: make(map[string][]rl.ModelAnimation), animationMixers: make(map[string]*animationMixer), poseTransforms: make(map[string][]rl.Transform),
 		actorPoses: make(map[protocol.EntityID]*actorPose), gates: gates, locations: make(map[string]int32),
 	}
-	s.shader = rl.LoadShaderFromMemory(styledVertexShader, styledFragmentShader)
+	for i, prop := range d.Props {
+		if prop.Kind == dungeon.Brazier {
+			s.torches = append(s.torches, styledTorch{room: d.Room(d.FindRoom(prop.Position)), position: prop.Position, phase: float32(i) * 1.71})
+		}
+	}
+	fragment := strings.ReplaceAll(styledFragmentShader, "TORCH_CAPACITY", strconv.Itoa(max(1, len(s.torches))))
+	s.shader = rl.LoadShaderFromMemory(styledVertexShader, fragment)
 	if rl.IsShaderValid(s.shader) {
 		s.shader.UpdateLocation(rl.ShaderLocMapNormal, rl.GetShaderLocation(s.shader, "texture1"))
-		for _, name := range []string{"actorLight", "viewPos", "lightDirection", "lightColor", "fogColor", "fogDensity", "torchCount", "torchPositions[0]", "torchColors[0]", "useNormalMap", "specularStrength", "shadowMap", "lightMatrix", "shadowsEnabled", "shadowTexelSize"} {
+		for _, name := range []string{"ghost", "darkEntrance", "actorLight", "viewPos", "lightDirection", "lightColor", "fogColor", "fogDensity", "torchCount", "torchPositions[0]", "torchColors[0]", "useNormalMap", "specularStrength", "shadowMap", "lightMatrix", "shadowsEnabled", "shadowTexelSize"} {
 			s.locations[name] = rl.GetShaderLocation(s.shader, name)
 		}
 	}
@@ -114,11 +123,6 @@ func NewStylizedScene(d *dungeon.Dungeon, root string, gates *gateSet) *Stylized
 	s.ambientShadow = makeContactShadow()
 	s.world = makeCryptWorld(d)
 	s.initShadowResources()
-	for i, prop := range d.Props {
-		if prop.Kind == dungeon.Brazier {
-			s.torches = append(s.torches, styledTorch{position: prop.Position, phase: float32(i) * 1.71})
-		}
-	}
 	return s
 }
 
@@ -332,29 +336,13 @@ func (s *StylizedScene) Update(snapshot protocol.Snapshot, camera rl.Camera3D, t
 	s.setVector("lightColor", rl.Vector3{X: .68, Y: .72, Z: .82})
 	s.setVector("fogColor", rl.Vector3{X: .055, Y: .065, Z: .09})
 	s.setFloat("fogDensity", .022)
-	nearest := [4]styledTorch{}
-	distances := [4]float32{math.MaxFloat32, math.MaxFloat32, math.MaxFloat32, math.MaxFloat32}
-	for _, torch := range s.torches {
-		distance := rl.Vector3DistanceSqr(worldPosition(torch.position, 0), target)
-		if distance > 26*26 {
-			continue
-		}
-		for index := 0; index < len(nearest); index++ {
-			if distance >= distances[index] {
-				continue
-			}
-			copy(distances[index+1:], distances[index:len(distances)-1])
-			copy(nearest[index+1:], nearest[index:len(nearest)-1])
-			distances[index], nearest[index] = distance, torch
-			break
-		}
-	}
-	positions := make([]float32, 0, 12)
-	colors := make([]float32, 0, 12)
+	// Light selection must stay independent of the camera and party position.
+	positions := make([]float32, 0, len(s.torches)*3)
+	colors := make([]float32, 0, len(s.torches)*3)
 	count := 0
-	for _, torch := range nearest {
-		if distances[count] == math.MaxFloat32 {
-			break
+	for _, torch := range s.torches {
+		if torch.room != nil && !torch.room.Visited {
+			continue
 		}
 		position := worldPosition(torch.position, 1.65)
 		flicker := .88 + .08*float32(math.Sin(float64(s.time*11+torch.phase))) + .04*float32(math.Sin(float64(s.time*23+torch.phase*2)))
@@ -362,6 +350,7 @@ func (s *StylizedScene) Update(snapshot protocol.Snapshot, camera rl.Camera3D, t
 		colors = append(colors, 2.4*flicker, 1.05*flicker, .32*flicker)
 		count++
 	}
+	s.litTorches = count
 	s.setInt("torchCount", int32(count))
 	if count > 0 {
 		if location, ok := s.locations["torchPositions[0]"]; ok {

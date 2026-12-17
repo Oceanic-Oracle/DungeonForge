@@ -21,6 +21,9 @@ var (
 )
 
 type Renderer struct {
+	ghost    bool
+	reward   rewardSelection
+	backdrop rewardBackdrop
 	gates    gateSet
 	traps    [2]rl.Mesh
 	geometry *PrimitiveGeometry
@@ -67,6 +70,7 @@ func New(options ...Options) *Renderer {
 	return r
 }
 func (r *Renderer) Close() {
+	r.backdrop.close()
 	if r.parked3D != nil {
 		r.parked3D.Close()
 	}
@@ -82,6 +86,7 @@ func (r *Renderer) Close() {
 }
 func (r *Renderer) AddSnapshot(snapshot protocol.Snapshot) { r.interpolation.Add(snapshot, time.Now()) }
 func (r *Renderer) ResetSession() {
+	r.reward = rewardSelection{}
 	r.interpolation = view.NewInterpolator()
 	r.cameraInitialized = false
 	clear(r.attackStarted)
@@ -227,7 +232,37 @@ func (r *Renderer) Movement() protocol.Vec2 {
 	return move.Normalize()
 }
 
+func (r *Renderer) updateRoomLighting(snapshot protocol.Snapshot) {
+	for _, state := range snapshot.Rooms {
+		if room := r.dungeon.Room(state.ID); room != nil {
+			room.Visited = state.Visited
+		}
+	}
+	var entrance float32
+	for _, room := range r.dungeon.Rooms {
+		if !room.Visited {
+			entrance = room.Bounds.Min.Y
+			break
+		}
+	}
+	rl.SetShaderValue(r.geometry.shader, r.geometry.darkEntrance, []float32{entrance}, rl.ShaderUniformFloat)
+	if r.stylized != nil {
+		r.stylized.setFloat("darkEntrance", entrance)
+	}
+}
+func rewardScene(snapshot protocol.Snapshot, localID protocol.EntityID) (protocol.Snapshot, protocol.PlayerState, bool) {
+	local, ok := LocalPlayer(snapshot, localID)
+	choosing := ok && snapshot.RewardOpen(local)
+	if choosing {
+		// Hide the fountain in both the shadow pass and the blurred scene.
+		snapshot.Fountains = nil
+	}
+	return snapshot, local, choosing
+}
+
 func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, aim protocol.Vec2, messages []string, overlay func(), status string) {
+	snapshot, local, choosing := rewardScene(snapshot, localID)
+	r.updateRoomLighting(snapshot)
 	r.registerHitFeedback(snapshot, localID)
 	r.updateGates(snapshot.Doors, rl.GetFrameTime())
 	if r.stylized != nil {
@@ -235,6 +270,9 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 		r.stylized.RenderShadows(snapshot, r.cameraTarget)
 	}
 	rl.BeginDrawing()
+	if choosing {
+		r.backdrop.begin()
+	}
 	rl.ClearBackground(color.RGBA{R: 12, G: 15, B: 22, A: 255})
 	rl.BeginMode3D(r.camera)
 	r.drawDungeon(snapshot)
@@ -243,17 +281,25 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	r.drawFountains(snapshot, localID)
 	r.drawTraps(snapshot, localID)
 	r.drawEntities(snapshot)
+	r.drawSkills(snapshot)
 	r.drawHitEffects3D(snapshot)
 	if r.stylized != nil {
 		r.stylized.DrawHitAccents(snapshot)
 		r.stylized.DrawParticles()
 	}
-	r.drawAim(aim)
+	if !choosing {
+		r.drawAim(aim)
+	}
 	rl.EndMode3D()
-	r.drawHealthBars(snapshot)
-	r.drawDamageNumbers(snapshot, localID)
-	r.drawHUD(snapshot, localID, messages, status)
-	r.drawHitOverlay(snapshot, localID)
+	if choosing {
+		r.backdrop.end()
+		r.drawUpgrade(local)
+	} else {
+		r.drawHealthBars(snapshot)
+		r.drawDamageNumbers(snapshot, localID)
+		r.drawHUD(snapshot, localID, messages, status)
+		r.drawHitOverlay(snapshot, localID)
+	}
 	if r.debug {
 		r.drawDebug(snapshot)
 	}
@@ -277,14 +323,16 @@ func (r *Renderer) drawDungeon(snapshot protocol.Snapshot) {
 		if states[room.ID] == dungeon.RoomActive {
 			tint = color.RGBA{R: 70, G: 50, B: 52, A: 255}
 		}
-		if room.ID == "fountain" {
+		if room.ID != "start" && len(room.Spawns) == 0 {
 			tint = color.RGBA{R: 45, G: 65, B: 70, A: 255}
 		}
 		center := room.Bounds.Center()
 		size := room.Bounds.Max.Sub(room.Bounds.Min)
 		r.geometry.Draw(ShapeCube, worldPosition(center, -.2), rl.Vector3{X: size.X, Y: .35, Z: size.Y}, 0, tint)
 		r.roomWalls(room)
-		r.drawRoomDecor(room)
+		if room.Visited {
+			r.drawRoomDecor(room)
+		}
 	}
 	for _, corridor := range r.dungeon.Corridors {
 		center := corridor.Center()
@@ -347,6 +395,9 @@ func (r *Renderer) drawTelegraphs(snapshot protocol.Snapshot) {
 func (r *Renderer) drawFountains(snapshot protocol.Snapshot, localID protocol.EntityID) {
 	local, ok := LocalPlayer(snapshot, localID)
 	for _, fountain := range snapshot.Fountains {
+		if !r.dungeon.Lit(fountain.Position) {
+			continue
+		}
 		if r.stylized != nil {
 			r.stylized.DrawFountain(fountain)
 		} else {
@@ -354,7 +405,7 @@ func (r *Renderer) drawFountains(snapshot protocol.Snapshot, localID protocol.En
 			r.geometry.Draw(ShapeCylinder, worldPosition(fountain.Position, .72), v3(1.86, .01, 1.86), 0, rgb(0x2a3440))
 		}
 		// Active is the party checkpoint. Each player drains their own bowl.
-		if ok && !local.FountainUsed {
+		if ok && !local.Used[fountain.ID] {
 			r.geometry.drawWater(worldPosition(fountain.Position, .75))
 		}
 	}
@@ -388,6 +439,12 @@ func (r *Renderer) drawProjectile(projectile protocol.ProjectileState) {
 	}
 	if projectile.Kind == protocol.Bolt {
 		tint = color.RGBA{R: 100, G: 190, B: 245, A: 255}
+	}
+	if projectile.Kind == protocol.FireBolt {
+		pos := worldPosition(projectile.Position, projectile.Height)
+		rl.DrawSphere(pos, .24, gold)
+		rl.DrawSphereWires(pos, .34, 6, 8, rl.Orange)
+		return
 	}
 	if projectile.Kind == protocol.Net {
 		drawNet(projectile)

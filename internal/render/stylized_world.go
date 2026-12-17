@@ -64,7 +64,7 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 		}
 	}
 	for _, p := range s.dungeon.Props {
-		if !s.visible(p.Position, 2, target) {
+		if !s.dungeon.Lit(p.Position) || !s.visible(p.Position, 2, target) {
 			continue
 		}
 		s.contact(worldPosition(p.Position, 0), p.Half.X*1.35+p.Radius+.39, p.Half.Y*1.35+p.Radius+.39, p.Yaw, 206)
@@ -92,7 +92,7 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 		}
 	}
 	for _, torch := range s.torches {
-		if s.visible(torch.position, 2, target) {
+		if torch.room == nil || s.visible(torch.room.Bounds.Center(), torch.room.Bounds.Max.X-torch.room.Bounds.Min.X, target) {
 			s.drawStyledTorch(torch)
 		}
 	}
@@ -144,7 +144,7 @@ func (s *StylizedScene) hall(b dungeon.Rect, entry, exit bool) {
 
 func (s *StylizedScene) drawStyledTorch(torch styledTorch) {
 	s.prop(s.world.fire, worldPosition(torch.position, 0), 0)
-	if s.shadowPass {
+	if s.shadowPass || !s.dungeon.Lit(torch.position) {
 		return
 	}
 	for j := 0; j < 9; j++ {

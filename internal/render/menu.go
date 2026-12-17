@@ -90,19 +90,20 @@ const (
 )
 
 type Menu struct {
-	screen        menuScreen
-	Lobbies       []protocol.LobbyInfo
-	Party         protocol.LobbyInfo
-	Request       protocol.MessageKind
-	Target        protocol.LobbyInfo
-	LobbyError    string
-	Leave         bool
-	page, limit   int
-	Settings      config.ClientSettings
-	Selected      protocol.ClassID
-	Resume, Quit  bool
-	Warning       string
-	options, drag bool
+	screen         menuScreen
+	Lobbies        []protocol.LobbyInfo
+	Party          protocol.LobbyInfo
+	Request        protocol.MessageKind
+	Target         protocol.LobbyInfo
+	LobbyError     string
+	Leave          bool
+	page, limit    int
+	Settings       config.ClientSettings
+	Selected       protocol.ClassID
+	Resume, Quit   bool
+	Warning        string
+	options, drag  bool
+	skillSelection slotSelection
 }
 
 func (m *Menu) InSettings() bool { return m.options }
@@ -130,7 +131,7 @@ func (m *Menu) drawFront(loading string) {
 	rl.DrawRectangle(x-205, y-180, 410, 1, uiBronze)
 	rl.DrawPoly(rl.Vector2{X: float32(x), Y: float32(y - 180)}, 4, 7, 0, gold)
 	if m.options {
-		m.controls(false)
+		m.controls(false, x, y, 520)
 	} else if loading != "" {
 		centerText(loading, x, y-32, 20, white)
 		rl.DrawRectangle(x-180, y+26, 360, 3, uiBronze)
@@ -204,13 +205,17 @@ func (m *Menu) backButton(x, y int32) {
 		m.Home()
 	}
 }
-func (m *Menu) Overlay() {
+func (m *Menu) Overlay(p protocol.PlayerState, send func(protocol.Action)) {
 	rl.DrawRectangle(0, 0, int32(rl.GetScreenWidth()), int32(rl.GetScreenHeight()), color.RGBA{3, 7, 15, 175})
-	m.controls(true)
+	cx, cy := int32(rl.GetScreenWidth()/2), int32(rl.GetScreenHeight()/2)
+	width := min(960, 2*cx-24)
+	settingsWidth := min(520, width-308)
+	left := cx - width/2
+	m.controls(true, left+settingsWidth/2, cy-32, settingsWidth)
+	m.drawSkillPanel(p, left+settingsWidth+12, cy-204, width-settingsWidth-12, send)
 }
-func (m *Menu) controls(game bool) {
-	x, y := int32(rl.GetScreenWidth()/2), int32(rl.GetScreenHeight()/2)
-	panel(x-260, y-172, 520, 408, uiBronze)
+func (m *Menu) controls(game bool, x, y, width int32) {
+	panel(x-width/2, y-172, width, 408, uiBronze)
 	centerText(Text("SETTINGS"), x, y-146, 28, gold)
 	s := &m.Settings
 	pair := func(dy int32, title, a, b string, value bool) bool {

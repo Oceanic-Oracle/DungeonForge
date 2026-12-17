@@ -245,3 +245,6 @@ func intercept(o Observation, delay, speed, forward, minTime float32) protocol.V
 	}
 	return aim
 }
+
+// Interrupt cancels a windup without refreshing any cooldown.
+func (b *ArcherBrain) Interrupt() { b.state = SelectTarget; b.stateLeft = 0 }

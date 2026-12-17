@@ -37,6 +37,9 @@ func (r *Renderer) drawVoxelProps() {
 func (r *Renderer) drawBrazier(position protocol.Vec2) {
 	base := worldPosition(position, 0)
 	r.geometry.Draw(ShapeCylinder, rl.Vector3Add(base, rl.Vector3{Y: .35}), rl.Vector3{X: .45, Y: .7, Z: .45}, 0, color.RGBA{R: 65, G: 55, B: 50, A: 255})
+	if !r.dungeon.Lit(position) {
+		return
+	}
 	pulse := float32(math.Sin(float64(time.Now().UnixNano())/130000000)) * .08
 	flame := rl.Vector3Add(base, rl.Vector3{Y: .95})
 	r.geometry.Draw(ShapeSphere, flame, rl.Vector3{X: .48 + pulse, Y: .65 + pulse, Z: .48 + pulse}, 0, color.RGBA{R: 250, G: 105, B: 35, A: 100})

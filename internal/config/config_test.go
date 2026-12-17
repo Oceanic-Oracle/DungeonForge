@@ -11,9 +11,14 @@ func TestEveryClassHasCompleteLoadout(t *testing.T) {
 		if c.MaxHP <= 0 || c.MaxMana < DashManaCost || c.ManaRegen <= 0 {
 			t.Fatalf("%s has invalid resources", id)
 		}
-		for _, slot := range []protocol.AbilitySlot{protocol.SlotQ, protocol.SlotE, protocol.SlotR} {
-			a := c.Abilities[slot]
-			if a.Name == "" || a.Cooldown <= 0 {
+		if RewardWeights["Common"] <= RewardWeights["Legendary"] {
+			t.Fatal("rarity weights")
+		}
+		if len(c.Abilities) != 4 {
+			t.Fatal(id)
+		}
+		for slot, a := range c.Abilities {
+			if a.Name == "" || a.Effect == "" || RewardWeights[a.Rarity] <= 0 || a.Cooldown <= 0 {
 				t.Fatalf("%s %s invalid", id, slot)
 			}
 		}
@@ -25,12 +30,7 @@ func TestEveryClassHasCompleteLoadout(t *testing.T) {
 			}
 		}
 	}
-	for slot, ability := range Classes[protocol.Cleric].Abilities {
-		if ability.Mana != 0 {
-			t.Fatalf("Cleric %s unexpectedly consumes mana", slot)
-		}
-	}
-	if Classes[protocol.Cleric].Abilities[protocol.SlotQ].Ordinary == 0 {
+	if Classes[protocol.Cleric].Abilities[protocol.Heal].Ordinary == 0 {
 		t.Fatal("healing must consume ordinary cells")
 	}
 	if DashManaCost <= 0 {

@@ -18,7 +18,8 @@ func newTestWorld(t *testing.T, class protocol.ClassID) (*World, *Player) {
 
 func TestAbilityRequiresMana(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Guardian)
-	cost := config.Classes[p.Class].Abilities[protocol.SlotQ].Mana
+	p.Skills[protocol.SlotQ] = protocol.Aegis
+	cost := config.Classes[p.Class].Abilities[protocol.Aegis].Mana
 	p.Resources.Mana = cost - 1
 	if err := w.useAbility(p, protocol.SlotQ); err == nil {
 		t.Fatal("ability used without mana")
@@ -34,6 +35,7 @@ func TestAbilityRequiresMana(t *testing.T) {
 
 func TestClericAbilityRequiresCell(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Cleric)
+	p.Skills[protocol.SlotQ] = protocol.Heal
 	p.Resources.HP = 20
 	p.Resources.Ordinary = 0
 	if err := w.useAbility(p, protocol.SlotQ); err == nil {
@@ -48,10 +50,11 @@ func TestClericAbilityRequiresCell(t *testing.T) {
 	}
 }
 
-func TestAbilityCooldownAndRLock(t *testing.T) {
+func TestAbilityCooldownAndEmptySlot(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Ranger)
+	p.Skills[protocol.SlotQ] = protocol.PowerShot
 	if err := w.useAbility(p, protocol.SlotR); err == nil {
-		t.Fatal("used locked R")
+		t.Fatal("used empty R")
 	}
 	if err := w.useAbility(p, protocol.SlotQ); err != nil {
 		t.Fatal(err)
@@ -114,9 +117,10 @@ func TestManaRegeneratesWithoutExceedingMaximum(t *testing.T) {
 
 func TestManaUpgradeReplacesCellUpgradeForManaClasses(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Guardian)
-	p.PendingUpgrade = true
+	p.Offer = w.rollOffer(p, "one")
+	p.Offer.Choices[1] = protocol.Reward{Stat: "resource"}
 	maxMana := p.Resources.MaxMana
-	if err := w.ChooseUpgrade(p.ID, 2); err != nil {
+	if err := w.ChooseUpgrade(p.ID, protocol.Action{Choice: 2, OfferToken: p.Offer.Token}); err != nil {
 		t.Fatal(err)
 	}
 	if p.Resources.MaxMana != maxMana+20 || p.Resources.MaxOrdinary != 0 {
@@ -131,6 +135,10 @@ func TestFountainRestoresMana(t *testing.T) {
 	if err := w.ActivateFountain(p.ID); err != nil {
 		t.Fatal(err)
 	}
+	if p.Resources.Mana != 0 {
+		t.Fatal("early restore")
+	}
+	chooseSkill(t, w, p, protocol.SlotE)
 	if p.Resources.Mana != p.Resources.MaxMana {
 		t.Fatalf("fountain mana=%v/%v", p.Resources.Mana, p.Resources.MaxMana)
 	}
@@ -145,14 +153,12 @@ func TestFountainOnlyOnceAndUpgrade(t *testing.T) {
 	if err := w.ActivateFountain(p.ID); err != nil {
 		t.Fatal(err)
 	}
-	if p.Level != 2 || p.Resources.HP != p.Resources.MaxHP || p.Resources.Mana != p.Resources.MaxMana || p.Resources.Heavy != p.Resources.MaxHeavy {
+	chooseSkill(t, w, p, protocol.SlotR)
+	if p.Level != 2 || p.Resources.HP != 1+.5*p.Resources.MaxHP || p.Resources.Mana != p.Resources.MaxMana || p.Resources.Heavy != p.Resources.MaxHeavy {
 		t.Fatal("fountain did not restore resources/level")
 	}
-	if err := w.ChooseUpgrade(p.ID, 3); err != nil {
-		t.Fatal(err)
-	}
-	if !p.RUnlocked {
-		t.Fatal("R not unlocked")
+	if p.Skills[protocol.SlotR] == "" {
+		t.Fatal("no skill")
 	}
 	level := p.Level
 	p.Resources.HP = 1
@@ -190,6 +196,7 @@ func TestDashUsesManaWithoutChargeLimit(t *testing.T) {
 		for i := 0; i < 4; i++ {
 			p.Resources.Mana = p.Resources.MaxMana
 			p.DashCooldown = 0
+			p.Aim = p.Aim.Mul(-1)
 			if err := w.dash(p); err != nil {
 				t.Fatalf("%s dash %d failed despite mana and cooldown: %v", class, i, err)
 			}
@@ -210,7 +217,7 @@ func TestInputRejectsStaleAndInvalidValues(t *testing.T) {
 	}
 }
 
-func TestGroupWipeResetsRoomAndRespawns(t *testing.T) {
+func TestGroupWipeEndsRun(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Guardian)
 	room := w.Dungeon.Room("hall")
 	p.Position = room.Bounds.Center()
@@ -219,14 +226,8 @@ func TestGroupWipeResetsRoomAndRespawns(t *testing.T) {
 	p.Resources.HP = 1
 	w.damagePlayer(p, 10)
 	w.Step(config.FixedDelta)
-	if p.Dead || p.Position != w.Checkpoint {
-		t.Fatal("player not respawned")
-	}
-	if room.State != dungeon.RoomIdle || len(w.Enemies) != 0 {
-		t.Fatal("combat not reset")
-	}
-	if p.Resources.HP != p.Resources.MaxHP || p.Resources.Heavy != p.Resources.MaxHeavy {
-		t.Fatal("respawn resources not defined as full")
+	if !p.Dead || !w.Snapshot().Defeat {
+		t.Fatal("wipe must end run")
 	}
 }
 func TestFountainApproachAndCheckpoint(t *testing.T) {
@@ -236,10 +237,11 @@ func TestFountainApproachAndCheckpoint(t *testing.T) {
 	if p.Position.Distance(f) < 1.82 {
 		t.Fatal("entered fountain")
 	}
+	w.Step(config.FixedDelta)
 	if err := w.ActivateFountain(p.ID); err != nil {
 		t.Fatal(err)
 	}
-	if !w.Dungeon.CanOccupy(w.Checkpoint, .55) {
+	if w.Checkpoint == w.Dungeon.Start || !w.Dungeon.CanOccupy(w.Checkpoint, .55) {
 		t.Fatal("blocked respawn")
 	}
 }

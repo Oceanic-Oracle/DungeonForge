@@ -7,6 +7,7 @@ import (
 
 func TestRangerPlacesTrapUnderSelf(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Ranger)
+	p.Skills[protocol.SlotE] = protocol.Snare
 	p.Aim = protocol.Vec2{X: 1}
 	if err := w.useAbility(p, protocol.SlotE); err != nil {
 		t.Fatal(err)

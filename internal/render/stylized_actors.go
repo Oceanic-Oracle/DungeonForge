@@ -150,7 +150,7 @@ func (s *StylizedScene) drawStyledCleric(base rl.Vector3, yaw float32, tint colo
 	s.draw(styledSphere, materialStone, modelPoint(base, yaw, 0, 1.84, .2), rl.Vector3{X: .12, Y: .15, Z: .08}, yaw, color.RGBA{R: 90, G: 220, B: 180, A: 255})
 	s.draw(styledBlock, materialLeather, modelPoint(base, yaw, -.43, 1.02, .22), rl.Vector3{X: .38, Y: .46, Z: .13}, yaw, color.RGBA{R: 75, G: 42, B: 35, A: 255})
 	s.draw(styledBlock, materialCloth, modelPoint(base, yaw, -.43, 1.02, .3), rl.Vector3{X: .3, Y: .38, Z: .025}, yaw, ivory)
-	s.drawStyledStaff(base, yaw, player.DamageBuffUntil > 0)
+	s.drawStyledStaff(base, yaw, player.AttackPending)
 }
 
 func (s *StylizedScene) drawStyledSword(base rl.Vector3, yaw, side, progress float32, attacking bool) {
