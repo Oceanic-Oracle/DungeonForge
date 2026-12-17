@@ -46,7 +46,7 @@ func defaultResourcePaths() ResourcePaths {
 		Torch: "models/torch.glb", Player: "models/player.glb",
 		Guardian: "models/warrior_quaternius.glb", Ranger: "models/ranger_quaternius.glb", Cleric: "models/cleric_quaternius.glb",
 		Mage: "models/mage.glb", Knight: "models/knight.glb", Rogue: "models/rogue.glb", Arrow: "models/arrow.gltf",
-		SkeletonWarrior: "models/skeleton_quaternius.glb", SkeletonArcher: "models/skeleton_quaternius.glb", SkeletonCleric: "models/skeleton_quaternius.glb",
+		SkeletonWarrior: "models/skeleton_warrior.glb", SkeletonArcher: "models/skeleton_archer.glb", SkeletonCleric: "models/skeleton_cleric.glb",
 		Banner: "models/banner.glb", Barrel: "models/barrel.glb", Table: "models/table.glb",
 		Chest: "models/chest.glb", Rubble: "models/rubble.glb", Doorway: "models/doorway.glb",
 		StoneAlbedo: "textures/stone_albedo.png", StoneNormal: "textures/stone_normal.png",

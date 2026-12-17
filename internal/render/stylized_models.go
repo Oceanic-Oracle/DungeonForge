@@ -38,9 +38,9 @@ type actorAttachment struct {
 }
 
 var sharedActorAttachments = map[string][]actorAttachment{
-	"skeleton_warrior": {{source: "knight", mesh: "1H_Sword", targetBone: "LowerArm.R"}, {source: "knight", mesh: "Round_Shield", targetBone: "LowerArm.L"}},
-	"skeleton_archer":  {{source: "rogue", mesh: "2H_Crossbow", targetBone: "LowerArm.R"}},
-	"skeleton_cleric":  {{source: "mage", mesh: "2H_Staff", targetBone: "LowerArm.R"}},
+	"skeleton_warrior": {{source: "knight", mesh: "1H_Sword", targetBone: "handslot.r"}, {source: "knight", mesh: "Round_Shield", targetBone: "handslot.l"}},
+	"skeleton_archer":  {{source: "rogue", mesh: "2H_Crossbow", targetBone: "handslot.r"}},
+	"skeleton_cleric":  {{source: "mage", mesh: "2H_Staff", targetBone: "handslot.r"}},
 }
 
 var actorVisibleMeshes = map[string]map[string]bool{
@@ -285,7 +285,8 @@ func (s *StylizedScene) drawActorModelMotionTint(name string, id protocol.Entity
 	}
 	yaw = pose.yaw
 	progress := float32(0)
-	if hasClip && !s.shadowPass {
+	// Shadows render first and share the model's pose buffer across actors.
+	if hasClip {
 		key := strings.ToLower(clip.GetName())
 		rate := attackPlaybackRate(name, clip)
 		layered := moving && !loop && clipName != "Death_A"

@@ -118,11 +118,11 @@ cd bin
 
 Пути настраиваются в `assets/stylized/resources.json`:
 
-- В `assets/stylized/models/` находятся источники анимаций `warrior_quaternius.glb`, `ranger_quaternius.glb`, `cleric_quaternius.glb`, общий для трёх ролей `skeleton_quaternius.glb` и модель стрелы `arrow.gltf`. Прежние файлы окружения сохранены в проекте. Геометрию комнат теперь задают `crypt_stone.go`, `crypt_decor.go` и `stylized_world.go`.
+- В `assets/stylized/models/` находятся источники анимаций `warrior_quaternius.glb`, `ranger_quaternius.glb`, `cleric_quaternius.glb`, `skeleton_warrior.glb`, `skeleton_archer.glb`, `skeleton_cleric.glb` и модель стрелы `arrow.gltf`. Прежние файлы окружения сохранены в проекте. Геометрию комнат теперь задают `crypt_stone.go`, `crypt_decor.go` и `stylized_world.go`.
 - `assets/stylized/textures/`: необязательные `stone_*`, `wall_*`, `wood_*`, `metal_*` для процедурного fallback;
 - `assets/stylized/CREDITS.md` и `assets/stylized/licenses/`: источники и CC0-лицензии KayKit и Quaternius.
 
-Для нежити используются клипы `Skeleton_Idle`, `Skeleton_Running`, `Skeleton_Attack` и `Skeleton_Death`. Для скелетов с совместимыми именами суставов клиент строит доспехи, головы и снаряжение при загрузке. Смена геометрии в исходных GLB не меняет эти детали. Переходы между клипами сглаживаются, а при атаке на бегу ноги сохраняют фазу шага. Если клип отсутствует, клиент пробует `Idle`.
+Для нежити используются скелеты KayKit с клипами `Idle`, `Running_A`, `Death_A` и отдельными анимациями атак для каждой роли. Для скелетов с совместимыми именами суставов клиент строит доспехи, головы и снаряжение при загрузке. Смена геометрии в исходных GLB не меняет эти детали. Переходы между клипами сглаживаются, а при атаке на бегу ноги сохраняют фазу шага. Если клип отсутствует, клиент пробует `Idle`.
 
 ## Игра по интернету
 

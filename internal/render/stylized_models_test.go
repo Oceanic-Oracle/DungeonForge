@@ -89,15 +89,9 @@ func TestQuaterniusPartyHasRiggedBodiesAndAttachedEquipment(t *testing.T) {
 	}
 }
 
-func TestQuaterniusSkeletonHasRiggedBody(t *testing.T) {
-	if !metadataByName(t, readFixtureMetadata(t, "skeleton_quaternius"), "Skeleton").skinned {
-		t.Fatal("Quaternius skeleton body is not skinned")
-	}
-}
-
 func TestSharedSkeletonWeaponsExist(t *testing.T) {
-	joints := readFixtureJoints(t, "skeleton_quaternius")
 	for target, attachments := range sharedActorAttachments {
+		joints := readFixtureJoints(t, target)
 		for _, attachment := range attachments {
 			metadata := readFixtureMetadata(t, attachment.source)
 			info := metadataByName(t, metadata, attachment.mesh)
@@ -145,6 +139,21 @@ func TestActorMeshVisibilityUsesNamedVariants(t *testing.T) {
 	for _, test := range tests {
 		if got := actorMeshVisible(test.model, meshMetadata{name: test.mesh}); got != test.visible {
 			t.Errorf("%s/%s visible=%v, want %v", test.model, test.mesh, got, test.visible)
+		}
+	}
+}
+
+func TestEnemyRigResources(t *testing.T) {
+	root := filepath.Join("..", "..", "assets", "stylized")
+	for _, paths := range []ResourcePaths{defaultResourcePaths(), loadResourcePaths(root)} {
+		for _, path := range []string{paths.SkeletonWarrior, paths.SkeletonArcher, paths.SkeletonCleric} {
+			name := filepath.Base(path)
+			joints := readFixtureJoints(t, name[:len(name)-len(filepath.Ext(name))])
+			for _, bone := range []string{"head", "hips", "chest", "upperarm.l", "upperarm.r", "lowerarm.l", "lowerarm.r", "hand.l", "hand.r", "handslot.l", "handslot.r", "upperleg.l", "upperleg.r", "lowerleg.l", "lowerleg.r", "foot.l", "foot.r"} {
+				if !joints[bone] {
+					t.Errorf("%s lacks %s required by makeCryptRig", path, bone)
+				}
+			}
 		}
 	}
 }
