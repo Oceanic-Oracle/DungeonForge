@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math/rand"
+	"slices"
 	"sort"
 )
 
 func (w *World) discoverFountain(room *dungeon.Room) {
+	defer w.syncRewardLocks()
 	for i, f := range w.Dungeon.Fountains {
 		if w.Dungeon.FindRoom(f.Position) != room.ID {
 			continue
@@ -75,17 +77,22 @@ func (p *Player) equipped(skill protocol.SkillID) bool {
 }
 
 func (w *World) rollOffer(p *Player, fountain string) protocol.Offer {
+	return w.rollWithActive(p, fountain, config.BasicWeights)
+}
+
+func (w *World) rollWithActive(p *Player, fountain string, activeWeights map[string]int) protocol.Offer {
 	hash := fnv.New64a()
 	fmt.Fprintf(hash, "%d/%q/%q/%q", w.seed, p.Name, p.Class, fountain)
 	offer := protocol.Offer{Token: hash.Sum64() | 1, Fountain: fountain}
 	rng := rand.New(rand.NewSource(int64(offer.Token)))
 	type option struct {
-		reward protocol.Reward
-		weight int
+		reward  protocol.Reward
+		weight  int
+		targets []protocol.SkillID
 	}
 	var pool []option
 	for _, stat := range []string{"health", "resource"} {
-		pool = append(pool, option{protocol.Reward{Stat: stat}, config.RewardWeights[stat]})
+		pool = append(pool, option{reward: protocol.Reward{Stat: stat}, weight: config.RewardWeights[stat]})
 	}
 	abilities := config.Classes[p.Class].Abilities
 	var ids []protocol.SkillID
@@ -96,14 +103,29 @@ func (w *World) rollOffer(p *Player, fountain string) protocol.Offer {
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	for _, id := range ids {
-		pool = append(pool, option{protocol.Reward{Skill: id}, config.RewardWeights[abilities[id].Rarity]})
+		pool = append(pool, option{reward: protocol.Reward{Skill: id}, weight: config.RewardWeights[abilities[id].Rarity]})
 	}
-	// Keep upgrades together at the end so drawing one removes the category.
-	regular := len(pool)
-	for _, rarity := range config.DashRarities {
-		u := protocol.Upgrade{Ability: protocol.Dash, Rarity: rarity}
-		if !p.Upgrades[u] {
-			pool = append(pool, option{protocol.Reward{Upgrade: u}, config.DashWeights[rarity]})
+	for _, ability := range []protocol.SkillID{protocol.Dash, protocol.BasicAttack} {
+		for _, rarity := range config.UpgradeRarities {
+			u := protocol.Upgrade{Ability: ability, Rarity: rarity}
+			if weight := config.UpgradeWeights[ability][rarity]; weight > 0 && !p.Upgrades[u] {
+				pool = append(pool, option{reward: protocol.Reward{Upgrade: u}, weight: weight})
+			}
+		}
+	}
+	// Each available rarity enters once. Resolve its skill only after drawing it.
+
+	if skills := config.UpgradeableSkills[p.Class]; len(skills) > 0 {
+		for _, rarity := range config.UpgradeRarities {
+			var targets []protocol.SkillID
+			for _, id := range skills {
+				if p.equipped(id) && !p.Upgrades[protocol.Upgrade{Ability: id, Rarity: rarity}] {
+					targets = append(targets, id)
+				}
+			}
+			if len(targets) > 0 && activeWeights[rarity] > 0 {
+				pool = append(pool, option{reward: protocol.Reward{Upgrade: protocol.Upgrade{Rarity: rarity}}, weight: activeWeights[rarity], targets: targets})
+			}
 		}
 	}
 	for i := range offer.Choices {
@@ -116,11 +138,13 @@ func (w *World) rollOffer(p *Player, fountain string) protocol.Offer {
 			n -= o.weight
 			if n < 0 {
 				offer.Choices[i] = o.reward
-				if j >= regular {
-					pool = pool[:regular]
+				if len(o.targets) > 0 {
+					offer.Choices[i].Upgrade.Ability = o.targets[rng.Intn(len(o.targets))]
+					pool = slices.DeleteFunc(pool, func(other option) bool { return len(other.targets) > 0 })
+				} else if ability := o.reward.Upgrade.Ability; ability != "" {
+					pool = slices.DeleteFunc(pool, func(other option) bool { return other.reward.Upgrade.Ability == ability })
 				} else {
-					pool = append(pool[:j], pool[j+1:]...)
-					regular--
+					pool = slices.Delete(pool, j, j+1)
 				}
 				break
 			}
@@ -137,6 +161,8 @@ func (w *World) inCombat() bool {
 	}
 	return false
 }
+
+func (w *World) syncRewardLocks() { w.Dungeon.SetRewardLocks(w.waitingForReward()) }
 
 func (w *World) waitingForReward() bool {
 	if w.Victory || w.Defeat {
@@ -166,6 +192,7 @@ func (w *World) ActivateFountain(id protocol.EntityID) error {
 			return fmt.Errorf("this player has already used the fountain")
 		}
 		p.Offer = w.rollOffer(p, f.ID)
+		w.syncRewardLocks()
 		return nil
 	}
 	return fmt.Errorf("move closer to the fountain")
@@ -195,8 +222,12 @@ func (w *World) ChooseUpgrade(id protocol.EntityID, action protocol.Action) erro
 		switch reward.Stat {
 		case "":
 			u := reward.Upgrade
-			if u.Ability != protocol.Dash || config.DashWeights[u.Rarity] == 0 || p.Upgrades[u] {
-				return fmt.Errorf("invalid dash upgrade")
+			weights := config.UpgradeWeights[u.Ability]
+			if slices.Contains(config.UpgradeableSkills[p.Class], u.Ability) && p.equipped(u.Ability) {
+				weights = config.BasicWeights
+			}
+			if weights[u.Rarity] <= 0 || p.Upgrades[u] {
+				return fmt.Errorf("invalid upgrade")
 			}
 			p.Upgrades[u] = true
 		case "health":
@@ -217,6 +248,7 @@ func (w *World) ChooseUpgrade(id protocol.EntityID, action protocol.Action) erro
 	p.RewardHistory = append(p.RewardHistory, reward)
 	p.Used[p.Offer.Fountain] = true
 	p.Offer = protocol.Offer{}
+	w.syncRewardLocks()
 	w.emit(protocol.Event{Kind: protocol.EventFountain, PlayerID: id, Text: p.Name + " gained a level"})
 	return nil
 }

@@ -49,17 +49,17 @@ func (d *Dungeon) placeProps() {
 	}
 	for _, room := range d.Rooms {
 		b := room.Bounds
-		if room.Final {
+		if room.Role == RoleFinal {
 			d.Props = append(d.Props, Prop{Kind: Throne, Position: protocol.Vec2{Y: b.Max.Y - 1.05}, Half: protocol.Vec2{X: 1.95, Y: 1.09}})
 		}
 		for _, side := range []float32{-1, 1} {
-			if room.Final {
+			if room.Role == RoleFinal {
 				round(Brazier, side*2.45, b.Max.Y-2.37, .35)
 			}
 			for _, end := range []float32{-1, 1} {
 				depth := end * (b.Max.Y - b.Min.Y)
 				round(Brazier, side*(b.Max.X-.81), b.Center().Y+depth*.255, .35)
-				if room.ID == "hall" || room.ID == "gallery" || room.Final {
+				if room.ID == "hall" || room.ID == "gallery" || room.Role == RoleFinal {
 					round(Cage, side*(b.Max.X-1.2), b.Center().Y+depth*.413, .42)
 				}
 			}
@@ -68,7 +68,7 @@ func (d *Dungeon) placeProps() {
 					tomb(side*(3.45+float32(j)*2.2), b.Max.Y-1.44, 0)
 				}
 			}
-			if room.ID == "start" || room.ID == "crypt" || room.Final {
+			if room.Role == RoleStart || room.ID == "crypt" || room.Role == RoleFinal {
 				tomb(side*(b.Max.X-1.27), b.Center().Y, .09*side)
 			}
 		}

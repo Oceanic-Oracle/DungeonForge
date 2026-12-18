@@ -126,7 +126,7 @@ func TestReviewFinalOutcome(t *testing.T) {
 		room.Visited = true
 		p.Position = room.Bounds.Center()
 		p.Resources.HP = hp
-		e := &Enemy{ID: 40, RoomID: room.ID, HP: 6, NextBurn: config.FixedDelta, BurnUntil: 4, Burner: p.ID}
+		e := &Enemy{ID: 40, RoomID: room.ID, HP: 6, NextBurn: 1, BurnRemaining: 4, BurnUntil: 4, Burner: p.ID}
 		w.Enemies[e.ID] = e
 		w.spawnProjectile(protocol.Arrow, 41, true, p.Position, protocol.Vec2{Y: 1}, 15, 15, .18, 2)
 		w.DrainEvents()

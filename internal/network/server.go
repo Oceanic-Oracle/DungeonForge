@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"dungeonforge/internal/dungeon"
 	"dungeonforge/internal/protocol"
 	"github.com/quic-go/quic-go"
 )
@@ -22,15 +23,17 @@ const (
 )
 
 type command struct {
-	kind    commandKind
-	id      protocol.EntityID
-	request protocol.Message
-	input   protocol.Input
-	action  protocol.Action
-	result  chan protocol.Message
+	prepared *party
+	kind     commandKind
+	id       protocol.EntityID
+	request  protocol.Message
+	input    protocol.Input
+	action   protocol.Action
+	result   chan protocol.Message
 }
 
 type serverClient struct {
+	runID     uint64
 	id        protocol.EntityID
 	conn      quic.Connection
 	stream    quic.Stream
@@ -44,22 +47,33 @@ type serverClient struct {
 }
 
 type Server struct {
-	addr       string
-	seed       int64
-	rooms      map[protocol.EntityID]*party
-	membership map[protocol.EntityID]*party
-	nextLobby  protocol.EntityID
-	listener   *quic.Listener
-	commands   chan command
-	clients    map[protocol.EntityID]*serverClient
-	mu         sync.RWMutex
-	nextID     atomic.Uint64
-	cancel     context.CancelFunc
+	generated, autoSeed bool
+	nextSeed            atomic.Int64
+	loadTimeout         time.Duration
+	layout              dungeon.Layout
+	addr                string
+	seed                int64
+	rooms               map[protocol.EntityID]*party
+	membership          map[protocol.EntityID]*party
+	nextLobby           protocol.EntityID
+	listener            *quic.Listener
+	commands            chan command
+	clients             map[protocol.EntityID]*serverClient
+	mu                  sync.RWMutex
+	nextID              atomic.Uint64
+	cancel              context.CancelFunc
 }
 
 func NewServer(addr string, seed int64) *Server {
-	return &Server{addr: addr, seed: seed, rooms: make(map[protocol.EntityID]*party), membership: make(map[protocol.EntityID]*party), commands: make(chan command, 1024), clients: make(map[protocol.EntityID]*serverClient)}
+	return &Server{loadTimeout: 15 * time.Second, layout: dungeon.StandardLayout(), addr: addr, seed: seed, rooms: make(map[protocol.EntityID]*party), membership: make(map[protocol.EntityID]*party), commands: make(chan command, 1024), clients: make(map[protocol.EntityID]*serverClient)}
 }
+
+// UseGenerated selects the server mode before Listen.
+func (s *Server) UseGenerated(autoSeed bool) {
+	s.generated, s.autoSeed = true, autoSeed
+	s.nextSeed.Store(time.Now().UnixNano())
+}
+
 func (s *Server) Addr() string {
 	if s.listener == nil {
 		return s.addr
@@ -162,31 +176,80 @@ func (s *Server) handleConnection(ctx context.Context, conn quic.Connection) {
 		}
 		_ = conn.CloseWithError(0, "closed")
 	}()
+	request := func(req protocol.Message, prepared *party) protocol.Message {
+		result := make(chan protocol.Message, 1)
+		select {
+		case s.commands <- command{kind: commandLobby, id: id, request: req, result: result, prepared: prepared}:
+		case <-ctx.Done():
+			return reject("server closed")
+		}
+		select {
+		case reply := <-result:
+			return reply
+		case <-ctx.Done():
+			return reject("server closed")
+		}
+	}
+	var run uint64
 	for {
 		req, err := protocol.ReadMessage(stream)
 		if err != nil {
 			return
 		}
-		result := make(chan protocol.Message, 1)
-		select {
-		case s.commands <- command{kind: commandLobby, id: id, request: req, result: result}:
-		case <-ctx.Done():
+		if req.Kind == protocol.MessageReady {
 			return
 		}
-		var reply protocol.Message
-		select {
-		case reply = <-result:
-		case <-ctx.Done():
-			return
+		var prepared *party
+		if req.Kind == protocol.MessageCreate && req.Hello != nil && req.Hello.Protocol == protocol.Version && req.Lobby.Limit >= 1 && req.Lobby.Limit <= protocol.MaxParty {
+			prepared, err = s.prepareParty()
+			if err != nil {
+				if protocol.WriteMessage(stream, reject("Invalid dungeon: "+err.Error())) != nil {
+					return
+				}
+				continue
+			}
+		}
+		reply := request(req, prepared)
+		data := reply.Map
+		reply.Map = nil
+		if reply.Kind == protocol.MessageWelcome {
+			_ = stream.SetDeadline(time.Now().Add(s.loadTimeout))
 		}
 		if protocol.WriteMessage(stream, reply) != nil {
 			return
 		}
-		if reply.Kind == protocol.MessageWelcome {
-			break
+		if reply.Kind != protocol.MessageWelcome {
+			continue
 		}
+		run = reply.Welcome.RunID
+		for attempt := 0; ; attempt++ {
+			if protocol.WriteMessage(stream, protocol.Message{Kind: protocol.MessageMap, RunID: run, Map: data}) != nil {
+				return
+			}
+			ack, err := protocol.ReadMessage(stream)
+			if err != nil {
+				return
+			}
+			if ack.Kind != protocol.MessageReady || ack.RunID != run {
+				_ = protocol.WriteMessage(stream, reject("invalid run acknowledgement"))
+				return
+			}
+			if ack.MapHash == reply.Welcome.MapHash {
+				initial := request(ack, nil)
+				if protocol.WriteMessage(stream, initial) != nil || initial.Kind != protocol.MessageSnapshot {
+					return
+				}
+				break
+			}
+			if attempt == 1 {
+				_ = protocol.WriteMessage(stream, reject("map hash mismatch after retry"))
+				return
+			}
+		}
+		_ = stream.SetDeadline(time.Time{})
+		break
 	}
-	client := &serverClient{id: id, conn: conn, stream: stream, reliable: make(chan protocol.Message, 128), done: make(chan struct{})}
+	client := &serverClient{runID: run, id: id, conn: conn, stream: stream, reliable: make(chan protocol.Message, 128), done: make(chan struct{})}
 	client.lastSeen.Store(time.Now().UnixNano())
 	s.mu.Lock()
 	s.clients[id] = client
@@ -223,7 +286,7 @@ func (s *Server) reliableReader(client *serverClient) {
 			return
 		}
 		client.lastSeen.Store(time.Now().UnixNano())
-		if message.Kind == protocol.MessageAction && message.Action != nil && client.allowAction() {
+		if message.RunID == client.runID && message.Kind == protocol.MessageAction && message.Action != nil && client.allowAction() {
 			s.enqueue(command{kind: commandAction, id: client.id, action: *message.Action})
 		}
 	}
@@ -236,7 +299,7 @@ func (s *Server) datagramReader(ctx context.Context, client *serverClient) {
 			return
 		}
 		datagram, err := protocol.DecodeDatagram(data)
-		if err != nil || datagram.Input == nil {
+		if err != nil || datagram.RunID != client.runID || datagram.Input == nil {
 			continue
 		}
 		now := time.Now()
@@ -285,7 +348,7 @@ func (s *Server) processCommands(ctx context.Context) {
 			p := s.membership[command.id]
 			switch command.kind {
 			case commandLobby:
-				command.result <- s.lobbyRequest(command.id, command.request)
+				command.result <- s.admit(command.id, command.request, command.prepared)
 			case commandRemove:
 				s.leave(command.id)
 				s.forgetClient(command.id)
@@ -298,9 +361,9 @@ func (s *Server) processCommands(ctx context.Context) {
 					continue
 				}
 				if command.action.Kind == protocol.ActionStart {
-					if command.id == p.host && !p.started {
+					if command.id == p.host && !p.started && len(p.pending) == 0 {
 						p.started = true
-						p.world.Dungeon.Doors["start_out"].Closed = false
+						p.world.Dungeon.SetStartLocked(false)
 					}
 				} else {
 					_ = p.world.ApplyAction(command.id, command.action)
@@ -321,19 +384,24 @@ func (s *Server) forgetClient(id protocol.EntityID) {
 func (s *Server) broadcastEvents(p *party) {
 	for _, event := range p.world.DrainEvents() {
 		if event.TargetID != 0 {
-			s.sendTo(event.TargetID, protocol.Message{Kind: protocol.MessageEvent, Event: &event})
+			s.sendTo(event.TargetID, protocol.Message{RunID: p.meta.RunID, Kind: protocol.MessageEvent, Event: &event})
 		} else {
-			s.broadcast(p, protocol.Message{Kind: protocol.MessageEvent, Event: &event})
+			s.broadcast(p, protocol.Message{RunID: p.meta.RunID, Kind: protocol.MessageEvent, Event: &event})
 		}
 	}
 }
 
-func (s *Server) broadcastSnapshot(p *party) {
+func (p *party) snapshot() protocol.Snapshot {
 	snapshot := p.world.Snapshot()
+	snapshot.RunID = p.meta.RunID
 	if !p.started {
 		snapshot.WaitingHost = p.host
 		snapshot.LobbyLimit = p.limit
 	}
+	return snapshot
+}
+func (s *Server) broadcastSnapshot(p *party) {
+	snapshot := p.snapshot()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for id := range p.world.Players {

@@ -4,6 +4,7 @@ import (
 	"dungeonforge/internal/combat"
 	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
+	"math"
 )
 
 func (w *World) spawnProjectile(kind protocol.ProjectileKind, owner protocol.EntityID, hostile bool, position, direction protocol.Vec2, speed, damage, radius, life float32) *Projectile {
@@ -74,9 +75,13 @@ func (w *World) updateProjectiles(dt float32) {
 			continue
 		}
 		next := p.Position.Add(p.Velocity.Mul(dt))
-		if !w.Dungeon.LineClear(p.Position, next) {
-			delete(w.Projectiles, id)
-			continue
+		blocked := !w.Dungeon.LineClear(p.Position, next)
+		if blocked {
+			if p.Hostile {
+				delete(w.Projectiles, id)
+				continue
+			}
+			next = w.clipSegment(p.Position, next)
 		}
 		hit := false
 		if p.Hostile {
@@ -89,29 +94,109 @@ func (w *World) updateProjectiles(dt float32) {
 				break
 			}
 		} else {
-			for _, enemy := range w.Enemies {
-				if enemy.Dead || !combat.SegmentCircle(p.Position, next, enemy.Position, p.Radius+enemy.Radius) || (p.Kind == protocol.Arrow && !w.Dungeon.LineClear(next, enemy.Position)) {
-					continue
+			for {
+				enemy := w.firstContact(p, next)
+				if enemy == nil {
+					break
 				}
 				w.damageEnemy(enemy, p.Damage, p.OwnerID)
+				if p.BasicBolt {
+					w.boltHit(w.Players[p.OwnerID], enemy)
+				}
+				if owner := w.Players[p.OwnerID]; p.Pierce && p.FirstHit == nil && owner != nil && !owner.Dead {
+					p.FirstHit = enemy
+					p.Damage *= config.PierceDamage
+					continue
+				}
 				switch p.Kind {
 				case protocol.PowerArrow:
+					if p.SlowDuration > 0 {
+						enemy.SlowUntil = max(enemy.SlowUntil, w.Time+p.SlowDuration)
+					}
+					if p.SplashDamage > 0 {
+						center := enemy.Position
+						w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: protocol.PowerShot, Center: center, Radius: p.SplashRadius, Until: w.Time + .35}})
+						for _, other := range w.Enemies {
+							if other != enemy && !other.Dead && other.Position.Distance(center) <= p.SplashRadius && w.Dungeon.LineClear(center, other.Position) {
+								w.damageEnemy(other, p.SplashDamage, p.OwnerID)
+							}
+						}
+						// Keep the direct target for hunter AI regardless of map iteration order.
+						if owner := w.Players[p.OwnerID]; owner != nil {
+							owner.LastTarget = enemy.ID
+						}
+					}
 					enemy.Position = w.Dungeon.Move(enemy.Position, p.Velocity.Normalize().Mul(.9), enemy.Radius)
 				case protocol.FireBolt:
-					enemy.NextBurn = w.Time + 1
-					enemy.BurnUntil = w.Time + 4
-					enemy.Burner = p.OwnerID
+					w.ignite(p, enemy)
 				}
 				hit = true
 				break
 			}
 		}
-		if hit {
+		if hit || blocked {
 			delete(w.Projectiles, id)
 			continue
 		}
 		p.Position = next
 	}
+}
+
+func (w *World) ignite(p *Projectile, primary *Enemy) {
+	impact := protocol.Area{Skill: protocol.HolyFire, Center: primary.Position, Radius: p.SplashRadius, Until: w.Time + .35}
+	if p.SplashRadius > 0 {
+		w.Areas = append(w.Areas, zone{Area: impact})
+	}
+	for _, e := range w.Enemies {
+		if e.Dead || (e != primary && (p.SplashRadius == 0 || !w.insideArea(impact, e.Position))) {
+			continue
+		}
+		e.Burner, e.BurnRemaining = p.OwnerID, p.BurnCount
+		e.NextBurn = w.Tick + protocol.TickRate
+		e.BurnUntil = w.Time + float32(p.BurnCount)
+	}
+}
+
+// The endpoint is blocked. Keep only the reachable prefix of this segment.
+func (w *World) clipSegment(start, end protocol.Vec2) protocol.Vec2 {
+	lo, hi := start, end
+	for range 12 {
+		mid := lo.Add(hi).Mul(.5)
+		if w.Dungeon.LineClear(start, mid) {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return lo
+}
+
+// Compare circle entry distances, including overlapping targets at the muzzle.
+func (w *World) firstContact(p *Projectile, end protocol.Vec2) *Enemy {
+	d := end.Sub(p.Position)
+	dir := d.Normalize()
+	best := d.Length()
+	var first *Enemy
+	for _, e := range w.Enemies {
+		if e.Dead || e == p.FirstHit {
+			continue
+		}
+		offset := e.Position.Sub(p.Position)
+		r := p.Radius + e.Radius
+		along := offset.Dot(dir)
+		across := offset.Dot(dir.Perp())
+		if across*across > r*r || (along <= 0 && offset.Dot(offset) > r*r) {
+			continue
+		}
+		entry := max(float32(0), along-float32(math.Sqrt(float64(r*r-across*across))))
+		if entry > best || (entry == best && first != nil && e.ID >= first.ID) {
+			continue
+		}
+		if w.Dungeon.LineClear(p.Position.Add(dir.Mul(entry)), e.Position) {
+			first, best = e, entry
+		}
+	}
+	return first
 }
 
 func (w *World) updateTraps(dt float32) {
@@ -144,14 +229,17 @@ func (w *World) updateTraps(dt float32) {
 				}
 			}
 			if first != nil {
-				first.RootUntil = w.Time + 1.5
+				first.RootUntil = max(first.RootUntil, w.Time+t.RootDuration)
 				for _, e := range w.Enemies {
-					if e != first && !e.Dead && e.Position.Distance(t.Position) <= 2.5 && w.Dungeon.LineClear(t.Position, e.Position) {
-						e.SlowUntil = w.Time + 3
+					if e != first && !e.Dead && e.Position.Distance(t.Position) <= t.Radius && w.Dungeon.LineClear(t.Position, e.Position) {
+						e.SlowUntil = max(e.SlowUntil, w.Time+t.SlowDuration)
+						if t.RootAll {
+							e.RootUntil = max(e.RootUntil, w.Time+t.RootDuration)
+						}
 					}
 				}
 				triggered = true
-				w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: protocol.Snare, Center: t.Position, Radius: 2.5, Until: w.Time + .5}})
+				w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: protocol.Snare, Center: t.Position, Radius: t.Radius, Until: w.Time + .5}})
 			}
 		}
 		if triggered {

@@ -56,7 +56,15 @@ func TestDashRolls(t *testing.T) {
 // Find fountain IDs by real rolls.
 func collectDash(t *testing.T, class protocol.ClassID) (*World, *Player) {
 	t.Helper()
+	return collectUpgrades(t, class, protocol.Dash)
+}
+func collectUpgrades(t *testing.T, class protocol.ClassID, ability protocol.SkillID) (*World, *Player) {
+	t.Helper()
 	w, p := newTestWorld(t, class)
+	_, active := config.Classes[class].Abilities[ability]
+	if active {
+		p.Skills["Q"] = ability
+	}
 	w.Dungeon.Fountains = nil
 	for i, r := range []string{"Legendary", "Rare", "Common", "Epic"} {
 		pos := protocol.Vec2{X: float32(i*6 - 9), Y: 67}
@@ -68,7 +76,7 @@ func collectDash(t *testing.T, class protocol.ClassID) (*World, *Player) {
 				if p.Upgrades[o.Upgrade] {
 					t.Fatal("owned upgrade rolled")
 				}
-				if o.Upgrade.Rarity == r {
+				if o.Upgrade.Ability == ability && o.Upgrade.Rarity == r {
 					choice = k + 1
 				}
 			}
@@ -90,7 +98,7 @@ func collectDash(t *testing.T, class protocol.ClassID) (*World, *Player) {
 		if err := w.ApplyAction(p.ID, a); err != nil {
 			t.Fatal(err)
 		}
-		if w.ChooseUpgrade(p.ID, a) == nil || !p.Upgrades.Dash(r) || p.Level != 2+i {
+		if w.ChooseUpgrade(p.ID, a) == nil || !p.Upgrades[protocol.Upgrade{Ability: ability, Rarity: r}] || p.Level != 2+i {
 			t.Fatal(r, p.Level)
 		}
 		w.RemovePlayer(p.ID)
@@ -99,7 +107,7 @@ func collectDash(t *testing.T, class protocol.ClassID) (*World, *Player) {
 		}
 		p = w.Players[p.ID]
 	}
-	if len(w.Snapshot().Players[0].Upgrades) != 4 || len(p.Skills) > 0 {
+	if len(w.Snapshot().Players[0].Upgrades) != 4 || active && (len(p.Skills) != 1 || p.Skills["Q"] != ability) || !active && len(p.Skills) != 0 {
 		t.Fatal("lost upgrades")
 	}
 	fresh, q := newTestWorld(t, class)
@@ -113,7 +121,7 @@ func collectDash(t *testing.T, class protocol.ClassID) (*World, *Player) {
 
 func TestDashSingleUpgrades(t *testing.T) {
 	for class := range config.Classes {
-		for _, r := range config.DashRarities {
+		for _, r := range config.UpgradeRarities {
 			t.Run(string(class)+"/"+r, func(t *testing.T) {
 				w, p := newTestWorld(t, class)
 				grantDash(p, r)

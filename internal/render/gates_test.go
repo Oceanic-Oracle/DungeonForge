@@ -4,6 +4,7 @@ import (
 	"dungeonforge/internal/dungeon"
 	"dungeonforge/internal/protocol"
 	rl "github.com/gen2brain/raylib-go/raylib"
+	"slices"
 	"testing"
 )
 
@@ -22,12 +23,12 @@ func TestOpenGateWallClearance(t *testing.T) {
 			}
 			checked++
 			state := protocol.DoorState{ID: door.ID, Position: door.Position, Width: door.Width}
-			arch := modelTransform(worldPosition(door.Position, 0), v3(1, 1, 1), gateArchYaw(state))
+			arch := modelTransform(worldPosition(door.Position, 0), v3(1, 1, 1), gateArchYaw(d, state))
 			end := rl.Vector3Transform(v3(0, 0, -gateRecessLength), arch)
 			if abs32(abs32(end.Z-center)-length/2) > .001 {
 				t.Errorf("%s recess does not join corridor", door.ID)
 			}
-			for _, leaf := range gateTransforms(state, 1) {
+			for _, leaf := range gateTransforms(d, state, 1) {
 				tip := rl.Vector3Transform(v3(2, 0, 0), leaf)
 				if abs32(tip.Z-center) < length/2+.424 {
 					t.Errorf("%s intersects next pillar", door.ID)
@@ -43,16 +44,44 @@ func TestOpenGateWallClearance(t *testing.T) {
 	}
 }
 
+func TestReorderedLightingAndExit(t *testing.T) {
+	l := dungeon.StandardLayout()
+	gate := l.Doors["start_out"]
+	delete(l.Doors, gate.ID)
+	gate.ID = "arch"
+	l.Doors[gate.ID] = gate
+	l.Rooms[0].DoorIDs = []string{gate.ID}
+	l.Transitions[0].Exit = gate.ID
+	slices.Reverse(l.Rooms)
+	d, err := l.NewDungeon()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gateArchYaw(d, protocol.DoorState{ID: gate.ID}) == 0 {
+		t.Fatal("renamed gate faces the wrong way")
+	}
+	for _, room := range d.Route() {
+		if !room.Visited && darkEntrance(d) != room.Bounds.Min.Y {
+			t.Fatalf("wrong light boundary at %s", room.ID)
+		}
+		room.Visited = true
+	}
+	if darkEntrance(d) != 0 {
+		t.Fatal("darkness remains after final visit")
+	}
+}
+
 func TestGateSweep(t *testing.T) {
+	layout := dungeon.Standard()
 	for id, dir := range map[string]float32{"hall_in": -1, "hall_out": 1} {
 		d := protocol.DoorState{ID: id, Width: 4}
-		for _, tr := range gateTransforms(d, 1) {
+		for _, tr := range gateTransforms(layout, d, 1) {
 			tip := rl.Vector3Transform(v3(2, 0, 0), tr)
 			if tip.Z*dir < 1.99 {
 				t.Errorf("%s swung into arena: %+v", id, tip)
 			}
 		}
-		for _, tr := range gateTransforms(d, 0) {
+		for _, tr := range gateTransforms(layout, d, 0) {
 			if rl.Vector3Length(rl.Vector3Transform(v3(2, 0, 0), tr)) > .001 {
 				t.Errorf("%s leaves do not meet", id)
 			}

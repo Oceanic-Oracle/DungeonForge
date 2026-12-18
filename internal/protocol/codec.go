@@ -50,7 +50,10 @@ func EncodeDatagram(datagram Datagram) ([]byte, error) {
 	// one QUIC datagram regardless of how large the snapshot schema grows.
 	var payload any = datagram
 	if datagram.Input != nil && datagram.Snapshot == nil && datagram.Fragment == nil {
-		payload = struct{ Input *Input }{datagram.Input}
+		payload = struct {
+			RunID uint64
+			Input *Input
+		}{datagram.RunID, datagram.Input}
 	}
 	if err := gob.NewEncoder(&raw).Encode(payload); err != nil {
 		return nil, err

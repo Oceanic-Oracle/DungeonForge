@@ -1,22 +1,32 @@
 package simulation
 
 import (
+	"dungeonforge/internal/combat"
 	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
+	"math"
 )
 
 type zone struct {
 	protocol.Area
-	owner          protocol.EntityID
-	next, interval float32
+	nextVolley         uint64
+	remaining          int
+	damage, lastDamage float32
+	owner              protocol.EntityID
+	next, interval     float32
+	healing            float32
 }
 
 func (w *World) immune(p *Player) bool {
 	return p.ControlImmuneUntil > w.Time || p.AvatarUntil > w.Time || w.sanctified(p)
 }
+func (w *World) insideArea(a protocol.Area, pos protocol.Vec2) bool {
+	return pos.Distance(a.Center) <= a.Radius && w.Dungeon.LineClear(a.Center, pos)
+}
+
 func (w *World) sanctified(p *Player) bool {
 	for _, a := range w.Areas {
-		if a.Skill == protocol.Sanctuary && a.Until > w.Time && p.Position.Distance(a.Center) <= a.Radius {
+		if a.Skill == protocol.Sanctuary && w.insideArea(a.Area, p.Position) {
 			return true
 		}
 	}
@@ -37,61 +47,86 @@ func (e *Enemy) interrupt() {
 }
 
 func (w *World) applySkill(p *Player, id protocol.SkillID, dir, point protocol.Vec2) {
-	area := func(pos protocol.Vec2, radius, duration, interval float32) {
-		w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: id, Center: pos, Direction: dir, Radius: radius, Until: w.Time + duration}, owner: p.ID, next: w.Time + interval, interval: interval})
+	stats := config.SkillStats(id, config.Classes[p.Class].Abilities[id], p.Upgrades)
+	w.applySkillStats(p, id, dir, point, stats)
+}
+
+func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point protocol.Vec2, a config.Ability) {
+	area := func(pos protocol.Vec2, radius, duration float32) {
+		w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: id, Center: pos, Direction: dir, Radius: radius, Until: w.Time + duration}, owner: p.ID})
+	}
+
+	visible := func(pos protocol.Vec2) bool {
+		return pos.Distance(p.Position) <= a.Radius && w.Dungeon.LineClear(p.Position, pos)
 	}
 	switch id {
 	case protocol.Cleave, protocol.Shout, protocol.Wave:
-		radius := float32(5)
-		if id == protocol.Cleave {
-			radius = 3.5
+		if id == protocol.Cleave && a.Legendary {
+			// A directionless cleave draws a full circle in both renderers.
+			dir = protocol.Vec2{}
 		}
-		area(p.Position, radius, .55, 0)
+		area(p.Position, a.Radius, .55)
 		if id == protocol.Shout {
-			p.HasteUntil = w.Time + 4
-		}
-		if id == protocol.Wave {
 			for _, ally := range w.Players {
-				if !ally.Dead && ally.Position.Distance(p.Position) <= radius {
-					ally.SlowUntil = 0
-					ally.RootedUntil = 0
+				if ally == p || (a.Legendary && !ally.Dead && visible(ally.Position)) {
+					ally.HasteUntil = max(ally.HasteUntil, w.Time+a.Duration)
 				}
 			}
 		}
+		if id == protocol.Wave {
+			for _, ally := range w.Players {
+				if !ally.Dead && visible(ally.Position) {
+					ally.SlowUntil, ally.RootedUntil = 0, 0
+				}
+			}
+		}
+		hits := 0
 		for _, e := range w.Enemies {
-			delta := e.Position.Sub(p.Position)
-			if e.Dead || delta.Length() > radius || !w.Dungeon.LineClear(p.Position, e.Position) {
+			if e.Dead || !visible(e.Position) {
 				continue
 			}
+			delta := e.Position.Sub(p.Position)
 			switch id {
 			case protocol.Cleave:
-				if delta.Dot(dir) >= 0 {
-					w.damageEnemy(e, 45, p.ID)
+				if a.Legendary || delta.Dot(dir) >= 0 {
+					w.damageEnemy(e, a.Damage, p.ID)
+					hits++
 				}
 			case protocol.Shout:
 				e.interrupt()
 				e.State = "stunned"
-				e.StateLeft = 1.5
+				e.StateLeft = max(e.StateLeft, a.Stun)
 				e.Taunter = p.ID
 				e.TauntUntil = w.Time + 5
 				e.TargetID = p.ID
 			case protocol.Wave:
 				e.interrupt()
-				w.damageEnemy(e, 40, p.ID)
+				w.damageEnemy(e, a.Damage, p.ID)
+				if !e.Dead && a.Stun > 0 {
+					e.State = "stunned"
+					e.StateLeft = max(e.StateLeft, a.Stun)
+				}
 				e.Position = w.Dungeon.Move(e.Position, delta.Normalize().Mul(3), e.Radius)
 			}
 		}
+		if hits >= 2 && a.Refund > 0 {
+			p.Resources.Mana = min(p.Resources.MaxMana, p.Resources.Mana+a.Refund)
+		}
 	case protocol.Aegis:
 		p.SlowUntil = 0
-		area(p.Position, 4, .6, 0)
+		area(p.Position, a.Radius, .6)
 		for _, ally := range w.Players {
-			if !ally.Dead && ally.Position.Distance(p.Position) <= 4 {
-				ally.ShieldUntil = w.Time + 4
+			if !ally.Dead && (ally == p || visible(ally.Position)) {
+				ally.ShieldUntil = max(ally.ShieldUntil, w.Time+a.Duration)
+				if a.Legendary {
+					ally.SlowUntil, ally.RootedUntil = 0, 0
+				}
 			}
 		}
 	case protocol.Avatar:
-		p.AvatarUntil = w.Time + 10
-		p.TemporaryHP = 40
+		p.AvatarExtensions = 0
+		p.AvatarUntil = w.Time + a.Duration
+		p.TemporaryHP = a.TemporaryHP
 		p.SlowUntil, p.RootedUntil = 0, 0
 	case protocol.PowerShot, protocol.HolyFire:
 		origin, h := weaponMuzzle(p.Position, dir, p.Class)
@@ -99,9 +134,12 @@ func (w *World) applySkill(p *Player, id protocol.SkillID, dir, point protocol.V
 			origin = p.Position
 		}
 		if id == protocol.PowerShot {
-			w.spawnProjectile(protocol.PowerArrow, p.ID, false, origin, dir, 22, 50, .28, 3).Height = h
+			arrow := w.spawnProjectile(protocol.PowerArrow, p.ID, false, origin, dir, a.ProjectileSpeed, a.Damage, .28, 3)
+			arrow.Height = h
+			arrow.SlowDuration, arrow.SplashRadius, arrow.SplashDamage = a.SlowDuration, a.Radius, a.SplashDamage
 		} else {
-			w.spawnProjectile(protocol.FireBolt, p.ID, false, origin, dir, 17, 30, .21, 3).Height = h
+			bolt := w.spawnProjectile(protocol.FireBolt, p.ID, false, origin, dir, a.ProjectileSpeed, a.Damage, .21, 3)
+			bolt.Height, bolt.BurnCount, bolt.SplashRadius = h, a.Count, a.Radius
 		}
 	case protocol.Snare:
 		var oldest *Trap
@@ -118,15 +156,24 @@ func (w *World) applySkill(p *Player, id protocol.SkillID, dir, point protocol.V
 			delete(w.Traps, oldest.ID)
 		}
 		key := w.newID()
-		w.Traps[key] = &Trap{ID: key, OwnerID: p.ID, Position: p.Position, Life: 15}
+		w.Traps[key] = &Trap{ID: key, OwnerID: p.ID, Position: p.Position, Life: a.Duration, Radius: a.Radius, RootDuration: a.RootDuration, SlowDuration: a.SlowDuration, RootAll: a.Legendary}
 	case protocol.Rain:
-		area(point, 3.5, 4, .5)
+		w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: id, Center: point, Radius: a.Radius, Until: w.Time + a.Duration, StrongFinal: a.Legendary}, owner: p.ID, nextVolley: w.Tick + config.VolleyTicks, remaining: a.Count, damage: a.Damage, lastDamage: a.LastDamage})
 	case protocol.Hunters:
-		w.summon(p, dir)
+		w.summonArchers(p, dir, a)
 	case protocol.Heal:
-		area(point, 1, .65, 0)
+		area(point, 1, .65)
 	case protocol.Sanctuary:
-		area(point, 5, 8, 1)
+		z := zone{Area: protocol.Area{Skill: id, Center: point, Radius: a.Radius, Until: w.Time + a.Duration}, owner: p.ID, nextVolley: w.Tick + protocol.TickRate, remaining: a.Count, damage: a.Damage, healing: a.Healing}
+		w.Areas = append(w.Areas, z)
+		if a.Legendary {
+			for _, ally := range w.Players {
+				if !ally.Dead && w.insideArea(z.Area, ally.Position) {
+					ally.Resources.Mana = min(ally.Resources.MaxMana, ally.Resources.Mana+a.ManaBonus)
+					ally.ShieldUntil = max(ally.ShieldUntil, w.Time+a.ShieldDuration)
+				}
+			}
+		}
 	}
 }
 
@@ -137,39 +184,52 @@ func (w *World) updateSkills(dt float32) {
 		}
 	}
 	for _, e := range w.Enemies {
-		if !e.Dead && e.NextBurn > 0 && w.Time+.0001 >= e.NextBurn {
-			w.damageEnemy(e, 6, e.Burner)
-			e.NextBurn++
-			if e.NextBurn > e.BurnUntil+.0001 {
-				e.NextBurn = 0
-			}
+		if !e.Dead && e.BurnRemaining > 0 && w.Tick >= e.NextBurn {
+			w.damageEnemy(e, config.BurnDamage, e.Burner)
+			e.BurnRemaining--
+			e.NextBurn += protocol.TickRate
 		}
 	}
 	keep := w.Areas[:0]
 	for _, a := range w.Areas {
 		if a.Skill == protocol.Sanctuary {
 			for _, p := range w.Players {
-				if p.Dead || p.Position.Distance(a.Center) > a.Radius {
+				if p.Dead || !w.insideArea(a.Area, p.Position) {
 					continue
 				}
 				p.SlowUntil, p.RootedUntil, p.StunnedUntil = 0, 0, 0
-				if w.Time+.0001 >= a.next {
-					p.Resources.HP = min(p.Resources.MaxHP, p.Resources.HP+6)
+				if w.Tick >= a.nextVolley {
+					p.Resources.HP = min(p.Resources.MaxHP, p.Resources.HP+a.healing)
 				}
 			}
 		}
-		if a.interval > 0 && w.Time+.0001 >= a.next {
-			damage := float32(10)
-			if a.Skill == protocol.Sanctuary {
-				damage = 5
-			}
-			for _, e := range w.Enemies {
-				if a.Skill == protocol.Dash {
-					if !e.Dead && w.onDashPath(a.Path, e.Position) {
-						w.damageEnemy(e, config.TrailDamage, a.owner)
+		if a.Skill == protocol.Rain || a.Skill == protocol.Sanctuary {
+			if w.Tick >= a.nextVolley {
+				damage := a.damage
+				if a.Skill == protocol.Rain && a.remaining == 1 {
+					damage = a.lastDamage
+				}
+				for _, e := range w.Enemies {
+					if !e.Dead && w.insideArea(a.Area, e.Position) {
+						w.damageEnemy(e, damage, a.owner)
 					}
-				} else if !e.Dead && e.Position.Distance(a.Center) <= a.Radius {
-					w.damageEnemy(e, damage, a.owner)
+				}
+				if a.Skill == protocol.Rain {
+					a.nextVolley += config.VolleyTicks
+				} else {
+					a.nextVolley += protocol.TickRate
+				}
+				a.remaining--
+			}
+			if a.remaining > 0 {
+				keep = append(keep, a)
+			}
+			continue
+		}
+		if a.Skill == protocol.Dash && w.Time+.0001 >= a.next {
+			for _, e := range w.Enemies {
+				if !e.Dead && w.onDashPath(a.Path, e.Position) {
+					w.damageEnemy(e, config.TrailDamage, a.owner)
 				}
 			}
 			a.next += a.interval
@@ -183,10 +243,38 @@ func (w *World) updateSkills(dt float32) {
 }
 
 func (w *World) summon(p *Player, dir protocol.Vec2) {
-	for _, side := range []float32{-1, 1} {
-		id := w.newID()
-		pos := w.Dungeon.Move(p.Position, dir.Perp().Mul(side*1.35), config.PlayerRadius)
-		w.Ghosts[id] = &Player{ID: id, Owner: p.ID, Class: protocol.Ranger, Side: side, Position: pos, Aim: dir, Expires: w.Time + 10, Resources: protocol.Resources{HP: 30, MaxHP: 30}}
+	w.summonArchers(p, dir, config.SkillStats(protocol.Hunters, config.Classes[p.Class].Abilities[protocol.Hunters], p.Upgrades))
+}
+
+func (w *World) summonArchers(p *Player, dir protocol.Vec2, a config.Ability) {
+	if dir == (protocol.Vec2{}) {
+		dir = protocol.Vec2{Y: 1}
+	}
+	offsets := []protocol.Vec2{dir.Perp().Mul(-1), dir.Perp(), dir.Mul(-1)}
+	for i := 0; i < 16; i++ {
+		offsets = append(offsets, combat.Rotate(dir, float32(i)*math.Pi/8))
+	}
+	spawned := 0
+	for _, distance := range []float32{1.35, 2.6, 3.8} {
+	candidates:
+		for _, offset := range offsets {
+			pos := w.Dungeon.Move(p.Position, offset.Mul(distance), config.PlayerRadius)
+			if pos.Distance(p.Position) < 2*config.PlayerRadius || !w.Dungeon.CanOccupy(pos, config.PlayerRadius) || !w.Dungeon.LineClear(p.Position, pos) {
+				continue
+			}
+			for _, g := range w.Ghosts {
+				if pos.Distance(g.Position) < 2*config.PlayerRadius {
+					continue candidates
+				}
+			}
+			id := w.newID()
+			side := []float32{-1, 1, -1.5}[spawned]
+			w.Ghosts[id] = &Player{ID: id, Owner: p.ID, Class: protocol.Ranger, Side: side, Position: pos, Aim: dir, Expires: w.Time + a.Duration, ShotDamage: a.Damage, Resources: protocol.Resources{HP: a.ArcherHP, MaxHP: a.ArcherHP}}
+			spawned++
+			if spawned == a.Count {
+				return
+			}
+		}
 	}
 }
 
@@ -264,7 +352,7 @@ func (w *World) updateGhosts(dt float32) {
 			if !w.Dungeon.LineClear(origin, target.Position) {
 				continue
 			}
-			w.spawnProjectile(protocol.Arrow, g.ID, false, origin, target.Position.Sub(origin), def.ProjectileSpeed, def.AttackDamage*.5, .18, 3).Height = h
+			w.spawnProjectile(protocol.Arrow, g.ID, false, origin, target.Position.Sub(origin), def.ProjectileSpeed, g.ShotDamage, .18, 3).Height = h
 			g.AttackCooldown = def.AttackCooldown
 		}
 		g.AttackPending = g.AttackCooldown > 0

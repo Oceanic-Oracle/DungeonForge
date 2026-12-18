@@ -1,0 +1,104 @@
+package simulation
+
+import (
+	"dungeonforge/internal/config"
+	"dungeonforge/internal/protocol"
+	"sort"
+)
+
+func advance(count *int, period int) bool {
+	*count = (*count + 1) % period
+	return *count == 0
+}
+
+func (w *World) swing(p *Player, damage float32) {
+	var targets []*Enemy
+	for _, e := range w.Enemies {
+		offset := e.Position.Sub(p.Position)
+		if !e.Dead && offset.Length() <= p.AttackRange+e.Radius && offset.Normalize().Dot(p.AttackAim) > .25 && w.Dungeon.LineClear(p.Position, e.Position) {
+			targets = append(targets, e)
+		}
+	}
+	if len(targets) == 0 {
+		return
+	}
+	if p.Upgrades.Basic("Rare") && advance(&p.BasicProgress.Rare, config.SwordCritEvery) {
+		damage *= config.SwordCrit
+	}
+	for _, e := range targets {
+		w.damageEnemy(e, damage, p.ID)
+		if e.Dead && p.AvatarUntil > w.Time && p.AvatarExtensions < config.AvatarExtensionLimit && p.Upgrades[protocol.Upgrade{Ability: protocol.Avatar, Rarity: "Legendary"}] {
+			p.AvatarUntil++
+			p.AvatarExtensions++
+		}
+	}
+	if p.Upgrades.Basic("Epic") && advance(&p.BasicProgress.Epic, config.SwordHealEvery) {
+		w.basicHeal(p, config.SwordHeal)
+	}
+	if p.Upgrades.Basic("Legendary") && advance(&p.BasicProgress.Legendary, config.SwordWaveEvery) {
+		w.swordWave(p)
+	}
+}
+
+func (w *World) swordWave(p *Player) {
+	length := float32(config.SwordWaveLength)
+	end := p.Position.Add(p.AttackAim.Mul(length))
+	if !w.Dungeon.LineClear(p.Position, end) {
+		end = w.clipSegment(p.Position, end)
+		length = end.Distance(p.Position)
+	}
+	w.basicBeam(p.Position, end, config.SwordWaveRadius)
+	for _, e := range w.Enemies {
+		delta := e.Position.Sub(p.Position)
+		along := delta.Dot(p.AttackAim)
+		side := delta.Dot(p.AttackAim.Perp())
+		if !e.Dead && along >= 0 && along <= length && side >= -config.SwordWaveRadius && side <= config.SwordWaveRadius && w.Dungeon.LineClear(p.Position, e.Position) {
+			w.damageEnemy(e, config.SwordWaveDamage, p.ID)
+		}
+	}
+}
+
+func (w *World) basicBeam(from, to protocol.Vec2, radius float32) {
+	w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: protocol.BasicAttack, Path: []protocol.Vec2{from, to}, Radius: radius, Until: w.Time + .35}})
+}
+
+func (w *World) basicHeal(p *Player, hp float32) {
+	p.Resources.HP = min(p.Resources.MaxHP, p.Resources.HP+hp)
+	w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: protocol.Heal, Center: p.Position, Radius: .85, Until: w.Time + .45}})
+}
+
+func (w *World) boltHit(p *Player, first *Enemy) {
+	if p == nil || p.Dead {
+		return
+	}
+	if p.Upgrades.Basic("Rare") {
+		p.Resources.Mana = min(p.Resources.MaxMana, p.Resources.Mana+config.BoltMana)
+		w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: protocol.Aegis, Center: p.Position, Radius: .7, Until: w.Time + .3}})
+	}
+	if p.Upgrades.Basic("Epic") && advance(&p.BasicProgress.Epic, config.BoltHealEvery) {
+		if target, _ := w.healTargets(p, 8); target != nil {
+			w.basicHeal(target, config.BoltHeal)
+		}
+	}
+	if !p.Upgrades.Basic("Legendary") {
+		return
+	}
+	var targets []*Enemy
+	for _, e := range w.Enemies {
+		if e != first && !e.Dead && first.Position.Distance(e.Position) <= config.BoltChainRange && w.Dungeon.LineClear(first.Position, e.Position) {
+			targets = append(targets, e)
+		}
+	}
+	sort.Slice(targets, func(i, j int) bool {
+		a, b := targets[i], targets[j]
+		da, db := first.Position.Distance(a.Position), first.Position.Distance(b.Position)
+		if da == db {
+			return a.ID < b.ID
+		}
+		return da < db
+	})
+	for _, e := range targets[:min(len(targets), config.BoltChainTargets)] {
+		w.basicBeam(first.Position, e.Position, 0)
+		w.damageEnemy(e, config.BoltChainDamage, p.ID)
+	}
+}

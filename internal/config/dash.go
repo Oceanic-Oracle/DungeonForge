@@ -18,7 +18,7 @@ const (
 	DashPathRadius        = .9
 )
 
-var DashRarities = [...]string{"Common", "Rare", "Epic", "Legendary"}
+var UpgradeRarities = [...]string{"Common", "Rare", "Epic", "Legendary"}
 var DashWeights = map[string]int{"Common": 24, "Rare": 14, "Epic": 8, "Legendary": 4}
 
 func DashStats(class protocol.ClassID, upgrades protocol.Upgrades) (mana, cooldown float32) {

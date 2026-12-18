@@ -34,16 +34,17 @@ type Room struct {
 	Name    string
 	Bounds  Rect
 	State   string
-	Final   bool
+	Role    RoomRole
 	Spawns  []Spawn
 	DoorIDs []string
 }
 
 type Door struct {
-	ID       string
-	Position protocol.Vec2
-	Width    float32
-	Closed   bool
+	ID           string
+	Position     protocol.Vec2
+	Width        float32
+	Closed       bool
+	rewardLocked bool
 }
 
 type Fountain struct {
@@ -53,15 +54,16 @@ type Fountain struct {
 }
 
 type Dungeon struct {
-	Props     []Prop
-	Rooms     []*Room
-	Corridors []Rect
-	Doors     map[string]*Door
-	Fountains []Fountain
-	Start     protocol.Vec2
+	Transitions []Transition
+	Props       []Prop
+	Rooms       []*Room
+	Corridors   []Rect
+	Doors       map[string]*Door
+	Fountains   []Fountain
+	Start       protocol.Vec2
 }
 
-func Standard() *Dungeon {
+func buildStandard() *Dungeon {
 	d := &Dungeon{Doors: make(map[string]*Door)}
 	// Place rooms in travel order. Spawn coordinates are offsets from the room center.
 	addRoom := func(id protocol.RoomID, name string, halfWidth, halfDepth float32) *Room {
@@ -76,13 +78,14 @@ func Standard() *Dungeon {
 		return r
 	}
 	start := addRoom("start", "Приют", 8, 6)
+	start.Role = RoleStart
 	start.Visited = true
 	start.DoorIDs = []string{"start_out"}
 	d.addDoor("start_out", start.Bounds.Max.Y, false)
-	battle := func(id protocol.RoomID, name string, width, depth float32, spawns ...Spawn) {
+	battle := func(role RoomRole, id protocol.RoomID, name string, width, depth float32, spawns ...Spawn) {
 		r := addRoom(id, name, width, depth)
 		r.State = RoomIdle
-		r.Final = id == "throne"
+		r.Role = role
 		r.Spawns = spawns
 		for i := range spawns {
 			spawns[i].Position = spawns[i].Position.Add(r.Bounds.Center())
@@ -92,7 +95,7 @@ func Standard() *Dungeon {
 		d.addDoor(in, r.Bounds.Min.Y, false)
 		n := len(d.Fountains) + 1
 		var pos protocol.Vec2
-		if r.Final {
+		if r.Role == RoleFinal {
 			pos = protocol.Vec2{X: 5, Y: r.Bounds.Max.Y - 3}
 		} else {
 			d.addDoor(out, r.Bounds.Max.Y, true)
@@ -101,7 +104,9 @@ func Standard() *Dungeon {
 			if n > 1 {
 				spring = protocol.RoomID(fmt.Sprintf("fountain_%d", n))
 			}
-			pos = addRoom(spring, "Тихий источник", 7, 6).Bounds.Center()
+			rest := addRoom(spring, "Тихий источник", 7, 6)
+			rest.Role = RoleRest
+			pos = rest.Bounds.Center()
 		}
 		d.Fountains = append(d.Fountains, Fountain{ID: fmt.Sprintf("fountain_%d", n), Position: pos})
 	}
@@ -110,13 +115,29 @@ func Standard() *Dungeon {
 		return Spawn{Kind: kind, Position: protocol.Vec2{X: x, Y: y}}
 	}
 	elite := func(kind protocol.EnemyKind, x, y float32) Spawn { s := mob(kind, x, y); s.Elite = true; return s }
-	battle("warrior", "Караульная", 9, 8, mob(warrior, 0, 2))
-	battle("archer", "Стрельбище", 10, 9, mob(archer, 0, 4))
-	battle("cleric", "Часовня", 9, 8, mob(cleric, 0, 3))
-	battle("hall", "Зал костей", 9, 8, mob(warrior, -3, 1), mob(warrior, 3, 3), mob(archer, 0, 5))
-	battle("gallery", "Галерея стрел", 10, 9, mob(warrior, -2, -2), mob(warrior, 2, 0), mob(archer, -5, 4), mob(archer, 5, 5), mob(cleric, 0, 6))
-	battle("crypt", "Склеп", 10, 9, mob(warrior, -4, -2), mob(warrior, 4, 0), mob(archer, -5, 5), mob(archer, 5, 5), mob(cleric, 0, 6))
-	battle("throne", "Тронный зал", 12, 11, elite(warrior, -5, -3), elite(warrior, 5, -3), elite(archer, -6, 5), elite(archer, 6, 5), elite(archer, 0, 7), elite(cleric, 0, 2))
+	battle(RoleCombat, "warrior", "Караульная", 9, 8, mob(warrior, 0, 2))
+	battle(RoleCombat, "archer", "Стрельбище", 10, 9, mob(archer, 0, 4))
+	battle(RoleCombat, "cleric", "Часовня", 9, 8, mob(cleric, 0, 3))
+	battle(RoleCombat, "hall", "Зал костей", 9, 8, mob(warrior, -3, 1), mob(warrior, 3, 3), mob(archer, 0, 5))
+	battle(RoleCombat, "gallery", "Галерея стрел", 10, 9, mob(warrior, -2, -2), mob(warrior, 2, 0), mob(archer, -5, 4), mob(archer, 5, 5), mob(cleric, 0, 6))
+	battle(RoleCombat, "crypt", "Склеп", 10, 9, mob(warrior, -4, -2), mob(warrior, 4, 0), mob(archer, -5, 5), mob(archer, 5, 5), mob(cleric, 0, 6))
+	battle(RoleFinal, "throne", "Тронный зал", 12, 11, elite(warrior, -5, -3), elite(warrior, 5, -3), elite(archer, -6, 5), elite(archer, 6, 5), elite(archer, 0, 7), elite(cleric, 0, 2))
+	// Bind each opening while the standard template is still in travel order.
+	for i, c := range d.Corridors {
+		from, to := d.Rooms[i], d.Rooms[i+1]
+		edge := Transition{From: from.ID, To: to.ID, Corridor: i}
+		for _, id := range from.DoorIDs {
+			if d.Doors[id].Position.Y == c.Min.Y {
+				edge.Exit = id
+			}
+		}
+		for _, id := range to.DoorIDs {
+			if d.Doors[id].Position.Y == c.Max.Y {
+				edge.Entry = id
+			}
+		}
+		d.Transitions = append(d.Transitions, edge)
+	}
 	d.placeProps()
 	return d
 }
@@ -150,7 +171,7 @@ func (d *Dungeon) FindRoom(p protocol.Vec2) protocol.RoomID {
 
 func (d *Dungeon) pointBlocked(p protocol.Vec2) bool {
 	for _, door := range d.Doors {
-		if door.Closed && math.Abs(float64(p.X-door.Position.X)) <= float64(door.Width/2) && math.Abs(float64(p.Y-door.Position.Y)) <= .22 {
+		if door.Blocked() && math.Abs(float64(p.X-door.Position.X)) <= float64(door.Width/2) && math.Abs(float64(p.Y-door.Position.Y)) <= .22 {
 			return true
 		}
 	}
@@ -232,7 +253,7 @@ func (d *Dungeon) LineClear(a, b protocol.Vec2) bool {
 }
 
 func (d *Dungeon) SetRoomDoors(room *Room, closed bool) {
-	for _, id := range room.DoorIDs {
-		d.Doors[id].Closed = closed
+	for _, door := range d.RoomDoors(room) {
+		door.Closed = closed
 	}
 }

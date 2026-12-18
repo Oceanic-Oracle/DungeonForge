@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"dungeonforge/internal/config"
+	"dungeonforge/internal/dungeon"
 	"dungeonforge/internal/protocol"
 	"dungeonforge/internal/render/view"
 	rl "github.com/gen2brain/raylib-go/raylib"
@@ -28,6 +29,7 @@ func TestGraphicsRoundTrip(t *testing.T) {
 	defer rl.CloseWindow()
 	r := New()
 	defer r.Close()
+	r.InstallMap(0, dungeon.Standard())
 	r.camera = rl.Camera3D{Position: rl.Vector3{X: 1, Y: 3.3, Z: 6.4}, Target: rl.Vector3{Y: 1, Z: -1}, Up: rl.Vector3{Y: 1}, Fovy: 23}
 	var snap protocol.Snapshot
 	for j, kind := range []protocol.EnemyKind{protocol.SkeletonWarrior, protocol.SkeletonArcher, protocol.SkeletonCleric} {
@@ -90,9 +92,28 @@ func TestGraphicsRoundTrip(t *testing.T) {
 			t.Error("ghost not visible")
 		}
 		snap.Ghosts = nil
+		for _, skill := range []protocol.SkillID{protocol.Rain, protocol.PowerShot, protocol.Snare, protocol.Heal, protocol.HolyFire, protocol.Wave, protocol.Sanctuary} {
+			snap.Areas = []protocol.Area{{Skill: skill, Center: protocol.Vec2{Y: -1}, Radius: 2.5, Until: .25, StrongFinal: skill == protocol.Rain}}
+			if bytes.Equal(clearFrame, frame(string(skill)+"-"+string(r.Mode()))) {
+				t.Error("missing area", skill)
+			}
+		}
 		snap.Areas = []protocol.Area{{Skill: protocol.Dash, Radius: .9, Path: []protocol.Vec2{{X: -2}, {X: 2}}}}
 		if bytes.Equal(clearFrame, frame("trail-"+string(r.Mode()))) {
 			t.Error("trail not visible")
+		}
+		for _, radius := range []float32{0, .6} {
+			snap.Areas = []protocol.Area{{Skill: protocol.BasicAttack, Until: .15, Radius: radius, Path: []protocol.Vec2{{X: -2}, {X: 2}}}}
+			if bytes.Equal(clearFrame, frame(fmt.Sprintf("attack-%s-%.1f", r.Mode(), radius))) {
+				t.Error("basic attack effect not visible", r.Mode(), radius)
+			}
+		}
+		snap.Areas = []protocol.Area{{Skill: protocol.Cleave, Radius: 4.5, Center: protocol.Vec2{Y: 3.5}, Direction: protocol.Vec2{X: 1}}}
+		sector := frame("sector-" + string(r.Mode()))
+		snap.Areas[0].Direction = protocol.Vec2{}
+		circle := frame("circle-" + string(r.Mode()))
+		if bytes.Equal(clearFrame, sector) || bytes.Equal(circle, sector) || bytes.Equal(circle, clearFrame) {
+			t.Error("cleave geometry", r.Mode())
 		}
 		snap.Areas = nil
 		snap.Dashes = []protocol.DashEffect{{From: protocol.Vec2{X: -2}, To: protocol.Vec2{X: 2}, Teleport: true}}
@@ -425,6 +446,12 @@ func TestGraphicsRoundTrip(t *testing.T) {
 			unloadFont := LoadUIFont()
 			SetLanguage("ru")
 			menu := frame("fountain-menu")
+			originalChoice := snap.Players[1].Offer.Choices[0]
+			snap.Players[1].Offer.Choices[0] = protocol.Reward{Upgrade: protocol.Upgrade{Ability: protocol.BasicAttack, Rarity: "Legendary"}}
+			if bytes.Equal(menu, frame("attack-menu")) {
+				t.Error("missing attack reward")
+			}
+			snap.Players[1].Offer.Choices[0] = originalChoice
 			snap.Fountains = nil
 			if !bytes.Equal(menu, frame("upgrade-without-fountain")) {
 				t.Error("fountain visible behind upgrade menu")
@@ -484,4 +511,28 @@ func TestGraphicsRoundTrip(t *testing.T) {
 		snap.Enemies = append(snap.Enemies, protocol.EnemyState{ID: protocol.EntityID(41 + i), Kind: enemies[i].Kind, Position: protocol.Vec2{X: float32(i)*2.65 - 2.65, Y: -2}, Aim: protocol.Vec2{Y: 3}})
 	}
 	frame("encounter")
+	generated, err := dungeon.Generate(42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := generated.Layout.NewDungeon()
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap = protocol.Snapshot{}
+	for i, d := range []*dungeon.Dungeon{dungeon.Standard(), b, dungeon.Standard()} {
+		r.ToggleMode("")
+		r.InstallMap(uint64(i+1), d)
+		frame(fmt.Sprintf("map-%d-voxel", i))
+		r.ToggleMode("")
+		if len(r.stylized.world.floors) != len(d.Rooms)+len(d.Corridors) {
+			t.Fatal("stale meshes")
+		}
+		for _, room := range d.Rooms {
+			if _, ok := r.stylized.world.floors[room.Bounds]; !ok {
+				t.Fatal("missing floor")
+			}
+		}
+		frame(fmt.Sprintf("map-%d-3d", i))
+	}
 }

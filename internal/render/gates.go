@@ -5,7 +5,6 @@ import (
 	"dungeonforge/internal/protocol"
 	rl "github.com/gen2brain/raylib-go/raylib"
 	"math"
-	"strings"
 )
 
 // Leave space for the two-unit leaf, the next arcade pillar and its trim.
@@ -13,22 +12,23 @@ const gateRecessLength = float32(2.65)
 
 func corridorWallSpan(d *dungeon.Dungeon, c dungeon.Rect) (center, length float32) {
 	lo, hi := c.Min.Y, c.Max.Y
+	recess := gateRecessLength + (c.Max.X-c.Min.X-4)/2
 	for _, door := range d.Doors {
 		if door.Position.X != c.Center().X {
 			continue
 		}
 		switch door.Position.Y {
 		case c.Min.Y:
-			lo = c.Min.Y + gateRecessLength
+			lo = c.Min.Y + recess
 		case c.Max.Y:
-			hi = c.Max.Y - gateRecessLength
+			hi = c.Max.Y - recess
 		}
 	}
 	return (lo + hi) / 2, hi - lo
 }
 
-func gateArchYaw(d protocol.DoorState) float32 {
-	if strings.HasSuffix(d.ID, "_out") {
+func gateArchYaw(layout *dungeon.Dungeon, d protocol.DoorState) float32 {
+	if layout.IsExit(d.ID) {
 		return math.Pi
 	}
 	return 0
@@ -147,17 +147,17 @@ func (r *Renderer) updateGates(doors []protocol.DoorState, dt float32) {
 	}
 }
 
-func gateYaw(d protocol.DoorState, open float32) float32 {
+func gateYaw(layout *dungeon.Dungeon, d protocol.DoorState, open float32) float32 {
 	// Fold into the corridor so the closing sweep stays outside the room.
 	a := open * math.Pi / 2
-	if gateArchYaw(d) != 0 {
+	if gateArchYaw(layout, d) != 0 {
 		a = -a
 	}
 	return a
 }
 
-func gateTransforms(d protocol.DoorState, open float32) [2]rl.Matrix {
-	a := gateYaw(d, open)
+func gateTransforms(layout *dungeon.Dungeon, d protocol.DoorState, open float32) [2]rl.Matrix {
+	a := gateYaw(layout, d, open)
 	p := worldPosition(d.Position, 0)
 	scale := v3(d.Width/4, 1, 1)
 	p.X -= d.Width / 2
@@ -169,7 +169,7 @@ func gateTransforms(d protocol.DoorState, open float32) [2]rl.Matrix {
 func (r *Renderer) drawVoxelDoor(d protocol.DoorState) {
 	// Inset the hinges so the open leaves clear the flat corridor walls.
 	const inset = .25
-	yaw := gateYaw(d, r.gates.motion[d.ID].angle)
+	yaw := gateYaw(r.dungeon, d, r.gates.motion[d.ID].angle)
 	width := d.Width/2 - inset
 	for _, side := range []float32{-1, 1} {
 		post := worldPosition(d.Position, 1.05)

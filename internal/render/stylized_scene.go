@@ -32,9 +32,9 @@ type surfaceStyle struct {
 }
 
 type styledTorch struct {
-	room     *dungeon.Room
-	position protocol.Vec2
-	phase    float32
+	room       *dungeon.Room
+	position   protocol.Vec2
+	phase, yaw float32
 }
 
 type StylizedScene struct {
@@ -73,6 +73,16 @@ type StylizedScene struct {
 	shadowDraws         int
 }
 
+func (s *StylizedScene) bindMap(d *dungeon.Dungeon) {
+	s.dungeon = d
+	s.torches = nil
+	for i, prop := range d.Props {
+		if prop.Kind == dungeon.Brazier {
+			s.torches = append(s.torches, styledTorch{yaw: prop.Yaw, room: d.Room(d.FindRoom(prop.Position)), position: prop.Position, phase: float32(i) * 1.71})
+		}
+	}
+}
+
 func NewStylizedScene(d *dungeon.Dungeon, root string, gates *gateSet) *StylizedScene {
 	root = resolveAssetRoot(root)
 	rl.TraceLog(rl.LogInfo, "STYLIZED: asset root %s", root)
@@ -83,12 +93,8 @@ func NewStylizedScene(d *dungeon.Dungeon, root string, gates *gateSet) *Stylized
 		animations: make(map[string]map[string]rl.ModelAnimation), animationSets: make(map[string][]rl.ModelAnimation), animationMixers: make(map[string]*animationMixer), poseTransforms: make(map[string][]rl.Transform),
 		actorPoses: make(map[protocol.EntityID]*actorPose), gates: gates, locations: make(map[string]int32),
 	}
-	for i, prop := range d.Props {
-		if prop.Kind == dungeon.Brazier {
-			s.torches = append(s.torches, styledTorch{room: d.Room(d.FindRoom(prop.Position)), position: prop.Position, phase: float32(i) * 1.71})
-		}
-	}
-	fragment := strings.ReplaceAll(styledFragmentShader, "TORCH_CAPACITY", strconv.Itoa(max(1, len(s.torches))))
+	s.bindMap(d)
+	fragment := strings.ReplaceAll(styledFragmentShader, "TORCH_CAPACITY", strconv.Itoa(dungeon.MaxTorches))
 	s.shader = rl.LoadShaderFromMemory(styledVertexShader, fragment)
 	if rl.IsShaderValid(s.shader) {
 		s.shader.UpdateLocation(rl.ShaderLocMapNormal, rl.GetShaderLocation(s.shader, "texture1"))

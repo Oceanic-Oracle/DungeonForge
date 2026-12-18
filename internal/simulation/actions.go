@@ -139,6 +139,7 @@ func (w *World) cast(p *Player, a protocol.Action) error {
 	if p.Cooldowns[skill] > 0 {
 		return fmt.Errorf("%s is on cooldown", a.Slot)
 	}
+	ability = config.SkillStats(skill, ability, p.Upgrades)
 	if p.Resources.Mana < ability.Mana {
 		return fmt.Errorf("not enough mana")
 	}
@@ -166,30 +167,43 @@ func (w *World) cast(p *Player, a protocol.Action) error {
 		}
 	}
 	if skill == protocol.Heal {
-		target := w.healTarget(p)
+		target, second := w.healTargets(p, ability.Radius)
 		if target == nil {
 			return fmt.Errorf("no injured ally in range")
 		}
-		target.Resources.HP = min(target.Resources.MaxHP, target.Resources.HP+45)
+		target.Resources.HP = min(target.Resources.MaxHP, target.Resources.HP+ability.Healing)
+		if ability.Cleanse {
+			target.RootedUntil, target.SlowUntil = 0, 0
+		}
+		if ability.Legendary && second != nil {
+			second.Resources.HP = min(second.Resources.MaxHP, second.Resources.HP+ability.Healing/2)
+			w.applySkillStats(p, skill, dir, second.Position, ability)
+		}
 		point = target.Position
 	}
 	p.Resources.Mana -= ability.Mana
 	p.Resources.Ordinary -= ability.Ordinary
 	p.Resources.Heavy -= ability.Heavy
 	p.Cooldowns[skill] = ability.Cooldown
-	w.applySkill(p, skill, dir, point)
+	w.applySkillStats(p, skill, dir, point, ability)
 	return nil
 }
 
-func (w *World) healTarget(p *Player) *Player {
-	var target *Player
+func (w *World) healTargets(p *Player, radius float32) (*Player, *Player) {
+	var target, second *Player
+	// Players are sorted by ID, so equal fractions retain their order.
+	before := func(a, b *Player) bool {
+		return b == nil || a.Resources.HP*b.Resources.MaxHP < b.Resources.HP*a.Resources.MaxHP
+	}
 	for _, ally := range w.sortedPlayers() {
-		if ally.Dead || ally.Resources.HP >= ally.Resources.MaxHP || ally.Position.Distance(p.Position) > 8 {
+		if ally.Dead || ally.Resources.HP >= ally.Resources.MaxHP || ally.Position.Distance(p.Position) > radius {
 			continue
 		}
-		if target == nil || ally.Resources.HP/ally.Resources.MaxHP < target.Resources.HP/target.Resources.MaxHP {
-			target = ally
+		if before(ally, target) {
+			second, target = target, ally
+		} else if before(ally, second) {
+			second = ally
 		}
 	}
-	return target
+	return target, second
 }

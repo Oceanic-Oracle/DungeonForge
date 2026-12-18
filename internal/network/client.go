@@ -2,6 +2,8 @@ package network
 
 import (
 	"context"
+	"crypto/sha256"
+	"dungeonforge/internal/dungeon"
 	"errors"
 	"fmt"
 	"sync"
@@ -12,6 +14,8 @@ import (
 )
 
 type Client struct {
+	Run       protocol.Welcome
+	Map       *dungeon.Dungeon
 	conn      quic.Connection
 	stream    quic.Stream
 	playerID  protocol.EntityID
@@ -88,6 +92,19 @@ func (l *Lobby) Request(ctx context.Context, kind protocol.MessageKind, name str
 }
 
 func (l *Lobby) Join(ctx context.Context, name string, class protocol.ClassID) (*Client, error) {
+	var view *dungeon.Dungeon
+	c, err := l.JoinWithInstaller(ctx, name, class, func(_ context.Context, _ protocol.Welcome, d *dungeon.Dungeon) error { view = d; return nil })
+	if err == nil {
+		c.Map = view
+	}
+	return c, err
+}
+
+type Installer func(context.Context, protocol.Welcome, *dungeon.Dungeon) error
+
+func (l *Lobby) JoinWithInstaller(ctx context.Context, name string, class protocol.ClassID, install Installer) (*Client, error) {
+	stop := context.AfterFunc(ctx, l.Close)
+	defer stop()
 	// Direct callers without a menu use the first available party.
 	if l.current == 0 {
 		list, err := l.Request(ctx, protocol.MessageList, name, protocol.LobbyInfo{}, "")
@@ -114,8 +131,66 @@ func (l *Lobby) Join(ctx context.Context, name string, class protocol.ClassID) (
 		_ = connection.CloseWithError(5, "invalid welcome")
 		return nil, errors.New("server sent invalid welcome")
 	}
+	meta := *message.Welcome
+	success := false
+	defer func() {
+		if !success {
+			l.Close()
+		}
+	}()
+	if meta.Schema != dungeon.SchemaVersion || meta.RunID == 0 || meta.Seed == 0 || meta.Generator < 1 || meta.Attempt < 0 || meta.Attempt > 15 || install == nil {
+		return nil, errors.New("unsupported dungeon description")
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	_ = stream.SetDeadline(deadline)
+	defer stream.SetDeadline(time.Time{})
+	for attempt := 0; ; attempt++ {
+		frame, err := protocol.ReadMessage(stream)
+		if err != nil {
+			return nil, err
+		}
+		if frame.Kind != protocol.MessageMap || frame.RunID != meta.RunID {
+			return nil, errors.New("unexpected map or run")
+		}
+		hash := sha256.Sum256(frame.Map)
+		if hash == meta.MapHash {
+			d, err := dungeon.DecodeMap(frame.Map)
+			if err != nil {
+				return nil, fmt.Errorf("invalid map: %w", err)
+			}
+			if err = install(ctx, meta, d); err != nil {
+				return nil, err
+			}
+		} else if attempt == 1 {
+			return nil, errors.New("map hash mismatch after retry")
+		}
+		if err = ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err = protocol.WriteMessage(stream, protocol.Message{Kind: protocol.MessageReady, RunID: meta.RunID, MapHash: hash}); err != nil {
+			return nil, err
+		}
+		if hash == meta.MapHash {
+			break
+		}
+	}
+	initial, err := protocol.ReadMessage(stream)
+	if err != nil {
+		return nil, err
+	}
+	if initial.Kind != protocol.MessageSnapshot || initial.Snapshot == nil || initial.Snapshot.RunID != meta.RunID {
+		return nil, fmt.Errorf("missing initial snapshot: %s", initial.Error)
+	}
+	if !stop() {
+		return nil, ctx.Err()
+	}
+	success = true
 	ctx, cancel := context.WithCancel(context.Background())
-	client := &Client{conn: connection, stream: stream, playerID: message.Welcome.PlayerID, outgoing: make(chan protocol.Message, 64), snapshots: make(chan protocol.Snapshot, 4), events: make(chan protocol.Event, 64), errors: make(chan error, 1), done: make(chan struct{}), cancel: cancel}
+	client := &Client{Run: meta, conn: connection, stream: stream, playerID: message.Welcome.PlayerID, outgoing: make(chan protocol.Message, 64), snapshots: make(chan protocol.Snapshot, 4), events: make(chan protocol.Event, 64), errors: make(chan error, 1), done: make(chan struct{}), cancel: cancel}
+	client.offerSnapshot(*initial.Snapshot)
 	go client.writer()
 	go client.reliableReader()
 	go client.datagramReader(ctx)
@@ -129,7 +204,7 @@ func (c *Client) Errors() <-chan error                { return c.errors }
 func (c *Client) Done() <-chan struct{}               { return c.done }
 
 func (c *Client) SendInput(input protocol.Input) error {
-	data, err := protocol.EncodeDatagram(protocol.Datagram{Input: &input})
+	data, err := protocol.EncodeDatagram(protocol.Datagram{RunID: c.Run.RunID, Input: &input})
 	if err != nil {
 		return err
 	}
@@ -137,7 +212,7 @@ func (c *Client) SendInput(input protocol.Input) error {
 }
 func (c *Client) SendAction(action protocol.Action) error {
 	select {
-	case c.outgoing <- protocol.Message{Kind: protocol.MessageAction, Action: &action}:
+	case c.outgoing <- protocol.Message{RunID: c.Run.RunID, Kind: protocol.MessageAction, Action: &action}:
 		return nil
 	case <-c.done:
 		return errors.New("connection closed")
@@ -172,7 +247,7 @@ func (c *Client) reliableReader() {
 				c.offerSnapshot(*message.Snapshot)
 			}
 		case protocol.MessageEvent:
-			if message.Event != nil {
+			if message.RunID == c.Run.RunID && message.Event != nil {
 				select {
 				case c.events <- *message.Event:
 				case <-c.done:
@@ -199,7 +274,7 @@ func (c *Client) datagramReader(ctx context.Context) {
 		if datagram.Snapshot != nil {
 			c.offerSnapshot(*datagram.Snapshot)
 		}
-		if datagram.Fragment != nil {
+		if datagram.Fragment != nil && datagram.Fragment.RunID == c.Run.RunID {
 			snapshot, complete, assemblyErr := c.assembler.Push(*datagram.Fragment)
 			if assemblyErr == nil && complete {
 				c.offerSnapshot(*snapshot)
@@ -208,6 +283,9 @@ func (c *Client) datagramReader(ctx context.Context) {
 	}
 }
 func (c *Client) offerSnapshot(snapshot protocol.Snapshot) {
+	if snapshot.RunID != c.Run.RunID {
+		return
+	}
 	select {
 	case c.snapshots <- snapshot:
 	default:

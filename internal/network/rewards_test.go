@@ -49,29 +49,55 @@ func TestPrivateRewardSnapshot(t *testing.T) {
 	}
 }
 func TestQUICFountainReconnect(t *testing.T) {
-	t.Run("skill", func(t *testing.T) { checkQUICReward(t, false) })
-	t.Run("dash", func(t *testing.T) { checkQUICReward(t, true) })
+	t.Run("cleric", func(t *testing.T) { checkQUICReward(t, protocol.Wave) })
+	t.Run("ranger", func(t *testing.T) { checkQUICReward(t, protocol.Snare) })
+	t.Run("guardian", func(t *testing.T) { checkQUICReward(t, protocol.Aegis) })
+	t.Run("skill", func(t *testing.T) { checkQUICReward(t, "") })
+	t.Run("basic", func(t *testing.T) { checkQUICReward(t, protocol.BasicAttack) })
+	t.Run("dash", func(t *testing.T) { checkQUICReward(t, protocol.Dash) })
 }
-func checkQUICReward(t *testing.T, dash bool) {
+func checkQUICReward(t *testing.T, ability protocol.SkillID) {
+	class := protocol.Ranger
+	equip := func(w *simulation.World) {
+		if ability == protocol.Aegis || ability == protocol.Snare || ability == protocol.Wave {
+			w.Players[1].Skills["R"] = ability
+		}
+	}
+	if ability == protocol.Aegis {
+		class = protocol.Guardian
+	} else if ability == protocol.Wave {
+		class = protocol.Cleric
+	}
+	dash := ability == protocol.Dash
+	matches := func(r protocol.Reward) bool {
+		if ability == "" {
+			return r.Skill == protocol.PowerShot
+		}
+		if ability == protocol.BasicAttack {
+			return r.Upgrade.Ability == ability && r.Upgrade.Rarity == "Legendary"
+		}
+		return r.Upgrade.Ability == ability && r.Upgrade.Rarity == "Epic"
+	}
 	server := NewServer("127.0.0.1:0", 42)
 	if err := server.Listen(); err != nil {
 		t.Fatal(err)
 	}
 	defer server.Close()
-	// Start with a disconnected Ranger standing within reach of the fountain.
+	// Start with a disconnected hero standing within reach of the fountain.
 	// Pick a deterministic test seed that actually offers the desired reward.
 	var world *simulation.World
 	for seed := int64(1); seed <= 500 && world == nil; seed++ {
 		probe := simulation.NewWorld(seed)
-		if err := probe.AddPlayer(1, "Scout", protocol.Ranger); err != nil {
+		if err := probe.AddPlayer(1, "Scout", class); err != nil {
 			t.Fatal(err)
 		}
+		equip(probe)
 		probe.Players[1].Position = probe.Dungeon.Fountains[0].Position
 		if err := probe.ActivateFountain(1); err != nil {
 			t.Fatal(err)
 		}
 		for _, r := range probe.Players[1].Offer.Choices {
-			if (dash && r.Upgrade.Rarity == "Epic") || (!dash && r.Skill == protocol.PowerShot) {
+			if matches(r) {
 				world = simulation.NewWorld(seed)
 				break
 			}
@@ -80,13 +106,21 @@ func checkQUICReward(t *testing.T, dash bool) {
 	if world == nil {
 		t.Fatal("missing test seed")
 	}
-	if err := world.AddPlayer(1, "Scout", protocol.Ranger); err != nil {
+	if err := world.AddPlayer(1, "Scout", class); err != nil {
 		t.Fatal(err)
 	}
+	equip(world)
 	world.Players[1].Position = world.Dungeon.Fountains[0].Position.Add(protocol.Vec2{X: 2})
 	world.RemovePlayer(1)
 	server.nextLobby = 1
-	server.rooms[1] = &party{id: 1, started: true, limit: 1, world: world, members: make(map[protocol.EntityID]string), roster: map[string]protocol.ClassID{"Scout": protocol.Ranger}, emptySince: time.Now()}
+	server.seed = world.Seed()
+	p, err := server.prepareParty()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.id, p.started, p.limit, p.world, p.emptySince = 1, true, 1, world, time.Now()
+	p.roster["Scout"] = class
+	server.rooms[1] = p
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	go func() { _ = server.Serve(ctx) }()
@@ -105,7 +139,7 @@ func checkQUICReward(t *testing.T, dash bool) {
 				time.Sleep(40 * time.Millisecond)
 				continue
 			}
-			client, err := lobby.Join(ctx, "Scout", protocol.Ranger)
+			client, err := lobby.Join(ctx, "Scout", class)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -127,10 +161,10 @@ func checkQUICReward(t *testing.T, dash bool) {
 	waitSnapshot(t, client, func(s protocol.Snapshot) bool { return len(s.Players) == 1 && s.Players[0].Offer == offer })
 	var skill protocol.SkillID
 	for i, reward := range offer.Choices {
-		if (dash && reward.Upgrade.Rarity == "Epic") || (!dash && reward.Skill == protocol.PowerShot) {
+		if matches(reward) {
 			skill = reward.Skill
 			a := protocol.Action{Kind: protocol.ActionUpgrade, OfferToken: offer.Token, Choice: i + 1, Slot: "R", Sequence: 1}
-			if dash {
+			if ability != "" {
 				a.Slot = ""
 			}
 			send(a)
@@ -141,6 +175,8 @@ func checkQUICReward(t *testing.T, dash bool) {
 	}
 	if dash {
 		send(protocol.Action{Kind: protocol.ActionDash, Sequence: 3})
+	} else if ability == protocol.BasicAttack {
+		send(protocol.Action{Kind: protocol.ActionAttack, Sequence: 3})
 	} else {
 		send(protocol.Action{Kind: protocol.ActionAbility, Slot: "R", Sequence: 3})
 		send(protocol.Action{Kind: protocol.ActionSwapSkills, Slot: "R", TargetSlot: "Q", Sequence: 4})
@@ -152,6 +188,12 @@ func checkQUICReward(t *testing.T, dash bool) {
 		p := s.Players[0]
 		if p.Level != 2 || p.Offer.Token != 0 || !p.Used[offer.Fountain] || len(p.RewardHistory) != 1 {
 			return false
+		}
+		if ability == protocol.Aegis || ability == protocol.Snare || ability == protocol.Wave {
+			return p.Skills["Q"] == ability && p.Cooldowns["Q"] > 0 && matches(p.RewardHistory[0]) && p.Upgrades[p.RewardHistory[0].Upgrade]
+		}
+		if ability == protocol.BasicAttack {
+			return len(p.Skills) == 0 && p.Upgrades.Basic("Legendary") && p.BasicProgress.Legendary == 1 && matches(p.RewardHistory[0])
 		}
 		if dash {
 			return len(p.Skills) == 0 && p.Upgrades.Dash("Epic") && p.EmpoweredArrow && p.RewardHistory[0].Upgrade.Rarity == "Epic"

@@ -65,7 +65,7 @@ func (w *World) applyDash(p *Player, path []protocol.Vec2) {
 	case protocol.Ranger:
 		dir := path[len(path)-1].Sub(path[0]).Normalize()
 		if rare {
-			w.applySkill(p, protocol.Snare, dir, p.Position)
+			w.applySkillStats(p, protocol.Snare, dir, p.Position, config.SkillStats(protocol.Snare, config.Classes[p.Class].Abilities[protocol.Snare], nil))
 		}
 		if epic {
 			p.EmpoweredArrow = true

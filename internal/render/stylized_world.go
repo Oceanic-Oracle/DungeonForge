@@ -23,13 +23,20 @@ type cryptWorld struct {
 
 func makeCryptWorld(d *dungeon.Dungeon) cryptWorld {
 	w := cryptWorld{floors: make(map[dungeon.Rect]rl.Mesh), wall: arcade(), fire: brazier(), standard: burialStandard(), tomb: tomb(), debris: debris(), font: cryptFont(), cage: cage(), throne: throne()}
-	for i, r := range d.Rooms {
+	w.replaceFloors(d)
+	return w
+}
+func (w *cryptWorld) replaceFloors(d *dungeon.Dungeon) {
+	for _, m := range w.floors {
+		releaseSculpture(m)
+	}
+	clear(w.floors)
+	for i, r := range d.Route() {
 		w.floors[r.Bounds] = paving(r.Bounds, i)
 	}
 	for _, c := range d.Corridors {
 		w.floors[c] = paving(c, 0)
 	}
-	return w
 }
 func (w cryptWorld) close() {
 	for _, m := range w.floors {
@@ -48,15 +55,15 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 		s.setInt("useNormalMap", 0)
 		s.setFloat("specularStrength", .26)
 	}
-	for _, r := range s.dungeon.Rooms {
+	for _, r := range s.dungeon.Route() {
 		b := r.Bounds
-		if !s.visible(b.Center(), b.Max.X-b.Min.X, target) {
+		if !s.visible(b.Center(), b.Max.Sub(b.Min).Length()/2+2, target) {
 			continue
 		}
-		s.hall(b, r.ID != "start", r.ID != "throne")
+		s.hall(b, false)
 		// Keep the doorway and playable center unobstructed.
 		for _, side := range []float32{-1, 1} {
-			x := (b.Max.X - 3.68) * side
+			x := b.Center().X + ((b.Max.X-b.Min.X)/2-3.68)*side
 			s.prop(s.world.standard, v3(x, 0, b.Min.Y+.478), 0)
 			s.prop(s.world.standard, v3(x, 0, b.Max.Y-.478), math.Pi)
 			s.prop(s.world.debris, v3(x, 0, b.Min.Y+.37), 0)
@@ -78,27 +85,27 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 		}
 	}
 	for _, c := range s.dungeon.Corridors {
-		if s.visible(c.Center(), 8, target) {
-			s.hall(c, true, true)
+		if s.visible(c.Center(), c.Max.Sub(c.Min).Length()/2+2, target) {
+			s.hall(c, true)
 		}
 	}
 	for _, d := range snapshot.Doors {
 		if !s.visible(d.Position, 4, target) {
 			continue
 		}
-		s.prop(s.gates.arch, worldPosition(d.Position, 0), gateArchYaw(d))
-		for _, transform := range gateTransforms(d, s.gates.motion[d.ID].angle) {
+		s.drawSculpture(s.gates.arch, modelTransform(worldPosition(d.Position, 0), v3(d.Width/4, 1, 1), gateArchYaw(s.dungeon, d)), rl.White)
+		for _, transform := range gateTransforms(s.dungeon, d, s.gates.motion[d.ID].angle) {
 			s.drawSculpture(s.gates.leaf, transform, rl.White)
 		}
 	}
 	for _, torch := range s.torches {
-		if torch.room == nil || s.visible(torch.room.Bounds.Center(), torch.room.Bounds.Max.X-torch.room.Bounds.Min.X, target) {
+		if torch.room == nil || s.visible(torch.room.Bounds.Center(), torch.room.Bounds.Max.Sub(torch.room.Bounds.Min).Length()/2+2, target) {
 			s.drawStyledTorch(torch)
 		}
 	}
 }
 
-func (s *StylizedScene) hall(b dungeon.Rect, entry, exit bool) {
+func (s *StylizedScene) hall(b dungeon.Rect, corridor bool) {
 	if !s.shadowPass {
 		s.prop(s.world.floors[b], worldPosition(b.Center(), 0), 0)
 	}
@@ -118,7 +125,7 @@ func (s *StylizedScene) hall(b dungeon.Rect, entry, exit bool) {
 		}
 	}
 	center, length := b.Center().Y, b.Max.Y-b.Min.Y
-	corridor := b.Max.X-b.Min.X <= 4.1
+
 	if corridor {
 		center, length = corridorWallSpan(s.dungeon, b)
 	}
@@ -128,22 +135,11 @@ func (s *StylizedScene) hall(b dungeon.Rect, entry, exit bool) {
 	if corridor {
 		return
 	}
-	for i, open := range []bool{entry, exit} {
-		z := b.Min.Y
-		if i == 1 {
-			z = b.Max.Y
-		}
-		if !open {
-			span(b.Center().X, z, b.Max.X-b.Min.X, 0)
-			continue
-		}
-		span((b.Min.X-2)/2, z, -2-b.Min.X, 0)
-		span((b.Max.X+2)/2, z, b.Max.X-2, 0)
-	}
+	horizontalWalls(s.dungeon, b, func(x, y, w float32) { span(x, y, w, 0) })
 }
 
 func (s *StylizedScene) drawStyledTorch(torch styledTorch) {
-	s.prop(s.world.fire, worldPosition(torch.position, 0), 0)
+	s.prop(s.world.fire, worldPosition(torch.position, 0), torch.yaw)
 	if s.shadowPass || !s.dungeon.Lit(torch.position) {
 		return
 	}

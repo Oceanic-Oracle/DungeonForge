@@ -22,6 +22,25 @@ func (r *Renderer) drawSkills(s protocol.Snapshot) {
 	for _, a := range s.Areas {
 		c := gold
 		switch a.Skill {
+		case protocol.BasicAttack:
+			if len(a.Path) != 2 {
+				continue
+			}
+			from, to := a.Path[0], a.Path[1]
+			if a.Radius == 0 {
+				rl.DrawCylinderEx(worldPosition(from, .95), worldPosition(to, .95), .045, .025, 6, gold)
+				ring(to, .95, .35, white)
+			} else {
+				delta := to.Sub(from)
+				side := delta.Normalize().Perp().Mul(a.Radius)
+				t := min(float32(1), max(float32(0), 1-(a.Until-now)/.35))
+				for _, sign := range []float32{-1, 1} {
+					offset := side.Mul(sign)
+					rl.DrawLine3D(worldPosition(from.Add(offset), .25), worldPosition(to.Add(offset), .25), gold)
+					rl.DrawLine3D(worldPosition(from.Add(delta.Mul(t*t)).Add(offset), .55), worldPosition(from.Add(delta.Mul(t)), .85), white)
+				}
+			}
+			continue
 		case protocol.Dash:
 			if len(a.Path) < 2 {
 				continue
@@ -44,6 +63,10 @@ func (r *Renderer) drawSkills(s protocol.Snapshot) {
 			ring(a.Path[len(a.Path)-1], .1, a.Radius, rl.Orange)
 			continue
 		case protocol.Cleave:
+			if a.Direction == (protocol.Vec2{}) {
+				ring(a.Center, .32, a.Radius, c)
+				continue
+			}
 			prev := worldPosition(a.Center, .32)
 			for i := 0; i <= 32; i++ {
 				dir := combat.Rotate(a.Direction, float32(i-16)*math.Pi/32)
@@ -53,10 +76,16 @@ func (r *Renderer) drawSkills(s protocol.Snapshot) {
 			}
 			rl.DrawLine3D(prev, worldPosition(a.Center, .32), c)
 			continue
+		case protocol.PowerShot, protocol.HolyFire:
+			c = rl.Orange
+			ring(a.Center, .55, a.Radius*(1-max(0, a.Until-now)/.35), gold)
 		case protocol.Rain:
 			c = mist
+			if a.StrongFinal && a.Until-now <= .5 {
+				c = gold
+			}
 			for i := 0; i < 24; i++ {
-				pos := a.Center.Add(combat.Rotate(protocol.Vec2{Y: .7 + float32(i%5)*.62}, float32(i)*2.4))
+				pos := a.Center.Add(combat.Rotate(protocol.Vec2{Y: a.Radius * (.2 + float32(i%5)*.18)}, float32(i)*2.4))
 				h := float32(math.Mod(float64(a.Until-now)*8+float64(i)*1.7, 4))
 				rl.DrawLine3D(worldPosition(pos, h), worldPosition(pos, h+.65), white)
 			}

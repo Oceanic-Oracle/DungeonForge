@@ -49,7 +49,7 @@ func dashTooltip(p protocol.PlayerState) (string, []string) {
 	mana, cd := config.DashStats(p.Class, p.Upgrades)
 	cost := fmt.Sprintf(Text("%.0f mana"), mana)
 	lines := []string{fmt.Sprintf(Text("Dash up to %.0f m / %s / CD %.2f s"), config.DashDistance, cost, cd)}
-	for _, rarity := range config.DashRarities {
+	for _, rarity := range config.UpgradeRarities {
 		if p.Upgrades.Dash(rarity) {
 			lines = append(lines, Text(rarity)+" - "+dashDescription(p.Class, rarity))
 		}

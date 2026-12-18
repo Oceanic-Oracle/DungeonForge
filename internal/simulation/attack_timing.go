@@ -1,12 +1,14 @@
 package simulation
 
 import (
+	"dungeonforge/internal/combat"
 	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
+	"math"
 )
 
 func (w *World) updatePlayerAttack(player *Player, dt float32) {
-	if !player.AttackPending {
+	if !player.AttackPending || player.Dead {
 		return
 	}
 	player.AttackStateLeft -= dt
@@ -16,40 +18,53 @@ func (w *World) updatePlayerAttack(player *Player, dt float32) {
 	}
 	if !player.AttackHitDone && player.AttackStateLeft <= releaseRemaining {
 		player.AttackHitDone = true
-		definition := config.Classes[player.Class]
+		damage := player.AttackDamage
+		if player.Upgrades.Basic("Common") {
+			damage *= config.BasicDamage
+		}
 		if player.Class == protocol.Guardian {
-			for _, enemy := range w.Enemies {
-				if enemy.Dead {
-					continue
-				}
-				offset := enemy.Position.Sub(player.Position)
-				if offset.Length() <= player.AttackRange+enemy.Radius && offset.Normalize().Dot(player.AttackAim) > .25 && w.Dungeon.LineClear(player.Position, enemy.Position) {
-					w.damageEnemy(enemy, player.AttackDamage, player.ID)
-				}
-			}
+			w.swing(player, damage)
 		} else {
-			kind := protocol.Arrow
-			if player.Class == protocol.Cleric {
-				kind = protocol.Bolt
-			}
-			aim := player.Aim.Normalize()
-			if aim == (protocol.Vec2{}) {
-				aim = player.AttackAim
-			}
-			origin, height := weaponMuzzle(player.Position, aim, player.Class)
-			if player.Class == protocol.Ranger && !w.Dungeon.LineClear(player.Position, origin) {
-				origin = player.Position
-			}
-			damage := player.AttackDamage
-			if player.Class == protocol.Ranger && player.EmpoweredArrow {
-				damage *= config.DashArrowMultiplier
-				player.EmpoweredArrow = false
-			}
-			projectile := w.spawnProjectile(kind, player.ID, false, origin, aim, definition.ProjectileSpeed, damage, .18, 3)
-			projectile.Height = height
+			w.releaseShot(player, damage)
 		}
 	}
 	if player.AttackStateLeft <= 0 {
 		player.AttackPending = false
+	}
+}
+
+func (w *World) releaseShot(p *Player, damage float32) {
+	aim := p.Aim.Normalize()
+	if aim == (protocol.Vec2{}) {
+		aim = p.AttackAim
+	}
+	origin, height := weaponMuzzle(p.Position, aim, p.Class)
+	if !w.Dungeon.LineClear(p.Position, origin) {
+		origin = p.Position
+	}
+	speed := config.Classes[p.Class].ProjectileSpeed
+	shoot := func(kind protocol.ProjectileKind, dir protocol.Vec2, dmg float32) *Projectile {
+		shot := w.spawnProjectile(kind, p.ID, false, origin, dir, speed, dmg, .18, 3)
+		shot.Height = height
+		return shot
+	}
+	if p.Class == protocol.Cleric {
+		shoot(protocol.Bolt, aim, damage).BasicBolt = true
+		return
+	}
+	if p.Upgrades.Basic("Rare") {
+		speed *= config.ArrowSpeed
+	}
+	mainDamage := damage
+	if p.EmpoweredArrow {
+		mainDamage *= config.DashArrowMultiplier
+		p.EmpoweredArrow = false
+	}
+	shoot(protocol.Arrow, aim, mainDamage).Pierce = p.Upgrades.Basic("Epic")
+	if p.Upgrades.Basic("Legendary") && advance(&p.BasicProgress.Legendary, config.FanEvery) {
+		const angle = config.FanDegrees * math.Pi / 180
+		for _, a := range []float32{-angle, angle} {
+			shoot(protocol.Arrow, combat.Rotate(aim, a), damage*config.FanDamage)
+		}
 	}
 }

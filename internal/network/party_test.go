@@ -2,6 +2,7 @@ package network
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -9,7 +10,30 @@ import (
 )
 
 func TestPartyLifecycle(t *testing.T) {
+	testPartyLifecycle(t, NewServer("127.0.0.1:0", 42), "start", "start_out")
+}
+
+func TestRenamedLobby(t *testing.T) {
 	server := NewServer("127.0.0.1:0", 42)
+	l := &server.layout
+	start := l.Rooms[0]
+	gate := l.Doors["start_out"]
+	delete(l.Doors, gate.ID)
+	gate.ID = "portcullis"
+	l.Doors[gate.ID] = gate
+	start.ID = "shelter"
+	start.DoorIDs = []string{gate.ID}
+	l.Transitions[0].From = start.ID
+	l.Transitions[0].Exit = gate.ID
+	for _, r := range l.Rooms {
+		slices.Reverse(r.DoorIDs)
+	}
+	slices.Reverse(l.Rooms)
+	testPartyLifecycle(t, server, start.ID, gate.ID)
+}
+
+func testPartyLifecycle(t *testing.T, server *Server, startID protocol.RoomID, gateID string) {
+	t.Helper()
 	if err := server.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -66,14 +90,14 @@ func TestPartyLifecycle(t *testing.T) {
 	other := join(c, "Host", protocol.Guardian)
 	gate := func(s protocol.Snapshot, closed bool) bool {
 		for _, door := range s.Doors {
-			if door.ID == "start_out" {
+			if door.ID == gateID {
 				return door.Closed == closed
 			}
 		}
 		return false
 	}
 	first := waitSnapshot(t, guest, func(s protocol.Snapshot) bool { return len(s.Players) == 2 && gate(s, true) })
-	if first.WaitingHost != host.PlayerID() || first.Players[0].RoomID != "start" {
+	if first.WaitingHost != host.PlayerID() || first.Players[0].RoomID != startID {
 		t.Fatal("wrong spawn or host")
 	}
 	start := protocol.Action{Kind: protocol.ActionStart, Sequence: 1}

@@ -87,11 +87,19 @@ func (m *Menu) drawSkillPanel(p protocol.PlayerState, x, y, width int32, send fu
 		centerText(Text("No rewards yet"), cx, y+277, 17, mist)
 	}
 	for i, reward := range p.RewardHistory {
-		title, _, rarity, _ := rewardInfo(p, reward, false)
+		title, desc, rarity, _ := rewardInfo(p, reward, false)
 		row := y + 236 + int32(i)*27
 		drawText(fmt.Sprint(i+1), x+15, row, 16, mist)
 		rl.DrawRectangle(x+36, row, 3, 17, rewardEdge(rarity))
-		drawText(title, x+48, row, 16, white)
+		if reward.Upgrade.Ability != "" {
+			title += " / " + Text(rarity)
+			if over(x+12, row-3, width-24, 24) {
+				panel(x+10, y+77, width-20, 104, rewardEdge(rarity))
+				rewardLine(title, cx, y+84, width-32, 17, gold)
+				rewardDescription(desc, cx, y+111, width-38)
+			}
+		}
+		rewardLine(title, cx+18, row, width-60, 16, white)
 	}
 	if id := p.Skills[s.pressed]; id != "" && hot != s.pressed {
 		mx, my := rl.GetMouseX(), rl.GetMouseY()

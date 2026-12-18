@@ -1,8 +1,12 @@
 package network
 
 import (
+	"crypto/rand"
+	"dungeonforge/internal/dungeon"
 	"dungeonforge/internal/protocol"
 	"dungeonforge/internal/simulation"
+	"encoding/binary"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -10,17 +14,23 @@ import (
 
 // Only the simulation loop mutates parties. Members include people choosing a hero.
 type party struct {
-	id, host   protocol.EntityID
-	limit      int
-	members    map[protocol.EntityID]string
-	roster     map[string]protocol.ClassID
-	world      *simulation.World
-	started    bool
-	emptySince time.Time
+	meta        protocol.Welcome
+	description []byte
+	pending     map[protocol.EntityID]protocol.ClassID
+	id, host    protocol.EntityID
+	limit       int
+	members     map[protocol.EntityID]string
+	roster      map[string]protocol.ClassID
+	world       *simulation.World
+	started     bool
+	emptySince  time.Time
 }
 
 func (p *party) info() protocol.LobbyInfo {
 	info := protocol.LobbyInfo{ID: p.id, Host: p.members[p.host], Limit: p.limit, Count: len(p.members), Started: p.started}
+	for _, class := range p.pending {
+		info.Taken = append(info.Taken, class)
+	}
 	for _, player := range p.world.Players {
 		info.Taken = append(info.Taken, player.Class)
 	}
@@ -34,6 +44,7 @@ func (s *Server) leave(id protocol.EntityID) {
 	}
 	delete(s.membership, id)
 	delete(p.members, id)
+	delete(p.pending, id)
 	if player := p.world.Players[id]; player != nil && !p.started {
 		delete(p.roster, player.Name)
 	}
@@ -61,7 +72,67 @@ func reject(reason string) protocol.Message {
 	return protocol.Message{Kind: protocol.MessageError, Error: reason}
 }
 
+func (s *Server) prepareParty() (*party, error) {
+	layout, seed := s.layout, s.seed
+	meta := protocol.Welcome{Mode: "standard", Schema: dungeon.SchemaVersion, Generator: dungeon.GeneratorVersion}
+	if s.generated {
+		if s.autoSeed {
+			seed = s.nextSeed.Add(1)
+		}
+		g, err := dungeon.Generate(seed)
+		if err != nil {
+			return nil, err
+		}
+		layout, seed = g.Layout, g.Seed
+		meta.Mode, meta.Attempt, meta.Fallback = "generated", g.Attempt, g.Fallback
+		if g.Fallback {
+			log.Printf("seed=%d fallback to Standard: %v", seed, g.Rejections)
+		}
+	}
+	world, err := simulation.NewWorldWithLayout(seed, layout)
+	if err != nil {
+		return nil, err
+	}
+	data, hash, err := world.Dungeon.Public().Encode()
+	if err != nil {
+		return nil, err
+	}
+	var run uint64
+	if err = binary.Read(rand.Reader, binary.BigEndian, &run); err != nil {
+		return nil, err
+	}
+	world.Dungeon.SetStartLocked(true)
+	meta.RunID, meta.Seed, meta.MapHash = run, world.Seed(), hash
+	return &party{world: world, description: data, meta: meta, pending: make(map[protocol.EntityID]protocol.ClassID), members: make(map[protocol.EntityID]string), roster: make(map[string]protocol.ClassID)}, nil
+}
+
 func (s *Server) lobbyRequest(id protocol.EntityID, req protocol.Message) protocol.Message {
+	var prepared *party
+	if req.Kind == protocol.MessageCreate {
+		var err error
+		prepared, err = s.prepareParty()
+		if err != nil {
+			return reject("Invalid dungeon: " + err.Error())
+		}
+	}
+	return s.admit(id, req, prepared)
+}
+
+func (s *Server) admit(id protocol.EntityID, req protocol.Message, prepared *party) protocol.Message {
+	if req.Kind == protocol.MessageReady {
+		p := s.membership[id]
+		if p == nil || p.pending[id] == "" || req.RunID != p.meta.RunID || req.MapHash != p.meta.MapHash {
+			return reject("invalid map acknowledgement")
+		}
+		name, class := p.members[id], p.pending[id]
+		if err := p.world.AddPlayer(id, name, class); err != nil {
+			return reject(err.Error())
+		}
+		delete(p.pending, id)
+		p.roster[name] = class
+		snap := personalSnapshot(p.snapshot(), id)
+		return protocol.Message{Kind: protocol.MessageSnapshot, Snapshot: &snap}
+	}
 	if req.Hello == nil || req.Hello.Protocol != protocol.Version {
 		return reject("protocol version mismatch")
 	}
@@ -94,9 +165,10 @@ func (s *Server) lobbyRequest(id protocol.EntityID, req protocol.Message) protoc
 				return reject("Invalid party size")
 			}
 			s.nextLobby++
-			p = &party{id: s.nextLobby, host: id, limit: req.Lobby.Limit, members: make(map[protocol.EntityID]string), roster: make(map[string]protocol.ClassID), world: simulation.NewWorld(s.seed)}
-			p.world.Dungeon.Doors["start_out"].Closed = true
+			p = prepared
+			p.id, p.host, p.limit = s.nextLobby, id, req.Lobby.Limit
 			s.rooms[p.id] = p
+			log.Printf("lobby=%d run=%x mode=%s seed=%d generator=%d schema=%d attempt=%d fallback=%t sha256=%x", p.id, p.meta.RunID, p.meta.Mode, p.meta.Seed, p.meta.Generator, p.meta.Schema, p.meta.Attempt, p.meta.Fallback, p.meta.MapHash)
 		} else {
 			p = s.rooms[req.Lobby.ID]
 			if p == nil || (p.started && p.roster[name] == "") {
@@ -132,11 +204,15 @@ func (s *Server) lobbyRequest(id protocol.EntityID, req protocol.Message) protoc
 				return reject("Class taken")
 			}
 		}
-		if err = p.world.AddPlayer(id, name, class); err != nil {
-			return reject(err.Error())
+		for _, taken := range p.pending {
+			if taken == class {
+				return reject("Class taken")
+			}
 		}
-		p.roster[name] = class
-		return protocol.Message{Kind: protocol.MessageWelcome, Welcome: &protocol.Welcome{ClientID: id, PlayerID: id, Seed: p.world.Seed()}}
+		p.pending[id] = class
+		meta := p.meta
+		meta.ClientID, meta.PlayerID = id, id
+		return protocol.Message{Kind: protocol.MessageWelcome, Welcome: &meta, Map: p.description}
 	default:
 		return reject("Unknown request")
 	}

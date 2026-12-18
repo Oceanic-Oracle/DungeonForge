@@ -9,6 +9,7 @@ import (
 	"time"
 
 	gameConfig "dungeonforge/internal/config"
+	"dungeonforge/internal/dungeon"
 	"dungeonforge/internal/network"
 	"dungeonforge/internal/protocol"
 	gameRender "dungeonforge/internal/render"
@@ -98,9 +99,32 @@ func main() {
 	}()
 	defer gameRender.LoadUIFont()()
 	gameRender.SetLanguage(settings.Language)
-	var results chan connectResult
-	var reconnectAt, refreshAt time.Time
 	var rejoin protocol.EntityID
+	var results chan connectResult
+	installs := make(chan func())
+	install := func(ctx context.Context, meta protocol.Welcome, d *dungeon.Dungeon) error {
+		done := make(chan error, 1)
+		select {
+		case installs <- func() {
+			if ctx.Err() != nil || !ui.NeedsServer() && rejoin == 0 {
+				done <- context.Canceled
+				return
+			}
+			renderer.InstallMap(meta.RunID, d)
+			renderer.Run = meta
+			done <- nil
+		}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		select {
+		case err := <-done:
+			return err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	var reconnectAt, refreshAt time.Time
 	var status string
 	menu := false
 	dirty := false
@@ -199,7 +223,7 @@ func main() {
 					case "":
 						res.lobby, res.err = network.Dial(ctx, *address)
 					case protocol.MessageHello:
-						res.client, res.err = pending.Join(ctx, *name, class)
+						res.client, res.err = pending.JoinWithInstaller(ctx, *name, class, install)
 					default:
 						res.reply, res.err = pending.Request(ctx, kind, *name, target, "")
 					}
@@ -217,6 +241,8 @@ func main() {
 			continue
 		}
 		select {
+		case apply := <-installs:
+			apply()
 		case result := <-results:
 			results = nil
 			if result.kind != "" && result.kind != protocol.MessageList {
@@ -243,7 +269,7 @@ func main() {
 			case result.client != nil:
 				client = result.client
 				inputSequence, actionSequence = 0, 0
-				renderer.ResetSession()
+				notices = notices[:0]
 			case result.kind == "":
 				lobby = result.lobby
 				refreshAt = now

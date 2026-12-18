@@ -34,10 +34,17 @@ const (
 )
 
 type Ability struct {
-	Name, Rarity, Effect string
-	Ordinary, Heavy      int
-	Mana                 float32
-	Cooldown             float32
+	Healing, ManaBonus, ShieldDuration                        float32
+	Cleanse                                                   bool
+	ProjectileSpeed, SlowDuration, SplashDamage, RootDuration float32
+	ArcherHP, DamagePercent, LastDamage                       float32
+	Count                                                     int
+	Name, Rarity, Effect                                      string
+	Ordinary, Heavy                                           int
+	Mana                                                      float32
+	Cooldown                                                  float32
+	Radius, Duration, Damage, Stun, TemporaryHP, Refund       float32
+	Legendary                                                 bool
 }
 
 type Class struct {

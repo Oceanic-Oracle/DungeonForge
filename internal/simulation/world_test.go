@@ -131,6 +131,14 @@ func TestManaUpgradeReplacesCellUpgradeForManaClasses(t *testing.T) {
 func TestFountainRestoresMana(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Guardian)
 	p.Position = w.Dungeon.Fountains[0].Position
+	// Select a real skill offer for the assignment and replay checks below.
+	for seed := int64(1); seed <= 100; seed++ {
+		w.seed = seed
+		offer := w.rollOffer(p, w.Dungeon.Fountains[0].ID)
+		if offer.Choices[0].Skill != "" {
+			break
+		}
+	}
 	p.Resources.Mana = 0
 	if err := w.ActivateFountain(p.ID); err != nil {
 		t.Fatal(err)

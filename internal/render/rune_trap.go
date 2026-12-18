@@ -72,6 +72,9 @@ func (r *Renderer) drawSeal(t protocol.TrapState) {
 		m.GetMap(rl.MapDiffuse).Color = rl.White
 		rl.DrawMesh(mesh, m, transform)
 	}
+	if !t.Hostile && !t.Triggered && t.Radius > 0 {
+		rl.DrawCircle3D(worldPosition(t.Position, .045), t.Radius, v3(1, 0, 0), 90, rl.Fade(tint, .35))
+	}
 	tint.A = 143
 	rl.DrawCircle3D(worldPosition(t.Position, .048), 1, v3(1, 0, 0), 90, tint)
 }

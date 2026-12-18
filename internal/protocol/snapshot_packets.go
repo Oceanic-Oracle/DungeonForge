@@ -5,9 +5,9 @@ import (
 	"fmt"
 )
 
-const snapshotChunkSize = MaxDatagramSize - 16
+const snapshotChunkSize = MaxDatagramSize - 24
 
-var fragmentMagic = [4]byte{'D', 'F', 'R', '1'}
+var fragmentMagic = [4]byte{'D', 'F', 'R', '2'}
 
 func EncodeSnapshotPackets(snapshot Snapshot) ([][]byte, error) {
 	encoded, err := EncodeDatagram(Datagram{Snapshot: &snapshot})
@@ -27,12 +27,13 @@ func EncodeSnapshotPackets(snapshot Snapshot) ([][]byte, error) {
 		if end > len(encoded) {
 			end = len(encoded)
 		}
-		packet := make([]byte, 16+end-index*snapshotChunkSize)
+		packet := make([]byte, 24+end-index*snapshotChunkSize)
 		copy(packet[:4], fragmentMagic[:])
 		binary.BigEndian.PutUint64(packet[4:12], snapshot.Tick)
 		binary.BigEndian.PutUint16(packet[12:14], uint16(index))
 		binary.BigEndian.PutUint16(packet[14:16], uint16(count))
-		copy(packet[16:], encoded[index*snapshotChunkSize:end])
+		binary.BigEndian.PutUint64(packet[16:24], snapshot.RunID)
+		copy(packet[24:], encoded[index*snapshotChunkSize:end])
 		packets = append(packets, packet)
 	}
 	return packets, nil
@@ -42,14 +43,15 @@ func decodeSnapshotFragment(data []byte) (*SnapshotFragment, bool, error) {
 	if len(data) < 4 || string(data[:4]) != string(fragmentMagic[:]) {
 		return nil, false, nil
 	}
-	if len(data) < 16 {
+	if len(data) < 24 {
 		return nil, true, fmt.Errorf("short snapshot fragment")
 	}
-	fragment := &SnapshotFragment{Tick: binary.BigEndian.Uint64(data[4:12]), Index: binary.BigEndian.Uint16(data[12:14]), Count: binary.BigEndian.Uint16(data[14:16]), Data: append([]byte(nil), data[16:]...)}
+	fragment := &SnapshotFragment{RunID: binary.BigEndian.Uint64(data[16:24]), Tick: binary.BigEndian.Uint64(data[4:12]), Index: binary.BigEndian.Uint16(data[12:14]), Count: binary.BigEndian.Uint16(data[14:16]), Data: append([]byte(nil), data[24:]...)}
 	return fragment, true, nil
 }
 
 type SnapshotAssembler struct {
+	runID    uint64
 	tick     uint64
 	parts    [][]byte
 	received int
@@ -59,7 +61,8 @@ func (a *SnapshotAssembler) Push(fragment SnapshotFragment) (*Snapshot, bool, er
 	if fragment.Count == 0 || fragment.Count > 64 || fragment.Index >= fragment.Count {
 		return nil, false, fmt.Errorf("invalid snapshot fragment")
 	}
-	if a.tick != fragment.Tick || len(a.parts) != int(fragment.Count) {
+	if a.runID != fragment.RunID || a.tick != fragment.Tick || len(a.parts) != int(fragment.Count) {
+		a.runID = fragment.RunID
 		a.tick = fragment.Tick
 		a.parts = make([][]byte, fragment.Count)
 		a.received = 0
@@ -80,7 +83,7 @@ func (a *SnapshotAssembler) Push(fragment SnapshotFragment) (*Snapshot, bool, er
 	if err != nil {
 		return nil, false, err
 	}
-	if datagram.Snapshot == nil {
+	if datagram.Snapshot == nil || datagram.Snapshot.RunID != a.runID || datagram.Snapshot.Tick != a.tick {
 		return nil, false, fmt.Errorf("fragmented datagram has no snapshot")
 	}
 	return datagram.Snapshot, true, nil

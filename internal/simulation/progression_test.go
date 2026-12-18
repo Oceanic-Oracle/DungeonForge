@@ -9,12 +9,17 @@ import (
 
 func TestFullDungeonVictory(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Guardian)
+	runToVictory(t, w, p)
+}
+
+func runToVictory(t *testing.T, w *World, p *Player) {
+	t.Helper()
 	if err := w.AddPlayer(2, "Scout", protocol.Ranger); err != nil {
 		t.Fatal(err)
 	}
 	solo := []protocol.EnemyKind{protocol.SkeletonWarrior, protocol.SkeletonArcher, protocol.SkeletonCleric}
 	completed := 0
-	for _, room := range w.Dungeon.Rooms[1:] {
+	for _, room := range w.Dungeon.Route()[1:] {
 		if len(room.Spawns) == 0 {
 			f := &w.Dungeon.Fountains[completed-1]
 			p.Position = f.Position.Add(protocol.Vec2{Y: -2})
@@ -34,7 +39,7 @@ func TestFullDungeonVictory(t *testing.T) {
 		if room.State != dungeon.RoomActive {
 			t.Fatalf("%s did not start", room.ID)
 		}
-		if room.Final {
+		if room.Role == dungeon.RoleFinal {
 			if w.Dungeon.Fountains[completed].Active {
 				t.Fatal("final fountain activated before victory")
 			}

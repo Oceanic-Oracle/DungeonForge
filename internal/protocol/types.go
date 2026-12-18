@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 10
+	Version       = 13
 	TickRate      = 30
 	SnapshotEvery = 2
 )
@@ -53,19 +53,20 @@ type RoomID string
 type SkillID string
 
 const (
-	Dash      SkillID = "dash"
-	Cleave    SkillID = "cleave"
-	Aegis     SkillID = "aegis"
-	Shout     SkillID = "shout"
-	Avatar    SkillID = "avatar"
-	PowerShot SkillID = "power"
-	Snare     SkillID = "snare"
-	Rain      SkillID = "rain"
-	Hunters   SkillID = "hunters"
-	Heal      SkillID = "heal"
-	HolyFire  SkillID = "fire"
-	Wave      SkillID = "wave"
-	Sanctuary SkillID = "sanctuary"
+	BasicAttack SkillID = "basic_attack"
+	Dash        SkillID = "dash"
+	Cleave      SkillID = "cleave"
+	Aegis       SkillID = "aegis"
+	Shout       SkillID = "shout"
+	Avatar      SkillID = "avatar"
+	PowerShot   SkillID = "power"
+	Snare       SkillID = "snare"
+	Rain        SkillID = "rain"
+	Hunters     SkillID = "hunters"
+	Heal        SkillID = "heal"
+	HolyFire    SkillID = "fire"
+	Wave        SkillID = "wave"
+	Sanctuary   SkillID = "sanctuary"
 )
 
 type Upgrade struct {
@@ -75,6 +76,10 @@ type Upgrade struct {
 type Upgrades map[Upgrade]bool
 
 func (u Upgrades) Dash(rarity string) bool { return u[Upgrade{Ability: Dash, Rarity: rarity}] }
+
+func (u Upgrades) Basic(rarity string) bool { return u[Upgrade{Ability: BasicAttack, Rarity: rarity}] }
+
+type BasicProgress struct{ Rare, Epic, Legendary int }
 
 type Reward struct {
 	Upgrade Upgrade
@@ -87,6 +92,7 @@ type Offer struct {
 	Choices  [3]Reward
 }
 type Area struct {
+	StrongFinal       bool `json:",omitempty"`
 	Path              []Vec2
 	Skill             SkillID
 	Center, Direction Vec2
@@ -136,10 +142,15 @@ type Hello struct {
 }
 
 type Welcome struct {
-	ClientID EntityID
-	PlayerID EntityID
-	Tick     uint64
-	Seed     int64
+	RunID                      uint64
+	MapHash                    [32]byte
+	Schema, Generator, Attempt int
+	Mode                       string
+	Fallback                   bool
+	ClientID                   EntityID
+	PlayerID                   EntityID
+	Tick                       uint64
+	Seed                       int64
 }
 
 type Resources struct {
@@ -164,6 +175,7 @@ type PlayerState struct {
 	SlowUntil, RootedUntil, StunnedUntil  float32
 	ControlImmuneUntil, InvulnerableUntil float32
 	Upgrades                              Upgrades
+	BasicProgress                         BasicProgress
 	EmpoweredArrow                        bool
 	Decoy                                 bool
 	Skills                                map[AbilitySlot]SkillID
@@ -218,6 +230,7 @@ type ProjectileState struct {
 }
 
 type TrapState struct {
+	Radius         float32 `json:",omitempty"`
 	ID, OwnerID    EntityID
 	Position       Vec2
 	Hostile, Armed bool
@@ -262,6 +275,7 @@ type HitEffect struct {
 }
 
 type Snapshot struct {
+	RunID            uint64
 	WaitingForReward bool
 	Defeat           bool
 	Ghosts           []PlayerState
@@ -328,6 +342,8 @@ const (
 	MessageEnter    MessageKind = "enter"
 	MessageLeave    MessageKind = "leave"
 	MessageLobbies  MessageKind = "lobbies"
+	MessageMap      MessageKind = "map"
+	MessageReady    MessageKind = "ready"
 	MessageHello    MessageKind = "hello"
 	MessageWelcome  MessageKind = "welcome"
 	MessageAction   MessageKind = "action"
@@ -337,6 +353,9 @@ const (
 )
 
 type Message struct {
+	Map      []byte
+	MapHash  [32]byte
+	RunID    uint64
 	Lobby    LobbyInfo
 	Lobbies  []LobbyInfo
 	Kind     MessageKind
@@ -349,12 +368,14 @@ type Message struct {
 }
 
 type SnapshotFragment struct {
+	RunID        uint64
 	Tick         uint64
 	Index, Count uint16
 	Data         []byte
 }
 
 type Datagram struct {
+	RunID    uint64
 	Input    *Input
 	Snapshot *Snapshot
 	Fragment *SnapshotFragment

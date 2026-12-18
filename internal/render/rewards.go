@@ -161,14 +161,21 @@ func rewardInfo(p protocol.PlayerState, o protocol.Reward, slot bool) (title, de
 	title, desc = Text("+25 maximum HP"), Text("Gain the extra HP immediately.")
 	switch {
 	case o.Skill != "":
-		a := config.Classes[p.Class].Abilities[o.Skill]
-		title, desc, rarity = Text(a.Name), Text(a.Effect), a.Rarity
+		a := config.SkillStats(o.Skill, config.Classes[p.Class].Abilities[o.Skill], p.Upgrades)
+		title, desc, rarity = Text(a.Name), skillCardEffect(o.Skill, a), a.Rarity
 		details = fmt.Sprintf(Text("%s / CD %.0f s"), skillCost(a), a.Cooldown)
 	case slot:
 		title, desc = Text("Empty"), ""
+	case o.Upgrade.Ability == protocol.BasicAttack:
+		rarity = o.Upgrade.Rarity
+		title, desc, details = Text("Attack upgrade"), basicDescription(p.Class, rarity), Text(rarity)
 	case o.Upgrade.Ability == protocol.Dash:
 		rarity = o.Upgrade.Rarity
-		title, desc = Text("Dash upgrade"), dashDescription(p.Class, rarity)
+		title, desc, details = Text("Dash upgrade"), dashDescription(p.Class, rarity), Text(rarity)
+	case o.Upgrade.Ability != "":
+		id := o.Upgrade.Ability
+		rarity = o.Upgrade.Rarity
+		title, desc, details = Text(config.Classes[p.Class].Abilities[id].Name), Text(skillUpgrades[id][rarity]), Text("Skill upgrade")+" / "+Text(rarity)
 	case o.Stat == "resource":
 		title, desc = Text("+20 maximum mana"), Text("Refill to the new maximum.")
 		if p.Class == protocol.Cleric {
@@ -200,8 +207,12 @@ func drawRewardCard(p protocol.PlayerState, o protocol.Reward, key string, x, y,
 		spellIcon(x, iy, p.Class, skillIcon[o.Skill], edge)
 	case slot:
 		centerText("-", x, iy-13, 26, mist)
+	case o.Upgrade.Ability == protocol.BasicAttack:
+		spellIcon(x, iy, p.Class, 5, edge)
 	case o.Upgrade.Ability == protocol.Dash:
 		spellIcon(x, iy, p.Class, 3, edge)
+	case o.Upgrade.Ability != "":
+		spellIcon(x, iy, p.Class, skillIcon[o.Upgrade.Ability], edge)
 	case o.Stat == "resource":
 		rl.DrawPoly(rl.NewVector2(float32(x), float32(iy)), 4, 15, 0, rgb(0x6ccfff))
 	default:

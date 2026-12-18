@@ -21,6 +21,8 @@ var (
 )
 
 type Renderer struct {
+	Run      protocol.Welcome
+	runID    uint64
 	ghost    bool
 	reward   rewardSelection
 	backdrop rewardBackdrop
@@ -59,7 +61,7 @@ func New(options ...Options) *Renderer {
 	if settings.AssetRoot == "" {
 		settings.AssetRoot = "assets/stylized"
 	}
-	r := &Renderer{traps: [2]rl.Mesh{runeTrap(false), runeTrap(true)}, geometry: NewPrimitiveGeometry(), mode: mode, debug: settings.Debug, dungeon: dungeon.Standard(), interpolation: view.NewInterpolator(), distance: 19, attackStarted: make(map[protocol.EntityID]time.Time), playerAttackStarted: make(map[protocol.EntityID]time.Time)}
+	r := &Renderer{traps: [2]rl.Mesh{runeTrap(false), runeTrap(true)}, geometry: NewPrimitiveGeometry(), mode: mode, debug: settings.Debug, dungeon: &dungeon.Dungeon{}, interpolation: view.NewInterpolator(), distance: 19, attackStarted: make(map[protocol.EntityID]time.Time), playerAttackStarted: make(map[protocol.EntityID]time.Time)}
 	r.gates = gateSet{arch: gateArch(), leaf: gateLeaf(), motion: make(map[string]gateMotion)}
 	r.camera = rl.NewCamera3D(rl.Vector3{X: 10, Y: 17, Z: 14}, rl.Vector3{}, rl.Vector3{Y: 1}, 48, rl.CameraPerspective)
 	if mode == ModeStylized {
@@ -84,16 +86,46 @@ func (r *Renderer) Close() {
 	}
 	r.geometry.Close()
 }
-func (r *Renderer) AddSnapshot(snapshot protocol.Snapshot) { r.interpolation.Add(snapshot, time.Now()) }
+func (r *Renderer) AddSnapshot(snapshot protocol.Snapshot) {
+	if snapshot.RunID == r.runID {
+		r.interpolation.Add(snapshot, time.Now())
+	}
+}
+
+// InstallMap runs between frames, including when the 3D backend is parked.
+func (r *Renderer) InstallMap(run uint64, d *dungeon.Dungeon) {
+	r.dungeon = d
+	r.runID = run
+	r.ResetSession()
+	for _, s := range []*StylizedScene{r.stylized, r.parked3D} {
+		if s != nil {
+			s.bindMap(d)
+			if s.world.floors != nil {
+				s.world.replaceFloors(d)
+			}
+		}
+	}
+}
 func (r *Renderer) ResetSession() {
 	r.reward = rewardSelection{}
 	r.interpolation = view.NewInterpolator()
 	r.cameraInitialized = false
+	r.cameraTarget = rl.Vector3{}
+	r.lastLocalHit = 0
+	r.shakeUntil = time.Time{}
+	clear(r.gates.motion)
 	clear(r.attackStarted)
 	clear(r.playerAttackStarted)
-	if r.stylized != nil {
-		clear(r.stylized.actorPoses)
-		clear(r.stylized.particles[:])
+	for _, s := range []*StylizedScene{r.stylized, r.parked3D} {
+		if s != nil {
+			clear(s.actorPoses)
+			clear(s.particles[:])
+			s.lastHitID = 0
+			s.emissionAccumulator = 0
+			s.particleCursor = 0
+			s.time = 0
+			s.litTorches = 0
+		}
 	}
 }
 func (r *Renderer) SetDebug(enabled bool) { r.debug = enabled }
@@ -232,19 +264,27 @@ func (r *Renderer) Movement() protocol.Vec2 {
 	return move.Normalize()
 }
 
+func darkEntrance(d *dungeon.Dungeon) float32 {
+	for _, room := range d.Route() {
+		if !room.Visited {
+			return room.Bounds.Min.Y
+		}
+	}
+	return 0
+}
+
 func (r *Renderer) updateRoomLighting(snapshot protocol.Snapshot) {
 	for _, state := range snapshot.Rooms {
 		if room := r.dungeon.Room(state.ID); room != nil {
 			room.Visited = state.Visited
 		}
 	}
-	var entrance float32
-	for _, room := range r.dungeon.Rooms {
-		if !room.Visited {
-			entrance = room.Bounds.Min.Y
-			break
+	for _, state := range snapshot.Doors {
+		if door := r.dungeon.Doors[state.ID]; door != nil {
+			door.Closed = state.Closed
 		}
 	}
+	entrance := darkEntrance(r.dungeon)
 	rl.SetShaderValue(r.geometry.shader, r.geometry.darkEntrance, []float32{entrance}, rl.ShaderUniformFloat)
 	if r.stylized != nil {
 		r.stylized.setFloat("darkEntrance", entrance)
@@ -318,12 +358,12 @@ func (r *Renderer) drawDungeon(snapshot protocol.Snapshot) {
 	for _, room := range snapshot.Rooms {
 		states[room.ID] = room.State
 	}
-	for _, room := range r.dungeon.Rooms {
+	for _, room := range r.dungeon.Route() {
 		tint := color.RGBA{R: 55, G: 58, B: 67, A: 255}
 		if states[room.ID] == dungeon.RoomActive {
 			tint = color.RGBA{R: 70, G: 50, B: 52, A: 255}
 		}
-		if room.ID != "start" && len(room.Spawns) == 0 {
+		if room.Role == dungeon.RoleRest {
 			tint = color.RGBA{R: 45, G: 65, B: 70, A: 255}
 		}
 		center := room.Bounds.Center()
@@ -348,15 +388,22 @@ func (r *Renderer) drawDungeon(snapshot protocol.Snapshot) {
 func (r *Renderer) wall(center protocol.Vec2, width, length float32) {
 	r.geometry.Draw(ShapeCube, worldPosition(center, 1), rl.Vector3{X: width, Y: 2.2, Z: length}, 0, color.RGBA{R: 82, G: 79, B: 83, A: 255})
 }
-func (r *Renderer) horizontalWall(y, minX, maxX float32, opening bool) {
-	if !opening {
-		r.wall(protocol.Vec2{X: (minX + maxX) / 2, Y: y}, maxX-minX, .25)
-		return
-	}
-	for _, segment := range [][2]float32{{minX, -2}, {2, maxX}} {
-		if segment[1] > segment[0] {
-			center := protocol.Vec2{X: (segment[0] + segment[1]) / 2, Y: y}
-			r.geometry.Draw(ShapeCube, worldPosition(center, 1), rl.Vector3{X: segment[1] - segment[0], Y: 2.2, Z: .25}, 0, color.RGBA{R: 82, G: 79, B: 83, A: 255})
+
+// Both backends cut openings at the exact corridor edges.
+func horizontalWalls(d *dungeon.Dungeon, b dungeon.Rect, draw func(x, y, width float32)) {
+	for _, y := range []float32{b.Min.Y, b.Max.Y} {
+		left := b.Min.X
+		for _, c := range d.Corridors {
+			if y == c.Max.Y || y == c.Min.Y {
+				if c.Min.X > left {
+					draw((left+c.Min.X)/2, y, c.Min.X-left)
+				}
+				left = c.Max.X
+				break
+			}
+		}
+		if b.Max.X > left {
+			draw((left+b.Max.X)/2, y, b.Max.X-left)
 		}
 	}
 }
@@ -364,10 +411,7 @@ func (r *Renderer) roomWalls(room *dungeon.Room) {
 	bounds := room.Bounds
 	r.wall(protocol.Vec2{X: bounds.Min.X, Y: bounds.Center().Y}, .25, bounds.Max.Y-bounds.Min.Y)
 	r.wall(protocol.Vec2{X: bounds.Max.X, Y: bounds.Center().Y}, .25, bounds.Max.Y-bounds.Min.Y)
-	southOpening := room.ID != "start"
-	northOpening := room.ID != "throne"
-	r.horizontalWall(bounds.Min.Y, bounds.Min.X, bounds.Max.X, southOpening)
-	r.horizontalWall(bounds.Max.Y, bounds.Min.X, bounds.Max.X, northOpening)
+	horizontalWalls(r.dungeon, bounds, func(x, y, w float32) { r.wall(protocol.Vec2{X: x, Y: y}, w, .25) })
 }
 func (r *Renderer) drawTelegraphs(snapshot protocol.Snapshot) {
 	for _, enemy := range snapshot.Enemies {

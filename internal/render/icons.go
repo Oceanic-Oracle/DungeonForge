@@ -15,6 +15,16 @@ func spellIcon(x, y int32, id protocol.ClassID, index int, c color.RGBA) {
 		}
 	}
 	ring := func(r float32) { rl.DrawPolyLinesEx(p(0, 0), 24, r, 0, 2, c) }
+	if index == 5 {
+		switch id {
+		case protocol.Guardian:
+			index = 4
+		case protocol.Ranger:
+			index = 0
+		case protocol.Cleric:
+			index = 1
+		}
+	}
 	if index == 4 {
 		switch id {
 		case protocol.Guardian:

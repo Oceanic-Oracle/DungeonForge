@@ -68,6 +68,14 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 		drawText(fmt.Sprintf("+%.0f HP", local.TemporaryHP), 325, 48, 18, gold)
 	}
 	partyY := 120
+	if r.Run.Mode == "generated" {
+		label := fmt.Sprintf("Seed %d", r.Run.Seed)
+		if r.Run.Fallback {
+			label += " (Standard fallback)"
+		}
+		drawText(label, 22, 110, 15, gold)
+		partyY += 20
+	}
 	for _, player := range snapshot.Players {
 		if player.ID == localID {
 			continue
@@ -133,17 +141,20 @@ func (r *Renderer) drawAbilities(local protocol.PlayerState) {
 	slots := []protocol.AbilitySlot{protocol.SlotQ, protocol.SlotE, protocol.SlotR}
 	cx := int32(rl.GetScreenWidth() / 2)
 	y := int32(rl.GetScreenHeight()) - 114
-	panel(cx-250, y-10, 500, 110, uiBronze)
+	panel(cx-310, y-10, 620, 110, uiBronze)
 
-	for index := 0; index < 4; index++ {
-		x := cx - 236 + int32(index)*120
+	for index := -1; index < 4; index++ {
+		x := cx - 176 + int32(index)*120
 		isDash := index == len(slots)
 		key, label := "SPACE", Text("Dash")
 		icon := 3
-		var cost, description string
+		var cost string
 		cooldown := local.DashCooldown
 		var lines []string
-		if isDash {
+		if index < 0 {
+			key, label, icon, cooldown = Text("LMB"), Text("Attack"), 5, local.AttackCooldown
+			cost, lines = basicTooltip(local)
+		} else if isDash {
 			cost, lines = dashTooltip(local)
 		} else {
 			slot := slots[index]
@@ -151,11 +162,11 @@ func (r *Renderer) drawAbilities(local protocol.PlayerState) {
 			key, label = string(slot), Text(a.Name)
 			cost = skillCost(a)
 			icon = skillIcon[local.Skills[slot]]
-			description = skillDetails(a) + "  " + Text(a.Effect)
+			lines = skillTooltip(local, local.Skills[slot], a)
 			if a.Name == "" {
 				icon = -1
 				label = Text("Empty")
-				description = Text("Find a skill at a fountain.")
+				lines = []string{Text("Find a skill at a fountain.")}
 				cost = ""
 			}
 			if a.Ordinary > 0 || a.Heavy > 0 {
@@ -166,7 +177,7 @@ func (r *Renderer) drawAbilities(local protocol.PlayerState) {
 				cost = fmt.Sprintf(Text("Cells %d/%d"), cells, maximum)
 			}
 			cooldown = local.Cooldowns[slot]
-			lines = []string{description}
+
 		}
 		hot := over(x, y, 112, 90)
 		edge := uiBronze

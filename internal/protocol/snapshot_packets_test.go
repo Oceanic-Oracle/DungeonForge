@@ -34,6 +34,22 @@ func TestSnapshotFragmentsRoundTripOutOfOrder(t *testing.T) {
 	t.Fatal("snapshot was not assembled")
 }
 
+func TestSameTickDifferentRuns(t *testing.T) {
+	var a SnapshotAssembler
+	encoded, err := EncodeDatagram(Datagram{Snapshot: &Snapshot{RunID: 2, Tick: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range []uint64{1, 2, 2} {
+		index := uint16(i % 2)
+		parts := [][]byte{encoded[:10], encoded[10:]}
+		s, done, err := a.Push(SnapshotFragment{RunID: id, Tick: 1, Index: index, Count: 2, Data: parts[index]})
+		if err != nil || done != (i == 2) || done && s.RunID != 2 {
+			t.Fatal("mixed runs", i, err)
+		}
+	}
+}
+
 func TestFragmentValidationAndReplacement(t *testing.T) {
 	assembler := SnapshotAssembler{}
 	if _, _, err := assembler.Push(SnapshotFragment{Tick: 1, Count: 0}); err == nil {
