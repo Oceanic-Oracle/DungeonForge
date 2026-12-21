@@ -15,6 +15,7 @@ func (s *StylizedScene) initShadowResources() {
 		return
 	}
 	s.depthShader = rl.LoadShaderFromMemory(shadowVertexShader, shadowFragmentShader)
+	s.depthMask = newRoomMask(s.depthShader)
 	image := rl.GenImageColor(int(shadowMapSize), int(shadowMapSize), color.RGBA{R: 255, G: 255, B: 255, A: 255})
 	colorTexture := rl.LoadTextureFromImage(image)
 	rl.UnloadImage(image)
@@ -40,7 +41,7 @@ func (s *StylizedScene) initShadowResources() {
 // Keep the depth sampler outside the slots managed by DrawMesh and rlgl batches.
 const shadowTextureSlot = 12
 
-func (s *StylizedScene) RenderShadows(snapshot protocol.Snapshot, target rl.Vector3) {
+func (s *StylizedScene) RenderShadows(snapshot protocol.Snapshot, target rl.Vector3, geometry *PrimitiveGeometry) {
 	if !s.shadowsEnabled {
 		return
 	}
@@ -77,14 +78,26 @@ func (s *StylizedScene) RenderShadows(snapshot protocol.Snapshot, target rl.Vect
 			s.DrawProjectile(p)
 		}
 	}
+	if snapshot.Curse.Open && s.visible(snapshot.Curse.Position, 2, target) {
+		drawBasin(snapshot.Curse.Position, 0, false, true)
+	}
 	for _, fountain := range snapshot.Fountains {
 		if s.dungeon.Lit(fountain.Position) && s.visible(fountain.Position, 2, target) {
 			s.DrawFountain(fountain)
 		}
 	}
 	for _, enemy := range snapshot.Enemies {
-		if s.visible(enemy.Position, 1, target) {
-			s.DrawEnemy(enemy)
+		if !s.visible(enemy.Position, 1, target) {
+			continue
+		}
+		if enemy.Kind == protocol.Morgrave || enemy.Kind == protocol.SummonAltar {
+			drawKing(geometry, enemy, snapshot, s)
+		} else if enemy.Kind == protocol.BoneRat || enemy.Kind == protocol.ExplodingSkull {
+			if !enemy.Dead {
+				drawSwarm(geometry, enemy, swarmTime(snapshot), s)
+			}
+		} else {
+			s.DrawEnemy(enemy, snapshot)
 		}
 	}
 	for _, player := range snapshot.Players {

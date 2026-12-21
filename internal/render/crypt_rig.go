@@ -1,6 +1,7 @@
 package render
 
 import (
+	"dungeonforge/internal/config"
 	"image/color"
 	"math"
 	"strings"
@@ -103,6 +104,12 @@ func makeCryptRig(name string, m rl.Model) *cryptRig {
 
 func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position point3, yaw float32, tint color.RGBA, throwing, released bool, progress, bowRun float32) {
 	poses := s.poseTransforms[name]
+	var motion bladeMotion
+	// Dash copies use the same rig, but never own sockets or blade effects.
+	if name == "guardian" && tint.A == 255 {
+		motion = s.blade
+	}
+	weight := motion.weight()
 	bind := s.models[name].GetBindPose()
 	scale := s.placements[name].scale.Y
 	base := modelTransform(position, v3(1, 1, 1), yaw)
@@ -120,7 +127,19 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 		if id == rig.legs[0][1] || id == rig.legs[1][1] {
 			return rl.Vector3Add(p, rl.Vector3Scale(lift, .5))
 		}
-		return rl.Vector3Add(p, lift)
+		p = rl.Vector3Add(p, lift)
+		if rig.dead && id != rig.legs[0][0] && id != rig.legs[1][0] {
+			local := rl.Vector3Transform(s.kick, rl.MatrixRotateY(yaw))
+			p = rl.Vector3Add(p, rl.Vector3Scale(local, min(1, max(0, p.Y-.55))))
+		}
+		if weight > 0 {
+			shift := v3(.04, -.09, .12)
+			if id == rig.hip {
+				shift = rl.Vector3Scale(shift, .55)
+			}
+			p = rl.Vector3Add(p, rl.Vector3Scale(shift, weight))
+		}
+		return p
 	}
 	middle := func(i, j int) point3 { return rl.Vector3Lerp(pos(i), pos(j), .5) }
 	draw := func(part int, mat rl.Matrix) {
@@ -152,6 +171,16 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 		s.contact(position, .69, .54, yaw, 132)
 	}
 	fixed(maskPart, rig.head, pos(rig.head), v3(0, .122, .025))
+	if motion.heat > 0 && !s.shadowPass {
+		s.setFloat("armorHeat", motion.heat)
+		s.setFloat("armorTime", motion.now)
+		chest := poses[rig.chest]
+		chest.Translation = shoulders
+		plate := rl.MatrixMultiply(attachmentPoseMatrix(chest, bind[rig.chest]), base)
+		for i, z := range []float32{.18, -.18} {
+			s.effects.aura.roots[4+i] = rl.Vector3Transform(v3(0, -.31, z), plate)
+		}
+	}
 	fixed(cuirassPart, rig.chest, shoulders, point3{})
 	fixed(beltPart, rig.hip, pelvis, point3{})
 	grip := poses[rig.grip]
@@ -162,6 +191,12 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 	}
 	if name == "skeleton_archer" {
 		angle = -math.Pi / 2
+	}
+	if weight > 0 {
+		target, dir := motion.grip(motion.age)
+		grip.Translation = rl.Vector3Lerp(grip.Translation, target, weight)
+		q := rl.QuaternionFromVector3ToVector3(v3(-1, 0, 0), dir)
+		grip.Rotation = rl.QuaternionSlerp(grip.Rotation, q, weight)
 	}
 	equipment := socketMatrix(grip, v3(0, 0, 1), angle)
 	if name == "skeleton_archer" {
@@ -180,7 +215,12 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 			draw(rangerArrowPart, rl.MatrixTranslate(bow.nock.X, bow.nock.Y, bow.nock.Z))
 		}
 	} else if name == "cleric" {
-		equipment = staffCast(grip.Translation, progress)
+		grip.Translation.Y += .21 * s.gesture
+		equipment = staffCast(grip.Translation, progress*(1-s.gesture))
+		if !s.shadowPass && s.gesture > 0 {
+			top := rl.Vector3Transform(v3(0, crystalHeight, 0), rl.MatrixMultiply(equipment, base))
+			gleam(top, .52*s.gesture, rgb(0xffedb5))
+		}
 	}
 	for i, arm := range rig.arms {
 		leg := rig.legs[i]
@@ -190,6 +230,10 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 		}
 		if rig.ranger && i == 1 {
 			shoulder.Y -= bow.shoulderDrop
+		}
+		if rig.dead && !s.shadowPass && tint.A == 255 {
+			s.fireRoots[i] = rl.Vector3Transform(shoulder, base)
+			s.fireRoots[2] = rl.Vector3Transform(rl.Vector3Lerp(shoulders, pelvis, .42), base)
 		}
 		fixed(mantlePart, rig.chest, shoulder, point3{})
 		elbow := pos(arm[1])
@@ -206,9 +250,23 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 		} else if name == "skeleton_warrior" {
 			palm = pos(rig.shield)
 		}
+		if weight > 0 && i == 1 {
+			bend := rl.Vector3Add(rl.Vector3Lerp(shoulder, palm, .46), v3(-.15, -.18, .02))
+			elbow = rl.Vector3Lerp(elbow, bend, weight)
+		}
 		link(upperArmPart, shoulder, elbow)
 		link(forearmPart, elbow, palm)
-		if rig.ranger && i == 1 {
+		if name == "guardian" && i == 0 && !s.shadowPass && tint.A == 255 && s.ward != nil {
+			s.ward.anchor = rl.Vector3Transform(rl.Vector3Lerp(elbow, palm, .74), base)
+		}
+		if motion.heat > 0 && !s.shadowPass {
+			a := &s.effects.aura
+			a.roots[i] = rl.Vector3Transform(rl.Vector3Add(shoulder, v3(0, .035, 0)), base)
+			a.roots[2+i] = rl.Vector3Transform(rl.Vector3Add(rl.Vector3Lerp(elbow, palm, .55), v3(0, .09, 0)), base)
+			a.roots[6+i] = rl.Vector3Transform(rl.Vector3Lerp(pos(leg[0]), pos(leg[1]), .68), base)
+			a.ready = i == len(rig.arms)-1
+		}
+		if (rig.ranger || weight > 0) && i == 1 {
 			draw(glovePart, equipment)
 		} else {
 			fixed(glovePart, arm[2], palm, point3{})
@@ -231,6 +289,9 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 		fixed(bootPart, leg[2], pos(leg[2]), v3(0, offset, 0))
 	}
 
+	if motion.heat > 0 && !s.shadowPass {
+		s.setFloat("armorHeat", 0)
+	}
 	if throwing {
 		if !released {
 			drawRopeNet(rl.Vector3Transform(grip.Translation, base), float64(yaw), .225, .25, .04)
@@ -238,6 +299,13 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 		return
 	}
 	draw(gearPart, equipment)
+	if name == "guardian" && !s.shadowPass && tint.A == 255 {
+		world := rl.MatrixMultiply(equipment, base)
+		root := rl.Vector3Transform(v3(0, .147, 0), world)
+		tip := rl.Vector3Transform(v3(0, 1.139+.992*config.AvatarReachBonus*motion.heat, 0), world)
+		motion.fire(root, tip)
+		motion.trail()
+	}
 	if name == "skeleton_warrior" {
 		tr := poses[rig.shield]
 		tr.Translation = pos(rig.shield)

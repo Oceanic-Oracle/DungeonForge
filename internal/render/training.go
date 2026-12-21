@@ -1,0 +1,226 @@
+package render
+
+import (
+	"dungeonforge/internal/config"
+	p "dungeonforge/internal/protocol"
+	"fmt"
+	rl "github.com/gen2brain/raylib-go/raylib"
+)
+
+func (m *Menu) TrainingPanel(s p.Snapshot, hero p.PlayerState, send func(p.Action)) {
+	t := s.Training
+	x, y := int32(rl.GetScreenWidth()/2)-368, int32(rl.GetScreenHeight()/2)-246
+	hub := hero.RoomID == "hub" && !s.Defeat && !s.Victory
+	h := int32(178)
+	if hub {
+		h = 492
+	} else {
+		y += 140
+	}
+	panel(x, y, 736, h, gold)
+	title := Text("Training   ·   T")
+	if s.Defeat {
+		title += Text("   /   Defeat")
+	} else if s.Victory {
+		title += Text("   /   Victory")
+	}
+	drawText(title, x+18, y+13, 22, gold)
+	if !s.Defeat && !s.Victory && button(x+676, y+7, 44, 32, "X", false) {
+		m.TrainingOpen = false
+	}
+	act := func(a p.Action) { a.Kind = p.ActionTraining; send(a) }
+	for i, v := range []struct{ name, cmd string }{{Text("Retry"), "repeat"}, {Text("To hub"), "center"}, {Text("Restore resources"), "restore"}, {Text("Reset build"), "reset"}} {
+		widths := []int32{148, 126, 230, 190}
+		if button(x+[]int32{14, 168, 300, 536}[i], y+48, widths[i], 40, v.name, false) {
+			act(p.Action{Command: v.cmd})
+			m.TrainingOpen = false
+		}
+	}
+	state := Text("Immortality  /  off")
+	if t.Immortal {
+		state = Text("Immortality  /  on")
+	}
+	if button(x+14, y+96, 212, 36, state, t.Immortal) {
+		act(p.Action{Command: "immortal"})
+	}
+	if !hub {
+		if hero.RoomID == "yard" && button(x+246, y+96, 224, 36, Text("Wound allies"), false) {
+			act(p.Action{Command: "wound"})
+		}
+		drawText(Text("Return to the hub to change class, skills, relics or boss phase."), x+18, y+145, 16, mist)
+		return
+	}
+	for i, label := range []string{Text("Hero and boss"), Text("Skills"), Text("Relics")} {
+		if button(x+238+int32(i)*164, y+96, 156, 36, label, m.trainingPage == i) {
+			m.trainingPage = i
+		}
+	}
+	switch m.trainingPage {
+	case 0:
+		for i, c := range []p.ClassID{p.Guardian, p.Ranger, p.Cleric} {
+			if button(x+16+int32(i)*236, y+155, 228, 40, Text(config.Classes[c].Name), c == hero.Class) {
+				act(p.Action{Command: "class", Class: c})
+			}
+		}
+		drawText(Text("Morgrave   /   starting phase"), x+18, y+216, 19, gold)
+		for i, label := range []string{Text("Full fight"), Text("Phase II"), Text("Phase III"), Text("Ritual")} {
+			if button(x+16+int32(i)*177, y+246, 170, 40, label, t.Boss == i) {
+				act(p.Action{Command: "boss", Choice: i})
+			}
+		}
+		r := hero.Resources
+		for i, label := range []string{fmt.Sprintf("HP   %.0f", r.MaxHP), fmt.Sprintf(Text("Ordinary   %d"), r.MaxOrdinary), fmt.Sprintf(Text("Heavy   %d"), r.MaxHeavy)} {
+			left := x + 16 + int32(i)*236
+			centerText(label, left+112, y+328, 18, white)
+			for j, label := range []string{"-", "+"} {
+				if button(left+int32(j)*185, y+318, 40, 38, label, false) {
+					act(p.Action{Command: []string{"health", "ordinary", "heavy"}[i], Choice: 2*j - 1})
+				}
+			}
+		}
+		if button(x+16, y+390, 255, 42, Text("Fallen ally"), false) {
+			act(p.Action{Command: "fallen"})
+		}
+		drawText(Text("Test revival at a fountain"), x+290, y+401, 17, mist)
+		drawText(Text("Changing class resets the build."), x+18, y+457, 16, mist)
+	case 1:
+		for i, label := range []string{Text("Common"), Text("Rare"), Text("Epic"), Text("Legendary")} {
+			centerText(label, x+416+int32(i)*86, y+151, 15, mist)
+		}
+		for i, id := range append([]p.SkillID{p.BasicAttack, p.Dash}, config.UpgradeableSkills[hero.Class]...) {
+			top := y + 173 + int32(i)*42
+			name := Text(config.Classes[hero.Class].Abilities[id].Name)
+			if i == 0 {
+				name = Text("LMB")
+			} else if i == 1 {
+				name = Text("Dash")
+			}
+			rewardLine(name, x+108, top+8, 185, 18, white)
+			if i >= 2 {
+				for j, k := range []p.AbilitySlot{"Q", "E", "R"} {
+					if button(x+211+int32(j)*52, top, 46, 35, string(k), hero.Skills[k] == id) {
+						act(p.Action{Command: "bind", Slot: k, Upgrade: p.Upgrade{Ability: id}})
+					}
+				}
+			}
+			for j, rar := range config.UpgradeRarities {
+				u := p.Upgrade{Ability: id, Rarity: rar}
+				on := hero.Upgrades[u]
+				label := "-"
+				if on {
+					label = "+"
+				}
+				if button(x+376+int32(j)*86, top, 80, 35, label, on) {
+					act(p.Action{Command: "toggle", Upgrade: u})
+				}
+			}
+		}
+		for i, label := range []string{Text("No upgrades"), Text("All upgrades")} {
+			if button(x+16+int32(i)*354, y+438, 346, 40, label, false) {
+				act(p.Action{Command: []string{"base", "max"}[i]})
+			}
+		}
+	case 2:
+		drawText(Text("Choose a chest drop or equip it directly in a slot below."), x+18, y+161, 18, mist)
+		for i := 0; i < int(p.RelicCount-1); i++ {
+			for j := 0; j < 3; j++ {
+				k := p.Relic(i + 1)
+				rank := uint8(j + 1)
+				if button(x+16+int32(j)*236, y+186+int32(i)*29, 228, 27, relicName(k, rank), t.Drop == k && t.Rank == rank) {
+					act(p.Action{Command: "drop", Relic: k, Choice: j + 1})
+				}
+			}
+		}
+		for i := 0; i < 3; i++ {
+			label := fmt.Sprintf("%d   —", i+1)
+			if r := hero.Relics; r != nil && r.Slots[i] != 0 {
+				label = fmt.Sprintf("%d   %s", i+1, relicName(r.Slots[i], r.Best[r.Slots[i]]))
+			}
+			if button(x+16+int32(i)*236, y+421, 228, 46, label, false) {
+				act(p.Action{Command: "equip", Choice: i})
+			}
+		}
+	}
+}
+
+func (r *Renderer) trainingHints(s p.Snapshot, hero p.PlayerState) {
+	label := "T  ·  " + Text("Training")
+	if s.Training.Immortal {
+		label += Text("   /   Immortal")
+	}
+	drawText(label, int32(rl.GetScreenWidth())-34-textWidth(label, 17), 88, 17, gold)
+	for _, edge := range r.dungeon.Transitions {
+		for _, side := range []struct {
+			id   p.RoomID
+			door string
+		}{{edge.To, edge.Exit}, {edge.From, edge.Entry}} {
+			g := r.dungeon.Doors[side.door]
+			if g == nil || hero.Position.Distance(g.Position) > 13 {
+				continue
+			}
+			room := r.dungeon.Room(side.id)
+			if room.ID == "hub" || (room.Name == "Враги" || room.Name == "Особые") && edge.From != "hub" {
+				continue
+			}
+			if hero.RoomID == room.ID || room.Combat() && hero.RoomID != "hub" && hero.Position.Distance(g.Position) > 8 {
+				continue
+			}
+			if current := r.dungeon.Room(hero.RoomID); current != nil && current.Combat() {
+				continue
+			}
+			pos := rl.GetWorldToScreen(worldPosition(g.Position, 2.4), r.camera)
+			name := roomName(room.Name)
+			if room.ID == "spring1" && edge.From == "hub" {
+				name = Text("Fountains and skills")
+			}
+			if room.ID == "king" {
+				name += "  ·  T"
+			}
+			width := textWidth(name, 16) + 20
+			x := max(width/2+4, min(int32(rl.GetScreenWidth())-width/2-4, int32(pos.X)))
+			y := max(int32(117), min(int32(abilityPanel().Y)-86, int32(pos.Y)))
+			panel(x-width/2, y, width, 26, uiBronze)
+			centerText(name, x, y+5, 16, gold)
+		}
+	}
+}
+
+func (r *Renderer) trainingMap(hero p.PlayerState) {
+	w, h := int32(rl.GetScreenWidth()), int32(rl.GetScreenHeight())
+	panel(8, 8, w-16, h-16, uiBronze)
+	m := r.trainingProjection(float32(w), float32(h))
+	for _, c := range r.dungeon.Corridors {
+		m.drawRect(c, uiBronze, uiBronze, 1)
+	}
+	drawText(Text("Training   /   M"), 26, 23, 22, gold)
+	for _, room := range r.dungeon.Rooms {
+		m.drawRect(room.Bounds, uiBronze, uiBronze, 1)
+	}
+	// Public maps are sent in graph order. Group the legend by gallery.
+	order := [...]p.RoomID{
+		"hub", "spring1", "spring2", "yard",
+		"warrior", "archer", "cleric", "rat", "skull",
+		"horde", "chest", "curse", "trail", "thunder", "command", "heal",
+		"king",
+	}
+	for i, id := range order {
+		room := r.dungeon.Room(id)
+		if room == nil {
+			continue
+		}
+		n := i + 1
+		pos := m.point(room.Bounds.Center())
+		tint := mist
+		if room.ID == hero.RoomID {
+			tint = gold
+		} else {
+			centerText(fmt.Sprint(n), int32(pos.X), int32(pos.Y)-8, 16, white)
+		}
+		top := 34 + int32(i)*(h-66)/int32(len(order))
+		if i == 1 || i == 4 || i == 9 || i == 16 {
+			rl.DrawRectangle(w-278, top-5, 246, 1, uiBronze)
+		}
+		drawText(fmt.Sprintf("%2d   %s", n, roomName(room.Name)), w-278, top, 17, tint)
+	}
+	rl.DrawCircleV(m.point(hero.Position), 6, gold)
+}

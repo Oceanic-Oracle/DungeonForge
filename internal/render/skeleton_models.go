@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-func (r *Renderer) drawSkeletonModel(enemy protocol.EnemyState) {
-	base := worldPosition(enemy.Position, modelBob(enemy.Velocity, enemy.ID))
+func (r *Renderer) drawSkeletonModel(enemy protocol.EnemyState, tick uint64) {
+	base := worldPosition(enemy.Position, modelBob(enemy.Velocity, enemy.ID)+summonHeight(enemy, tick))
 	yaw := float32(math.Atan2(float64(enemy.Aim.X-enemy.Position.X), float64(enemy.Aim.Y-enemy.Position.Y)))
 	if enemy.Dead {
 		delete(r.attackStarted, enemy.ID)
@@ -57,6 +57,7 @@ func (r *Renderer) drawSkeletonBody(base rl.Vector3, yaw float32, enemy protocol
 	r.drawModelLegs(base, yaw, enemy.Velocity, enemy.ID, bone, .052)
 	r.drawSkeletonArms(base, yaw, enemy.Velocity, enemy.ID)
 	r.modelCube(base, yaw, 0, .68, 0, .4, .18, .25, joint)
+	base = rl.Vector3Add(base, recoil(r.effects.snapshot, enemy.ID))
 	r.modelCube(base, yaw, 0, 1.02, -.03, .12, .58, .12, bone)
 	for index := 0; index < 3; index++ {
 		width := .6 - float32(index)*.07

@@ -6,23 +6,6 @@ import (
 	rl "github.com/gen2brain/raylib-go/raylib"
 )
 
-func (m *Menu) createLobby(x, y int32) {
-	if m.limit == 0 {
-		m.limit = protocol.MaxParty
-	}
-	centerText(Text("Player limit"), x, y-100, 24, gold)
-	for i := 1; i <= protocol.MaxParty; i++ {
-		if button(x-132+int32(i-1)*92, y-44, 80, 56, fmt.Sprint(i), m.limit == i) {
-			m.limit = i
-		}
-	}
-	if button(x-132, y+48, 264, 54, Text("Create lobby"), true) {
-		m.Request = protocol.MessageCreate
-		m.Target = protocol.LobbyInfo{Limit: m.limit}
-	}
-	m.backButton(x, y)
-}
-
 func (m *Menu) browser(x, y int32) {
 	const rows = 5
 	last := max(0, (len(m.Lobbies)-1)/rows)
@@ -46,6 +29,9 @@ func (m *Menu) browser(x, y int32) {
 		label := fmt.Sprintf("#%d   %s", room.ID, room.Host)
 		if room.Started {
 			label = fmt.Sprintf("#%d   %s", room.ID, Text("Resume run"))
+		}
+		if room.Training {
+			label = fmt.Sprintf("#%d   %s", room.ID, Text("Training"))
 		}
 		size := int32(18)
 		for size > 12 && textWidth(label, size) > 285 {

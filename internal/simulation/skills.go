@@ -32,7 +32,12 @@ func (w *World) sanctified(p *Player) bool {
 	}
 	return false
 }
-func (e *Enemy) interrupt() {
+func (e *Enemy) interrupt(tick uint64) {
+	if e.ImpactTick != 0 {
+		e.ImpactTick = 0
+		e.PhaseTick = tick
+		e.SwarmReadyTick = tick + config.SwarmRecoveryTicks
+	}
 	e.AttackPending = false
 	e.AttackStuns = false
 	e.HealTargetID = 0
@@ -61,11 +66,17 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 	}
 	switch id {
 	case protocol.Cleave, protocol.Shout, protocol.Wave:
+		aim := dir
 		if id == protocol.Cleave && a.Legendary {
 			// A directionless cleave draws a full circle in both renderers.
 			dir = protocol.Vec2{}
 		}
 		area(p.Position, a.Radius, .55)
+		cast := len(w.Areas) - 1
+		if id == protocol.Cleave {
+			w.Areas[cast].CastTick = w.Tick
+			w.Areas[cast].Path = []protocol.Vec2{aim}
+		}
 		if id == protocol.Shout {
 			for _, ally := range w.Players {
 				if ally == p || (a.Legendary && !ally.Dead && visible(ally.Position)) {
@@ -73,9 +84,15 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 				}
 			}
 		}
+		var pulse protocol.LightPulse
 		if id == protocol.Wave {
+			w.Areas[cast].CastTick = w.Tick
+			pulse = protocol.LightPulse{Skill: id, Owner: p.ID, Tick: w.Tick, Center: p.Position}
 			for _, ally := range w.Players {
 				if !ally.Dead && visible(ally.Position) {
+					if ally.SlowUntil > w.Time || ally.RootedUntil > w.Time {
+						pulse.Allies = append(pulse.Allies, protocol.LightContact{ID: ally.ID, At: ally.Position})
+					}
 					ally.SlowUntil, ally.RootedUntil = 0, 0
 				}
 			}
@@ -89,18 +106,29 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 			switch id {
 			case protocol.Cleave:
 				if a.Legendary || delta.Dot(dir) >= 0 {
+					w.Areas[cast].Path = append(w.Areas[cast].Path, e.Position)
 					w.damageEnemy(e, a.Damage, p.ID)
 					hits++
 				}
 			case protocol.Shout:
-				e.interrupt()
+				if e.anchored() {
+					e.Taunter = p.ID
+					e.TauntUntil = w.Time + 5
+					continue
+				}
+				e.interrupt(w.Tick)
 				e.State = "stunned"
 				e.StateLeft = max(e.StateLeft, a.Stun)
 				e.Taunter = p.ID
 				e.TauntUntil = w.Time + 5
 				e.TargetID = p.ID
 			case protocol.Wave:
-				e.interrupt()
+				pulse.Foes = append(pulse.Foes, protocol.LightContact{ID: e.ID, At: e.Position})
+				if e.anchored() {
+					w.damageEnemy(e, a.Damage, p.ID)
+					continue
+				}
+				e.interrupt(w.Tick)
 				w.damageEnemy(e, a.Damage, p.ID)
 				if !e.Dead && a.Stun > 0 {
 					e.State = "stunned"
@@ -108,6 +136,9 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 				}
 				e.Position = w.Dungeon.Move(e.Position, delta.Normalize().Mul(3), e.Radius)
 			}
+		}
+		if id == protocol.Wave {
+			w.lightPulses = append(w.lightPulses, pulse)
 		}
 		if hits >= 2 && a.Refund > 0 {
 			p.Resources.Mana = min(p.Resources.MaxMana, p.Resources.Mana+a.Refund)
@@ -124,6 +155,7 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 			}
 		}
 	case protocol.Avatar:
+		p.AvatarStart = w.Tick
 		p.AvatarExtensions = 0
 		p.AvatarUntil = w.Time + a.Duration
 		p.TemporaryHP = a.TemporaryHP
@@ -138,6 +170,7 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 			arrow.Height = h
 			arrow.SlowDuration, arrow.SplashRadius, arrow.SplashDamage = a.SlowDuration, a.Radius, a.SplashDamage
 		} else {
+			p.holyFireUntil = w.Tick + 12
 			bolt := w.spawnProjectile(protocol.FireBolt, p.ID, false, origin, dir, a.ProjectileSpeed, a.Damage, .21, 3)
 			bolt.Height, bolt.BurnCount, bolt.SplashRadius = h, a.Count, a.Radius
 		}
@@ -158,27 +191,34 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 		key := w.newID()
 		w.Traps[key] = &Trap{ID: key, OwnerID: p.ID, Position: p.Position, Life: a.Duration, Radius: a.Radius, RootDuration: a.RootDuration, SlowDuration: a.SlowDuration, RootAll: a.Legendary}
 	case protocol.Rain:
-		w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: id, Center: point, Radius: a.Radius, Until: w.Time + a.Duration, StrongFinal: a.Legendary}, owner: p.ID, nextVolley: w.Tick + config.VolleyTicks, remaining: a.Count, damage: a.Damage, lastDamage: a.LastDamage})
+		w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: id, CastTick: w.Tick, VolleyCount: a.Count, Center: point, Radius: a.Radius, Until: w.Time + a.Duration, StrongFinal: a.Legendary}, owner: p.ID, nextVolley: w.Tick + config.VolleyTicks, remaining: a.Count, damage: a.Damage, lastDamage: a.LastDamage})
 	case protocol.Hunters:
 		w.summonArchers(p, dir, a)
 	case protocol.Heal:
 		area(point, 1, .65)
 	case protocol.Sanctuary:
-		z := zone{Area: protocol.Area{Skill: id, Center: point, Radius: a.Radius, Until: w.Time + a.Duration}, owner: p.ID, nextVolley: w.Tick + protocol.TickRate, remaining: a.Count, damage: a.Damage, healing: a.Healing}
+		z := zone{Area: protocol.Area{Skill: id, CastTick: w.Tick, VolleyCount: a.Count, Center: point, Radius: a.Radius, Until: w.Time + a.Duration}, owner: p.ID, nextVolley: w.Tick + protocol.TickRate, remaining: a.Count, damage: a.Damage, healing: a.Healing}
 		w.Areas = append(w.Areas, z)
 		if a.Legendary {
+			pulse := protocol.LightPulse{Skill: id, Owner: p.ID, Tick: w.Tick, Center: point, Grant: true}
 			for _, ally := range w.Players {
 				if !ally.Dead && w.insideArea(z.Area, ally.Position) {
+					pulse.Allies = append(pulse.Allies, protocol.LightContact{ID: ally.ID, At: ally.Position})
 					ally.Resources.Mana = min(ally.Resources.MaxMana, ally.Resources.Mana+a.ManaBonus)
 					ally.ShieldUntil = max(ally.ShieldUntil, w.Time+a.ShieldDuration)
 				}
 			}
+			w.lightPulses = append(w.lightPulses, pulse)
 		}
 	}
 }
 
 func (w *World) updateSkills(dt float32) {
 	for _, p := range w.Players {
+		w.tickIgnition(p)
+		if p.holyFireUntil <= w.Tick {
+			p.holyFireUntil = 0
+		}
 		if p.AvatarUntil <= w.Time {
 			p.TemporaryHP = 0
 		}
@@ -192,13 +232,16 @@ func (w *World) updateSkills(dt float32) {
 	}
 	keep := w.Areas[:0]
 	for _, a := range w.Areas {
+		var pulse protocol.LightPulse
 		if a.Skill == protocol.Sanctuary {
+			pulse = protocol.LightPulse{Skill: a.Skill, Owner: a.owner, Tick: w.Tick, Center: a.Center}
 			for _, p := range w.Players {
 				if p.Dead || !w.insideArea(a.Area, p.Position) {
 					continue
 				}
 				p.SlowUntil, p.RootedUntil, p.StunnedUntil = 0, 0, 0
 				if w.Tick >= a.nextVolley {
+					pulse.Allies = append(pulse.Allies, protocol.LightContact{ID: p.ID, At: p.Position})
 					p.Resources.HP = min(p.Resources.MaxHP, p.Resources.HP+a.healing)
 				}
 			}
@@ -211,12 +254,16 @@ func (w *World) updateSkills(dt float32) {
 				}
 				for _, e := range w.Enemies {
 					if !e.Dead && w.insideArea(a.Area, e.Position) {
+						if a.Skill == protocol.Sanctuary {
+							pulse.Foes = append(pulse.Foes, protocol.LightContact{ID: e.ID, At: e.Position})
+						}
 						w.damageEnemy(e, damage, a.owner)
 					}
 				}
 				if a.Skill == protocol.Rain {
 					a.nextVolley += config.VolleyTicks
 				} else {
+					w.lightPulses = append(w.lightPulses, pulse)
 					a.nextVolley += protocol.TickRate
 				}
 				a.remaining--

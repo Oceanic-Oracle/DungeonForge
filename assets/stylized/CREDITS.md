@@ -34,3 +34,19 @@ The GLB files retain their available materials, textures and animation clips. Th
 - Download mirror: https://hydecogames.com/art/packs/kaykit-skeletons/
 - Included files: `skeleton_warrior.glb`, `skeleton_archer.glb` (Skeleton Rogue), `skeleton_cleric.glb` (Skeleton Mage).
 - License copy: `licenses/KayKit-Skeletons.txt`.
+
+## DungeonForge battle traces and chest (26C–26D)
+
+Original procedural bone meshes and stone-space blood textures in internal/render/remains.go, ironbound chest and relic icons in internal/render/chest.go, synthesized latch in internal/render/chorus.go. These ship inside the client. No external samples or textures are required for these additions.
+
+## DungeonForge swarm (26B)
+
+Original DungeonForge procedural geometry, vertex paint, UV layout, poses and synthesized audio. No third-party model or audio samples. The two compressed OBJ exports in swarm/ are dedicated to the public domain under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). Each object is a reusable local part. The source and runtime assembly live in internal/render/swarm_mesh.go and internal/render/swarm.go. See SWARM_26.md for reproduction.
+
+## DungeonForge 26E and 26F
+
+Original runtime geometry, water shading, blade motion, fire and arrow effects in internal/render/basin.go, blade.go and volley.go. The existing Guardian rig and UI emblems are reused. No additional external assets or runtime files are required.
+
+## DungeonForge 26G and 26H
+
+Original procedural Morgrave model, vertex paint, UV texture and reliquary. The exports in king/ (two gzip-compressed OBJ sets of local parts and patina.png) are released under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). See internal/render/king_mesh.go for geometry, king_pose.go for articulation and king_pose_test.go for the texture generator and export. The final metallic sound is synthesized in chorus.go without external samples.

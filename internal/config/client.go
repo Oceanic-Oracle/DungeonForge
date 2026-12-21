@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 )
 
 type ClientSettings struct {
@@ -13,10 +14,11 @@ type ClientSettings struct {
 	Renderer   string `json:"renderer"`
 	Debug      bool   `json:"debug"`
 	Assets     string `json:"assets"`
+	Server     string `json:"server"`
 }
 
 func DefaultClientSettings() ClientSettings {
-	return ClientSettings{Language: "ru", Fullscreen: true, FPS: 60, Renderer: "3d", Assets: "assets/stylized"}
+	return ClientSettings{Language: "ru", Fullscreen: true, FPS: 60, Renderer: "3d", Assets: "assets/stylized", Server: "127.0.0.1:7777"}
 }
 
 func LoadClientSettings(path string) (ClientSettings, error) {
@@ -42,6 +44,12 @@ func LoadClientSettings(path string) (ClientSettings, error) {
 	}
 	if settings.Assets == "" {
 		settings.Assets = "assets/stylized"
+	}
+	settings.Server = strings.TrimSpace(settings.Server)
+	if settings.Server == "" {
+		settings.Server = DefaultClientSettings().Server
+	} else if !strings.Contains(settings.Server, ":") {
+		settings.Server += ":7777"
 	}
 	return settings, nil
 }

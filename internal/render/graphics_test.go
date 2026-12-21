@@ -38,6 +38,11 @@ func TestGraphicsRoundTrip(t *testing.T) {
 	}
 	frame := func(name string) []byte {
 		snap, local, choosing := rewardScene(snap, 1)
+		r.effects.update(snap)
+		r.effects.fire = &r.flames
+		if r.stylized != nil {
+			r.stylized.effects = &r.effects
+		}
 		r.updateRoomLighting(snap)
 		r.updateGates(snap.Doors, 0)
 		s := r.stylized
@@ -46,7 +51,7 @@ func TestGraphicsRoundTrip(t *testing.T) {
 				t.Fatal("missing shadow map")
 			}
 			s.Update(snap, r.camera, r.cameraTarget, 0)
-			s.RenderShadows(snap, r.cameraTarget)
+			s.RenderShadows(snap, r.cameraTarget, r.geometry)
 			if name == "unshadowed" {
 				s.setInt("shadowsEnabled", 0)
 			}
@@ -59,15 +64,25 @@ func TestGraphicsRoundTrip(t *testing.T) {
 		rl.BeginMode3D(r.camera)
 		r.drawDungeon(snap)
 		r.drawFountains(snap, 1)
+		r.drawCurse(snap, 1)
 		r.drawTelegraphs(snap)
 		r.drawTraps(snap, 1)
+		r.drawDashEffects(snap)
 		r.drawEntities(snap)
 		r.drawSkills(snap)
-		r.drawDashEffects(snap)
+		r.fires(snap)
 		rl.EndMode3D()
+		if len(snap.Enemies) > 0 && snap.Enemies[0].Trait != "" {
+			r.drawHealthBars(snap)
+			rl.DrawRenderBatchActive()
+		}
 		if choosing {
 			r.backdrop.end()
 			r.drawUpgrade(local)
+			rl.DrawRenderBatchActive()
+		}
+		if local.Deal.Token != 0 {
+			DrawDeal(local)
 			rl.DrawRenderBatchActive()
 		}
 		im := rl.LoadImageFromScreen()
@@ -86,21 +101,106 @@ func TestGraphicsRoundTrip(t *testing.T) {
 	r.distance = 12
 	frame("warmup")
 	for pass := 0; pass < 2; pass++ {
+		saved := snap
+		camera := r.camera
+		r.camera.Position = v3(.5, 4.6, 6.6)
+		r.camera.Target = v3(0, .6, 0)
+		r.camera.Fovy = 31
+		snap = protocol.Snapshot{Tick: 20}
+		empty := frame("swarm-empty")
+		snap.Curse = protocol.Curse{Room: "test", Open: true}
+		if bytes.Equal(empty, frame("curse-"+string(r.Mode()))) {
+			t.Fatal("missing fountain")
+		}
+		snap.Curse = protocol.Curse{}
+		snap.Players = []protocol.PlayerState{{ID: 1, Class: protocol.Guardian, Resources: protocol.Resources{HP: 175, MaxHP: 180}}}
+		beforeRune := frame("before-rune")
+		snap.Players[0].Rune = protocol.Rune{Due: 50}
+		if bytes.Equal(beforeRune, frame("rune-"+string(r.Mode()))) {
+			t.Fatal("missing rune")
+		}
+		snap.Players[0].Rune = protocol.Rune{}
+		snap.Players[0].Deal = protocol.Deal{Token: 1, Upgrade: protocol.Upgrade{Ability: protocol.BasicAttack, Rarity: "Epic"}}
+		if bytes.Equal(beforeRune, frame("deal-"+string(r.Mode()))) {
+			t.Fatal("missing deal")
+		}
+		snap.Players = nil
+		for i, trait := range []protocol.Trait{protocol.BurningTrail, protocol.ThunderMark, protocol.Commander} {
+			snap.Enemies = []protocol.EnemyState{saved.Enemies[i], saved.Enemies[(i+1)%3]}
+			snap.Enemies[0].Position = protocol.Vec2{X: -1}
+			snap.Enemies[1].Position = protocol.Vec2{X: 1}
+			snap.Enemies[0].Trait = trait
+			if trait == protocol.ThunderMark {
+				snap.TraitAreas = []protocol.TraitArea{{Source: snap.Enemies[0].ID, Kind: trait, Until: 36}}
+			}
+			name := string(trait) + "-" + string(r.Mode())
+			before := frame(name)
+			if trait == protocol.Commander {
+				snap.Enemies[1].CommandedBy = snap.Enemies[0].ID
+			} else if trait == protocol.BurningTrail {
+				snap.TraitAreas = []protocol.TraitArea{{Source: snap.Enemies[0].ID, Kind: trait, Active: true, Until: snap.Tick + 90}}
+			} else {
+				snap.TraitAreas[0].Active = true
+				snap.Tick = 37
+			}
+			if bytes.Equal(before, frame(name+"-active")) {
+				t.Error("missing trait effect", name)
+			}
+			snap = protocol.Snapshot{Tick: 20}
+		}
+		snap.Wave = protocol.WaveState{Phase: protocol.WaveWarning, Number: 2, Total: 3, NextTick: 40, Warnings: []protocol.Vec2{{X: -1}, {X: 1}}}
+		if bytes.Equal(empty, frame("horde-"+string(r.Mode()))) {
+			t.Error("missing spawn warnings", r.Mode())
+		}
+		snap.Wave = protocol.WaveState{}
+		snap.Enemies = []protocol.EnemyState{{ID: 80, Kind: protocol.BoneRat, Position: protocol.Vec2{X: -1}, Aim: protocol.Vec2{Y: 1}}}
+		rat := frame("rat-" + string(r.Mode()))
+		snap.Enemies = append(snap.Enemies, protocol.EnemyState{ID: 81, Kind: protocol.ExplodingSkull, Position: protocol.Vec2{X: 1}, Aim: protocol.Vec2{X: 1, Y: 1}})
+		both := frame("swarm-" + string(r.Mode()))
+		snap.Enemies[0].State, snap.Enemies[0].ImpactTick = "bite", 25
+		snap.Enemies[1].State, snap.Enemies[1].ImpactTick = "fuse", 39
+		snap.Enemies[1].SwarmPoint = snap.Enemies[1].Position
+		snap.Enemies[0].SwarmPoint = snap.Enemies[0].Position.Add(protocol.Vec2{Y: config.RatFlightDistance})
+		if bytes.Equal(empty, rat) || bytes.Equal(rat, both) || bytes.Equal(both, frame("swarm-warning-"+string(r.Mode()))) {
+			t.Error("missing swarm model or warning", r.Mode())
+		}
+		snap.Enemies = snap.Enemies[:1]
+		snap.Projectiles = []protocol.ProjectileState{{Kind: protocol.Arrow, Position: protocol.Vec2{X: -2}, Velocity: protocol.Vec2{X: 18}, Radius: .18, Height: config.BowHeight}}
+		frame("rat-shot-" + string(r.Mode()))
+		snap = saved
+		r.camera = camera
 		clearFrame := frame("before-ghost")
 		snap.Ghosts = []protocol.PlayerState{{ID: 99, Class: protocol.Ranger, Aim: protocol.Vec2{X: -1, Y: -.4}, Position: protocol.Vec2{X: 1.2}}}
 		if bytes.Equal(clearFrame, frame("ghost-"+string(r.Mode()))) {
 			t.Error("ghost not visible")
 		}
 		snap.Ghosts = nil
+		// Compare at the same time so animated braziers cannot satisfy the
+		// pixel check. All tested areas must still be alive at this tick.
+		snap.Tick = 13
+		clearFrame = frame("before-areas")
 		for _, skill := range []protocol.SkillID{protocol.Rain, protocol.PowerShot, protocol.Snare, protocol.Heal, protocol.HolyFire, protocol.Wave, protocol.Sanctuary} {
-			snap.Areas = []protocol.Area{{Skill: skill, Center: protocol.Vec2{Y: -1}, Radius: 2.5, Until: .25, StrongFinal: skill == protocol.Rain}}
+			snap.LightPulses = nil
+			snap.Areas = []protocol.Area{{Skill: skill, Center: protocol.Vec2{Y: -1}, Radius: 2.5, CastTick: 10, Until: frameTime(snap) + .25, StrongFinal: skill == protocol.Rain}}
+			if skill == protocol.HolyFire {
+				snap.LightPulses = []protocol.LightPulse{{Skill: skill, Tick: 10, Center: snap.Areas[0].Center}}
+			}
+			if skill == protocol.Rain {
+				snap.Areas[0].CastTick = 0
+				snap.Areas[0].VolleyCount = 8
+				snap.Areas[0].Until = 4
+			}
 			if bytes.Equal(clearFrame, frame(string(skill)+"-"+string(r.Mode()))) {
 				t.Error("missing area", skill)
 			}
 		}
-		snap.Areas = []protocol.Area{{Skill: protocol.Dash, Radius: .9, Path: []protocol.Vec2{{X: -2}, {X: 2}}}}
+		snap.Areas = []protocol.Area{{Skill: protocol.Dash, Radius: .9, Until: frameTime(snap) + config.TrailSeconds, Path: []protocol.Vec2{{X: -2}, {X: 2}}}}
 		if bytes.Equal(clearFrame, frame("trail-"+string(r.Mode()))) {
 			t.Error("trail not visible")
+		}
+		snap.Areas[0].Until = frameTime(snap)
+		if !bytes.Equal(clearFrame, frame("expired-trail-"+string(r.Mode()))) {
+			t.Error("trail visible after expiry")
 		}
 		for _, radius := range []float32{0, .6} {
 			snap.Areas = []protocol.Area{{Skill: protocol.BasicAttack, Until: .15, Radius: radius, Path: []protocol.Vec2{{X: -2}, {X: 2}}}}
@@ -108,14 +208,16 @@ func TestGraphicsRoundTrip(t *testing.T) {
 				t.Error("basic attack effect not visible", r.Mode(), radius)
 			}
 		}
-		snap.Areas = []protocol.Area{{Skill: protocol.Cleave, Radius: 4.5, Center: protocol.Vec2{Y: 3.5}, Direction: protocol.Vec2{X: 1}}}
+		snap.Tick = 4
+		snap.Players = []protocol.PlayerState{{ID: 1, Class: protocol.Guardian, Aim: protocol.Vec2{Y: 1}}}
+		snap.Areas = []protocol.Area{{Skill: protocol.Cleave, Owner: 1, Path: []protocol.Vec2{{X: 1}}, Radius: 4.5, Direction: protocol.Vec2{X: 1}}}
 		sector := frame("sector-" + string(r.Mode()))
 		snap.Areas[0].Direction = protocol.Vec2{}
 		circle := frame("circle-" + string(r.Mode()))
 		if bytes.Equal(clearFrame, sector) || bytes.Equal(circle, sector) || bytes.Equal(circle, clearFrame) {
 			t.Error("cleave geometry", r.Mode())
 		}
-		snap.Areas = nil
+		snap = saved
 		snap.Dashes = []protocol.DashEffect{{From: protocol.Vec2{X: -2}, To: protocol.Vec2{X: 2}, Teleport: true}}
 		if bytes.Equal(clearFrame, frame("blink-"+string(r.Mode()))) {
 			t.Error("blink not visible")
@@ -178,6 +280,36 @@ func TestGraphicsRoundTrip(t *testing.T) {
 				}
 			} else if grip.Z < .3 || grip.X > -.25 || grip.Y < .78 {
 				t.Errorf("%s running grip at step %d: %v", name, i, grip)
+			}
+		}
+	}
+	{ // Compare the cast and base stance at identical render times.
+		scene := r.stylized
+		rig := scene.cryptActors["cleric"]
+		for i, speed := range []float32{0, 1} {
+			h := protocol.PlayerState{ID: protocol.EntityID(650 + i), Class: protocol.Cleric, Velocity: protocol.Vec2{Y: speed}, AttackPending: true, AttackDuration: .65, AttackStateLeft: .53}
+			var last point3
+			for j := range 3 {
+				scene.time += 1. / 120
+				scene.DrawPlayer(h, snap.Tick)
+				poses := scene.poseTransforms["cleric"]
+				head, grip := poses[rig.head], rl.Vector3Subtract(poses[rig.grip].Translation, poses[rig.arms[1][0]].Translation)
+				if j > 0 && grip == last {
+					t.Error("cast frozen between snapshots")
+				}
+				last = grip
+				chest, foot := poses[rig.chest], poses[rig.legs[0][2]]
+				base := h
+				base.ID += 10
+				base.AttackPending = false
+				scene.DrawPlayer(base, snap.Tick)
+				stance := scene.poseTransforms["cleric"]
+				if stance[rig.head].Rotation != head.Rotation || stance[rig.legs[0][2]] != foot {
+					t.Error("cast changed gaze or foot placement")
+				}
+				if stance[rig.chest].Rotation == chest.Rotation {
+					t.Error("torso frozen during cast")
+				}
 			}
 		}
 	}
@@ -534,5 +666,153 @@ func TestGraphicsRoundTrip(t *testing.T) {
 			}
 		}
 		frame(fmt.Sprintf("map-%d-3d", i))
+	}
+
+	graph, err := dungeon.GraphLayout().NewDungeon()
+	if err != nil {
+		t.Fatal(err)
+	}
+	maze, err := dungeon.GenerateMaze(42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	md, err := maze.Layout.NewDungeon()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _, err := md.Public().Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	md, err = dungeon.DecodeMap(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.InstallMap(4, md)
+	var far *dungeon.Door
+	for _, room := range md.AllRooms() {
+		snap.Rooms = append(snap.Rooms, protocol.RoomState{ID: room.ID, Visited: true})
+		for _, door := range md.RoomDoors(room) {
+			if door.Inward.X != 0 && (far == nil || door.Position.Distance(md.Start) > far.Position.Distance(md.Start)) {
+				far = door
+			}
+		}
+	}
+	if far == nil || far.Position.Distance(md.Start) < 100 {
+		t.Fatal("no remote side door")
+	}
+	r.camera.Target = worldPosition(far.Position, 1)
+	r.cameraTarget = r.camera.Target
+	r.camera.Position = rl.Vector3Add(r.camera.Target, v3(6*far.Inward.X, 4, 5))
+	r.camera.Fovy = 40
+	snap.Doors = []protocol.DoorState{{ID: far.ID, Position: far.Position, Width: far.Width}}
+	for range 2 {
+		name := "maze-" + string(r.Mode())
+		clear(r.gates.motion)
+		snap.Doors[0].Closed = true
+		closed := frame(name + "-closed")
+		clear(r.gates.motion)
+		snap.Doors[0].Closed = false
+		if bytes.Equal(closed, frame(name+"-open")) {
+			t.Fatal("remote gate", name)
+		}
+		r.ToggleMode("")
+	}
+	checkThreshold := func(name string, d *dungeon.Dungeon, gate *dungeon.Door) {
+		t.Helper()
+		saved := r.camera
+		defer func() { r.camera = saved }()
+		room := d.Room(d.FindRoom(gate.Position.Add(gate.Inward)))
+		snap = protocol.Snapshot{}
+		index := 0
+		for _, other := range d.AllRooms() {
+			if other == room {
+				index = len(snap.Rooms)
+			}
+			snap.Rooms = append(snap.Rooms, protocol.RoomState{ID: other.ID, Visited: other != room})
+			for _, door := range d.RoomDoors(other) {
+				snap.Doors = append(snap.Doors, protocol.DoorState{ID: door.ID, Position: door.Position, Width: door.Width})
+			}
+		}
+		for _, f := range d.Fountains {
+			snap.Fountains = append(snap.Fountains, protocol.FountainState{ID: f.ID, Position: f.Position})
+		}
+		r.cameraTarget = worldPosition(gate.Position.Add(gate.Inward.Mul(2)), 0)
+		r.camera = rl.NewCamera3D(rl.Vector3Add(r.cameraTarget, v3(0, 20, 0)), r.cameraTarget, worldPosition(gate.Inward, 0), 13, rl.CameraOrthographic)
+		// The camera is perpendicular to the floor, with +screen up pointing inside.
+		light := func(pixels []byte, depth float32) int {
+			x, y := rl.GetScreenWidth()/2, rl.GetScreenHeight()/2-int((depth-2)*float32(rl.GetScreenHeight())/13)
+			total := 0
+			for j := -3; j <= 3; j++ {
+				for i := -6; i <= 6; i++ {
+					k := 4 * ((y+j)*rl.GetScreenWidth() + x + i)
+					total += int(pixels[k]) + int(pixels[k+1]) + int(pixels[k+2])
+				}
+			}
+			return total / (7 * 13 * 3)
+		}
+		for range 2 {
+			key := name + "-" + string(r.Mode())
+			r.camera.Fovy = 13 // ToggleMode restores the gameplay field of view.
+			snap.Rooms[index].Visited = false
+			dark := frame(key + "-before")
+			if name == "remote" {
+				original := r.camera
+				r.camera.Target = worldPosition(gate.Position.Add(gate.Inward.Mul(4)), 0)
+				r.camera.Position = rl.Vector3Add(r.camera.Target, v3(0, 20, 0))
+				r.camera.Up = worldPosition(gate.Inward.Perp(), 0)
+				rotated := frame(key + "-rotated")
+				r.camera = original
+				if light(rotated, 2) != 0 {
+					t.Error(key, "rotation revealed room")
+				}
+			}
+			if room.Role == dungeon.RoleRest {
+				room.Role = dungeon.RoleCombat
+				combat := frame(key + "-combat")
+				room.Role = dungeon.RoleRest
+				// Compare the entire doorway and floor without unrelated flickering torches.
+				w, h := rl.GetScreenWidth(), rl.GetScreenHeight()
+				for y := 0; y < h; y++ {
+					a, b := 4*(y*w+w/2-h/4), 4*(y*w+w/2+h/4)
+					if !bytes.Equal(dark[a:b], combat[a:b]) {
+						t.Error(key, "rest revealed by appearance")
+						break
+					}
+				}
+			}
+			snap.Rooms[index].Visited = true
+			lit := frame(key + "-after")
+			corridor, edge, middle, deep := light(dark, -1.8), light(dark, 1.1), light(dark, 2.2), light(dark, 4)
+			t.Log(key, corridor, edge, middle, deep, light(lit, 4))
+			if corridor < 5 || edge < 6 || middle >= edge || deep != 0 || light(lit, 4) < 6 {
+				t.Error(key, "invalid threshold fade", corridor, edge, middle, deep, light(lit, 4))
+			}
+			r.ToggleMode("")
+		}
+	}
+	checkThreshold("remote", md, far)
+	r.InstallMap(5, graph)
+	r.camera.Target = v3(9, 1, 0)
+	r.cameraTarget = r.camera.Target
+	r.camera.Position = v3(3, 5, 5)
+	r.camera.Fovy = 40
+	for i, g := range graph.RoomDoors(graph.Room("f")) {
+		checkThreshold(fmt.Sprintf("spring-%d", i), graph, g)
+	}
+	r.InstallMap(6, graph)
+	gate := graph.Doors["s/s-b"]
+	snap = protocol.Snapshot{Doors: []protocol.DoorState{{ID: gate.ID, Position: gate.Position, Width: gate.Width, Closed: true}}}
+	for i := 0; i < 2; i++ {
+		name := "graph-" + string(r.Mode())
+		snap.Doors[0].Closed = true
+		clear(r.gates.motion)
+		closed := frame(name + "-closed")
+		snap.Doors[0].Closed = false
+		clear(r.gates.motion)
+		if bytes.Equal(closed, frame(name+"-open")) {
+			t.Fatal("missing side gate", name)
+		}
+		r.ToggleMode("")
 	}
 }

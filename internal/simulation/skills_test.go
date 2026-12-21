@@ -177,7 +177,7 @@ func TestAllSkillEffects(t *testing.T) {
 					t.Fatal("expiry")
 				}
 			case protocol.Heal:
-				if p.Resources.HP != 95 {
+				if p.Resources.HP != 80 {
 					t.Fatal("heal")
 				}
 			case protocol.HolyFire:
@@ -200,7 +200,7 @@ func TestAllSkillEffects(t *testing.T) {
 					t.Fatal("protection")
 				}
 				step(240)
-				if e.HP != 160 || p.Resources.HP != 85 || w.sanctified(p) {
+				if e.HP != 160 || p.Resources.HP != 77 || w.sanctified(p) {
 					t.Fatal(e.HP, p.Resources)
 				}
 			}

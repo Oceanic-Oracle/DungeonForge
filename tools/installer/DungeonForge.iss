@@ -1,4 +1,4 @@
-﻿[Setup]
+[Setup]
 AppId=DungeonForge
 AppName=DungeonForge
 AppVersion=1.0
@@ -30,12 +30,12 @@ Source: "..\..\assets\raylib-LICENSE.txt"; DestDir: "{app}"
 Source: "..\..\assets\stylized\*"; DestDir: "{app}\assets\stylized"; Flags: recursesubdirs ignoreversion
 
 [Icons]
-Name: "{userprograms}\DungeonForge\DungeonForge"; Filename: "{app}\client.exe"; Parameters: "-server {code:GetAddress}"; WorkingDir: "{app}"
-Name: "{userdesktop}\DungeonForge"; Filename: "{app}\client.exe"; Parameters: "-server {code:GetAddress}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{userprograms}\DungeonForge\DungeonForge"; Filename: "{app}\client.exe"; WorkingDir: "{app}"
+Name: "{userdesktop}\DungeonForge"; Filename: "{app}\client.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 Name: "{userprograms}\DungeonForge\Сервер DungeonForge"; Filename: "{app}\server.exe"; WorkingDir: "{app}"
 
 [Run]
-Filename: "{app}\client.exe"; Parameters: "-server {code:GetAddress}"; WorkingDir: "{app}"; Description: "Запустить DungeonForge"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\client.exe"; WorkingDir: "{app}"; Description: "Запустить DungeonForge"; Flags: postinstall nowait skipifsilent
 
 [Code]
 var
@@ -46,7 +46,8 @@ begin
   ServerPage := CreateInputQueryPage(wpSelectDir, 'Подключение к игре',
     'На каком компьютере запущен сервер?',
     'Введите IP-адрес или имя сервера друга. Например, 192.168.1.25:7777.' + #13#10#13#10 +
-    'Если вы сами запускаете сервер, оставьте 127.0.0.1:7777. Перед игрой откройте «Сервер DungeonForge» в меню «Пуск».');
+    'Если вы сами запускаете сервер, оставьте 127.0.0.1:7777. Перед игрой откройте «Сервер DungeonForge» в меню «Пуск».' + #13#10#13#10 +
+    'Адрес сохраняется в client.json (поле server); его можно изменить там и без повторной установки.');
   ServerPage.Add('Адрес сервера и порт UDP', False);
   ServerPage.Values[0] := GetPreviousData('Server', '127.0.0.1:7777');
 end;
@@ -81,4 +82,24 @@ end;
 procedure RegisterPreviousData(PreviousDataKey: Integer);
 begin
   SetPreviousData(PreviousDataKey, 'Server', GetAddress(''));
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Content: String;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    Content := '{' + #13#10 +
+      '  "language": "ru",' + #13#10 +
+      '  "fullscreen": true,' + #13#10 +
+      '  "fps": 60,' + #13#10 +
+      '  "renderer": "3d",' + #13#10 +
+      '  "debug": false,' + #13#10 +
+      '  "assets": "assets/stylized",' + #13#10 +
+      '  "server": "' + GetAddress('') + '"' + #13#10 +
+      '}' + #13#10;
+    if not SaveStringToFile(ExpandConstant('{app}\client.json'), Content, False) then
+      MsgBox('Не удалось записать client.json. Укажите адрес сервера в поле server вручную.', mbInformation, MB_OK);
+  end;
 end;

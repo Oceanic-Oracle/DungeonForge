@@ -60,7 +60,7 @@ func (w *World) warriorPackDirection(e *Enemy, p *Player) protocol.Vec2 {
 	return dir
 }
 
-func (w *World) advanceWarrior(e *Enemy, dir protocol.Vec2, speed, dt float32) {
+func (w *World) advanceMelee(e *Enemy, dir protocol.Vec2, speed, dt float32) {
 	// Look ahead before committing to a route past a cage or brazier.
 	if w.Dungeon.Move(e.Position, dir.Mul(1.15), e.Radius).Sub(e.Position).Dot(dir) < .85 {
 		best := float32(-1)
@@ -128,7 +128,13 @@ func (w *World) warriorStrike(e *Enemy, p *Player, dt float32) {
 		side := remaining.Dot(e.StrikeDirection.Perp())
 		inLane := !lunge || (side >= -config.LungeHalfWidth && side <= config.LungeHalfWidth && remaining.Dot(e.StrikeDirection) >= 0)
 		if !p.Dead && reach < config.WarriorReach && inArc && inLane && w.Dungeon.LineClear(e.Position, p.Position) {
-			w.damagePlayer(p, e.Damage)
+			w.enemyHit(e.ID, p, w.attackDamage(e))
+			if e.trait == protocol.BurningTrail && !p.Dead && p.Owner == 0 && p.InvulnerableUntil <= w.Time {
+				if p.nextIgnition == 0 {
+					p.nextIgnition = w.Tick + protocol.TickRate
+				}
+				p.ignitedUntil = w.Tick + config.StrikeBurnSeconds*protocol.TickRate
+			}
 			if e.AttackStuns {
 				w.applyStunToPlayer(p, .75)
 			}

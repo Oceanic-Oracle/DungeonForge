@@ -27,7 +27,7 @@ func TestWarriorsInterceptCirclingRanger(t *testing.T) {
 			delete(w.Enemies, id)
 		}
 	}
-	p.Position = protocol.Vec2{X: 6, Y: 22}
+	p.Position = room.Bounds.Center().Add(protocol.Vec2{X: 6})
 	for i := 0; i < 240; i++ {
 		a := float64(i) * float64(config.PlayerSpeed*config.FixedDelta) / 6
 		p.Input.Move = protocol.Vec2{X: -float32(math.Sin(a)), Y: float32(math.Cos(a))}

@@ -112,6 +112,9 @@ func TestBasicBoltLimitsAndSources(t *testing.T) {
 	p.Resources.Mana = 10
 	hp := a.HP
 	w.applySkill(p, protocol.HolyFire, p.Aim, p.Position)
+	if p.holyFireUntil != w.Tick+12 {
+		t.Fatal("missing Holy Fire cast")
+	}
 	w.updateProjectiles(.1)
 	checkValue(t, hp-a.HP, 30)
 	basicStrike(t, w, p)

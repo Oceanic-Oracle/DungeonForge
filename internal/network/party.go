@@ -6,6 +6,7 @@ import (
 	"dungeonforge/internal/protocol"
 	"dungeonforge/internal/simulation"
 	"encoding/binary"
+	"errors"
 	"log"
 	"sort"
 	"strings"
@@ -27,11 +28,14 @@ type party struct {
 }
 
 func (p *party) info() protocol.LobbyInfo {
-	info := protocol.LobbyInfo{ID: p.id, Host: p.members[p.host], Limit: p.limit, Count: len(p.members), Started: p.started}
+	info := protocol.LobbyInfo{Training: p.meta.Mode == "training", Seed: p.meta.Seed, HasSeed: true, ID: p.id, Host: p.members[p.host], Limit: p.limit, Count: len(p.members), Started: p.started}
 	for _, class := range p.pending {
 		info.Taken = append(info.Taken, class)
 	}
-	for _, player := range p.world.Players {
+	for id, player := range p.world.Players {
+		if _, ok := p.members[id]; !ok {
+			continue
+		}
 		info.Taken = append(info.Taken, player.Class)
 	}
 	return info
@@ -50,7 +54,7 @@ func (s *Server) leave(id protocol.EntityID) {
 	}
 	p.world.RemovePlayer(id)
 	if len(p.members) == 0 {
-		if p.started && !p.world.Defeat && !p.world.Victory {
+		if p.started && (p.meta.Mode == "training" || !p.world.Defeat && !p.world.Victory) {
 			p.emptySince = time.Now()
 			p.host = 0
 		} else {
@@ -73,25 +77,79 @@ func reject(reason string) protocol.Message {
 }
 
 func (s *Server) prepareParty() (*party, error) {
+	return s.prepareLobby(protocol.LobbyInfo{})
+}
+
+func (s *Server) settings() protocol.LobbySettings {
+	mode := "standard"
+	switch {
+	case s.maze:
+		mode = "maze"
+	case s.generated:
+		mode = "generated"
+	case s.graph:
+		mode = "graph"
+	}
+	seed := s.seed
+	if seed == 0 {
+		seed = 1
+	}
+	return protocol.LobbySettings{Mode: mode, Fixed: !s.autoSeed, Seed: seed}
+}
+
+func (s *Server) prepareLobby(info protocol.LobbyInfo) (*party, error) {
+	if info.HasSeed && info.Seed == 0 {
+		return nil, errors.New("zero seed")
+	}
 	layout, seed := s.layout, s.seed
 	meta := protocol.Welcome{Mode: "standard", Schema: dungeon.SchemaVersion, Generator: dungeon.GeneratorVersion}
-	if s.generated {
+	if s.graph {
+		meta.Mode = "graph"
+	}
+	if s.generated || s.maze {
 		if s.autoSeed {
-			seed = s.nextSeed.Add(1)
+			if info.HasSeed {
+				seed = info.Seed
+			} else {
+				for {
+					seed = s.nextSeed.Add(1)
+					if seed != 0 && seed != protocol.TrainingSeed {
+						break
+					}
+				}
+			}
 		}
-		g, err := dungeon.Generate(seed)
-		if err != nil {
-			return nil, err
-		}
-		layout, seed = g.Layout, g.Seed
-		meta.Mode, meta.Attempt, meta.Fallback = "generated", g.Attempt, g.Fallback
-		if g.Fallback {
-			log.Printf("seed=%d fallback to Standard: %v", seed, g.Rejections)
+		if s.maze && seed == protocol.TrainingSeed {
+			meta.Mode = "training"
+			layout = dungeon.TrainingLayout(seed)
+		} else {
+			generate := dungeon.Generate
+			meta.Mode = "generated"
+			if s.maze {
+				generate = dungeon.GenerateMaze
+				meta.Mode = "maze"
+				meta.Generator = dungeon.MazeVersion
+			}
+			g, err := generate(seed)
+			if err != nil {
+				return nil, err
+			}
+			g.OverrideTrait(s.trait)
+			layout, seed = g.Layout, g.Seed
+			meta.Attempt, meta.Fallback = g.Attempt, g.Fallback
+			if len(g.Rejections) > 0 {
+				log.Printf("mode=%s seed=%d fallback=%t rejections=%v", meta.Mode, seed, g.Fallback, g.Rejections)
+			}
 		}
 	}
 	world, err := simulation.NewWorldWithLayout(seed, layout)
 	if err != nil {
 		return nil, err
+	}
+	if meta.Mode == "training" {
+		world.EnableTraining(s.curse)
+	} else if (s.maze || s.generated && !meta.Fallback) && s.curse != "off" {
+		world.EnableCurse(s.curse != "deal")
 	}
 	data, hash, err := world.Dungeon.Public().Encode()
 	if err != nil {
@@ -110,7 +168,7 @@ func (s *Server) lobbyRequest(id protocol.EntityID, req protocol.Message) protoc
 	var prepared *party
 	if req.Kind == protocol.MessageCreate {
 		var err error
-		prepared, err = s.prepareParty()
+		prepared, err = s.prepareLobby(req.Lobby)
 		if err != nil {
 			return reject("Invalid dungeon: " + err.Error())
 		}
@@ -138,7 +196,7 @@ func (s *Server) admit(id protocol.EntityID, req protocol.Message, prepared *par
 	}
 	p := s.membership[id]
 	name := strings.TrimSpace(req.Hello.Name)
-	reply := protocol.Message{Kind: protocol.MessageLobbies}
+	reply := protocol.Message{Kind: protocol.MessageLobbies, Settings: s.settings()}
 	switch req.Kind {
 	case protocol.MessageLeave:
 		s.leave(id)
@@ -147,9 +205,14 @@ func (s *Server) admit(id protocol.EntityID, req protocol.Message, prepared *par
 	case protocol.MessageList:
 		if p == nil {
 			for _, room := range s.rooms {
-				if !room.started || (room.roster[name] != "" && !room.world.Defeat && !room.world.Victory) {
-					reply.Lobbies = append(reply.Lobbies, room.info())
+				if room.meta.Mode == "training" {
+					if !room.started || room.roster[name] == "" {
+						continue
+					}
+				} else if room.started && (room.roster[name] == "" || room.world.Defeat || room.world.Victory) {
+					continue
 				}
+				reply.Lobbies = append(reply.Lobbies, room.info())
 			}
 			sort.Slice(reply.Lobbies, func(i, j int) bool { return reply.Lobbies[i].ID < reply.Lobbies[j].ID })
 		}
@@ -167,6 +230,9 @@ func (s *Server) admit(id protocol.EntityID, req protocol.Message, prepared *par
 			s.nextLobby++
 			p = prepared
 			p.id, p.host, p.limit = s.nextLobby, id, req.Lobby.Limit
+			if p.meta.Mode == "training" {
+				p.limit = 1
+			}
 			s.rooms[p.id] = p
 			log.Printf("lobby=%d run=%x mode=%s seed=%d generator=%d schema=%d attempt=%d fallback=%t sha256=%x", p.id, p.meta.RunID, p.meta.Mode, p.meta.Seed, p.meta.Generator, p.meta.Schema, p.meta.Attempt, p.meta.Fallback, p.meta.MapHash)
 		} else {
@@ -195,6 +261,9 @@ func (s *Server) admit(id protocol.EntityID, req protocol.Message, prepared *par
 		class, err := protocol.ParseClass(req.Hello.Class)
 		if err != nil {
 			return reject(err.Error())
+		}
+		if locked := p.roster[name]; locked != "" && p.meta.Mode == "training" {
+			class = locked
 		}
 		if locked := p.roster[name]; locked != "" && locked != class {
 			return reject("Return with your original class")

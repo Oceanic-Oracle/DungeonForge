@@ -98,18 +98,29 @@ type Menu struct {
 	LobbyError     string
 	Leave          bool
 	page, limit    int
+	Server         protocol.LobbySettings
+	seed           seedEditor
+	TrainingOpen   bool
+	trainingPage   int
 	Settings       config.ClientSettings
 	Selected       protocol.ClassID
 	Resume, Quit   bool
 	Warning        string
 	options, drag  bool
 	skillSelection slotSelection
+	historyPage    int
+	showRelics     bool
+	reserveKind    protocol.Relic
+	relicPage      int
+	selectedRelic  protocol.Relic
+	previewRelic   protocol.Relic
+	relicRevision  uint32
 }
 
 func (m *Menu) InSettings() bool { return m.options }
 func (m *Menu) AtHome() bool     { return m.screen == homeScreen && m.Party.ID == 0 }
 func (m *Menu) NeedsServer() bool {
-	return m.screen == lobbyListScreen || m.Request != "" || m.Party.ID != 0
+	return m.screen == createScreen || m.screen == lobbyListScreen || m.Request != "" || m.Party.ID != 0
 }
 func (m *Menu) Home() {
 	m.screen = homeScreen
@@ -123,6 +134,15 @@ func (m *Menu) Front(loading string) {
 	m.drawFront(loading)
 	finishFrame()
 }
+
+const (
+	heroTop          = -112
+	heroHeight       = 196
+	heroCopyTop      = 99
+	heroBackTop      = 148
+	seedButtonHeight = 34
+)
+
 func (m *Menu) drawFront(loading string) {
 	w, h := int32(rl.GetScreenWidth()), int32(rl.GetScreenHeight())
 	backdrop(max(w, 1), max(h, 2))
@@ -149,31 +169,32 @@ func (m *Menu) drawFront(loading string) {
 			m.mainMenu(x, y)
 		}
 	} else {
+		m.copySeed(x, y+heroCopyTop)
 		centerText(Text("CHOOSE YOUR HERO"), x, y-148, 20, mist)
 		for i, id := range []protocol.ClassID{protocol.Guardian, protocol.Ranger, protocol.Cleric} {
 			bx := x - 340 + int32(i)*232
 			c := classColor(id)
 			taken := slices.Contains(m.Party.Taken, id)
-			hot := !taken && over(bx, y-100, 216, 218)
+			hot := !taken && over(bx, y+heroTop, 216, heroHeight)
 			if hot {
 				c = gold
 			}
-			panel(bx, y-100, 216, 218, c)
-			rl.DrawCircle(bx+108, y-43, 36, ink)
-			spellIcon(bx+108, y-43, id, 0, classColor(id))
-			centerText(Text(config.Classes[id].Name), bx+108, y+6, 24, white)
-			centerText([]string{Text("Melee  /  Shields"), Text("Ranged  /  Traps"), Text("Healing  /  Support")}[i], bx+108, y+44, 16, mist)
+			panel(bx, y+heroTop, 216, heroHeight, c)
+			rl.DrawCircle(bx+108, y-62, 36, ink)
+			spellIcon(bx+108, y-62, id, 0, classColor(id))
+			centerText(Text(config.Classes[id].Name), bx+108, y-16, 24, white)
+			centerText([]string{Text("Melee  /  Shields"), Text("Ranged  /  Traps"), Text("Healing  /  Support")}[i], bx+108, y+18, 16, mist)
 			if taken {
-				rl.DrawRectangle(bx+1, y-99, 214, 216, color.RGBA{8, 12, 22, 154})
-				centerText(Text("Taken"), bx+108, y+82, 16, mist)
+				rl.DrawRectangle(bx+1, y+heroTop+1, 214, heroHeight-2, color.RGBA{8, 12, 22, 154})
+				centerText(Text("Taken"), bx+108, y+52, 16, mist)
 			} else {
-				centerText(Text("SELECT"), bx+108, y+82, 16, c)
+				centerText(Text("SELECT"), bx+108, y+52, 16, c)
 			}
 			if hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft) {
 				m.Selected = id
 			}
 		}
-		if button(x-100, y+146, 200, 40, Text("Back"), false) || rl.IsKeyPressed(rl.KeyEscape) {
+		if button(x-100, y+heroBackTop, 200, 40, Text("Back"), false) || rl.IsKeyPressed(rl.KeyEscape) {
 			m.Request = protocol.MessageLeave
 		}
 	}
@@ -190,6 +211,8 @@ func (m *Menu) mainMenu(x, y int32) {
 		m.screen = lobbyListScreen
 	}
 	if button(x-165, y-46, 330, 56, Text("Create lobby"), false) {
+		m.Server = protocol.LobbySettings{}
+		m.seed.random()
 		m.screen = createScreen
 	}
 	if button(x-165, y+24, 330, 56, Text("Settings"), false) {
@@ -211,6 +234,7 @@ func (m *Menu) Overlay(p protocol.PlayerState, send func(protocol.Action)) {
 	width := min(960, 2*cx-24)
 	settingsWidth := min(520, width-308)
 	left := cx - width/2
+	m.copySeed(cx, cy+213)
 	m.controls(true, left+settingsWidth/2, cy-32, settingsWidth)
 	m.drawSkillPanel(p, left+settingsWidth+12, cy-204, width-settingsWidth-12, send)
 }

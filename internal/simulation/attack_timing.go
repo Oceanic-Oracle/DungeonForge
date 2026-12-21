@@ -48,8 +48,14 @@ func (w *World) releaseShot(p *Player, damage float32) {
 		shot.Height = height
 		return shot
 	}
+	primary := func(kind protocol.ProjectileKind, dmg float32) *Projectile {
+		shot := shoot(kind, aim, dmg)
+		shot.tip = p.bonus(protocol.HunterTip)
+		shot.feather, shot.fang = p.bonus(protocol.Feather), p.bonus(protocol.Fang)
+		return shot
+	}
 	if p.Class == protocol.Cleric {
-		shoot(protocol.Bolt, aim, damage).BasicBolt = true
+		primary(protocol.Bolt, damage).BasicBolt = true
 		return
 	}
 	if p.Upgrades.Basic("Rare") {
@@ -60,7 +66,7 @@ func (w *World) releaseShot(p *Player, damage float32) {
 		mainDamage *= config.DashArrowMultiplier
 		p.EmpoweredArrow = false
 	}
-	shoot(protocol.Arrow, aim, mainDamage).Pierce = p.Upgrades.Basic("Epic")
+	primary(protocol.Arrow, mainDamage).Pierce = p.Upgrades.Basic("Epic")
 	if p.Upgrades.Basic("Legendary") && advance(&p.BasicProgress.Legendary, config.FanEvery) {
 		const angle = config.FanDegrees * math.Pi / 180
 		for _, a := range []float32{-angle, angle} {

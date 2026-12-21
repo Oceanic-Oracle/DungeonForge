@@ -185,12 +185,21 @@ func (m *animationMixer) update(model rl.Model, request animationPoseRequest, sk
 		}
 		shoulder = sampleAnimationTransform(clip, frame, rig.arms[1][0], true).Translation
 	}
+	// Transfer the casting arms to the shoulders of the standing or
+	// running pose. Spell1 also bows the torso and head.
+	var armShift [2]point3
+	if rig := request.castingCleric; rig != nil && request.recoveryClip != nil {
+		for side, arm := range rig.arms {
+			anchor := sampleAnimationTransform(*request.recoveryClip, request.recoveryFrame, arm[0], true).Translation
+			if request.clericIdle != nil {
+				anchor = rig.clericStance(arm[0], anchor)
+			}
+			cast := sampleAnimationTransform(request.clip, request.frame, arm[0], request.loop).Translation
+			armShift[side] = rl.Vector3Subtract(anchor, rl.Vector3Add(cast, offset))
+		}
+	}
 	for index := range poses {
 		current := sampleAnimationTransform(request.clip, request.frame, index, request.loop)
-		if rig := request.castingCleric; rig != nil && index == rig.head {
-			// Spell1 bows the head with the torso. Keep the gaze on target.
-			current.Rotation = model.GetBindPose()[index].Rotation
-		}
 		if rig := request.carryRig; rig != nil && request.recoveryClip == nil {
 			current.Translation = rig.runningArm(index, current.Translation, shoulder, request.carryScale)
 		}
@@ -210,9 +219,23 @@ func (m *animationMixer) update(model rl.Model, request animationPoseRequest, sk
 			if rig := request.clericIdle; rig != nil {
 				ready.Translation = rig.clericStance(index, ready.Translation)
 			}
+			if rig := request.castingCleric; rig != nil {
+				switch index {
+				case rig.arms[0][1], rig.arms[0][2]:
+					current.Translation = rl.Vector3Add(current.Translation, armShift[0])
+				case rig.arms[1][1], rig.arms[1][2], rig.grip:
+					current.Translation = rl.Vector3Add(current.Translation, armShift[1])
+				default:
+					poses[index] = ready
+					continue
+				}
+			}
 			current = blendTransform(current, ready, request.recoveryWeight)
 		}
 		poses[index] = current
+	}
+	if request.castingCleric != nil {
+		request.castingCleric.castPose(poses, request.progress, request.locomotion != nil)
 	}
 	if request.guardian != nil {
 		request.guardian.swingPose(poses, request.swing, request.progress, request.locomotion != nil)

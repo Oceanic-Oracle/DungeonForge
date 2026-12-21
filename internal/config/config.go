@@ -16,6 +16,21 @@ const (
 	LungeTravel         = float32(.2)
 	LungeDistance       = float32(3.14)
 	LungeHalfWidth      = float32(.95)
+	RatBiteTicks        = 5
+	RatPounceReach      = 3
+	RatReach            = 1.1
+	RatWindupTicks      = 7
+	RatFlightTicks      = 6
+	RatFlightDistance   = 4.5
+	SkullTrackTicks     = 14
+	SkullFlashTicks     = 3
+	BlastCore           = 1.3
+	SkullFlightTicks    = 16
+	SkullFlightDistance = 6.0
+	SkullTrigger        = 2
+	BlastRadius         = 2.6
+	SkullWindupTicks    = SkullTrackTicks + SkullFlashTicks + SkullFlightTicks
+	SwarmRecoveryTicks  = protocol.TickRate
 	WarriorReach        = float32(2.2)
 	NetWindup           = float32(.5)
 	NetRecovery         = float32(.4)
@@ -78,13 +93,13 @@ var Classes = map[protocol.ClassID]Class{
 		},
 	},
 	protocol.Cleric: {
-		Name: "Cleric", MaxHP: 125, MaxMana: 100, ManaRegen: 10, Ordinary: 4, Heavy: 1,
+		Name: "Cleric", MaxHP: 125, MaxMana: 100, ManaRegen: 10, Ordinary: 2, Heavy: 1,
 		AttackDamage: 13, AttackRange: 14, AttackCooldown: .65, ProjectileSpeed: 17,
 		Abilities: map[protocol.SkillID]Ability{
-			protocol.Heal:      {Name: "Heal", Rarity: "Common", Ordinary: 1, Cooldown: 3, Effect: "Restore 45 HP to the most injured ally within 8 m, including yourself."},
+			protocol.Heal:      {Name: "Heal", Rarity: "Common", Ordinary: 1, Cooldown: 3, Effect: "Restore 30 HP to the most injured ally within 8 m, including yourself."},
 			protocol.HolyFire:  {Name: "Holy fire", Rarity: "Rare", Mana: 25, Cooldown: 6, Effect: "Projectile deals 30 damage plus 6 per second for 4 s."},
 			protocol.Wave:      {Name: "Light wave", Rarity: "Epic", Mana: 40, Cooldown: 12, Effect: "Within 5 m deal 40, interrupt and push 3 m. Remove nets and slows from allies."},
-			protocol.Sanctuary: {Name: "Sanctuary", Rarity: "Legendary", Heavy: 1, Cooldown: 25, Effect: "5 m at cursor for 8 s. Allies gain 6 HP/s, 35% protection and control immunity. Foes lose 5 HP/s."},
+			protocol.Sanctuary: {Name: "Sanctuary", Rarity: "Legendary", Heavy: 1, Cooldown: 25, Effect: "5 m at cursor for 8 s. Allies gain 5 HP/s, 35% protection and control immunity. Foes lose 5 HP/s."},
 		},
 	},
 }
@@ -94,6 +109,10 @@ var RewardWeights = map[string]int{"health": 30, "resource": 30, "Common": 40, "
 type Monster struct{ MaxHP, Speed, Damage, Radius float32 }
 
 var Monsters = map[protocol.EnemyKind]Monster{
+	protocol.Morgrave:        {MaxHP: KingHP, Radius: .88, Speed: KingSpeed},
+	protocol.SummonAltar:     {MaxHP: AltarHP, Radius: .52},
+	protocol.BoneRat:         {MaxHP: 15, Speed: 6.4, Damage: 4, Radius: .28},
+	protocol.ExplodingSkull:  {MaxHP: 25, Speed: 6.9, Damage: 30, Radius: .38},
 	protocol.SkeletonWarrior: {MaxHP: 120, Speed: 4.5, Damage: 20, Radius: .55},
 	protocol.SkeletonArcher:  {MaxHP: 90, Speed: 3.7, Damage: 15, Radius: .5},
 	protocol.SkeletonCleric:  {MaxHP: 95, Speed: 3.3, Damage: 11, Radius: .5},

@@ -12,23 +12,33 @@ const gateRecessLength = float32(2.65)
 
 func corridorWallSpan(d *dungeon.Dungeon, c dungeon.Rect) (center, length float32) {
 	lo, hi := c.Min.Y, c.Max.Y
-	recess := gateRecessLength + (c.Max.X-c.Min.X-4)/2
+	horizontal := d.Horizontal(c)
+	if horizontal {
+		lo, hi = c.Min.X, c.Max.X
+	}
 	for _, door := range d.Doors {
-		if door.Position.X != c.Center().X {
+		if !c.Contains(door.Position) {
 			continue
 		}
-		switch door.Position.Y {
-		case c.Min.Y:
-			lo = c.Min.Y + recess
-		case c.Max.Y:
-			hi = c.Max.Y - recess
+		recess := gateRecessLength + (door.Width-4)/2
+		p := door.Position.Y
+		if horizontal {
+			p = door.Position.X
+		}
+		if p == lo {
+			lo += recess
+		} else if p == hi {
+			hi -= recess
 		}
 	}
 	return (lo + hi) / 2, hi - lo
 }
-
 func gateArchYaw(layout *dungeon.Dungeon, d protocol.DoorState) float32 {
-	if layout.IsExit(d.ID) {
+	n := layout.Doors[d.ID].Inward
+	if n.X != 0 {
+		return n.X * math.Pi / 2
+	}
+	if n.Y < 0 {
 		return math.Pi
 	}
 	return 0
@@ -134,12 +144,13 @@ func (r *Renderer) updateGates(doors []protocol.DoorState, dt float32) {
 				m.from = 1
 			}
 		}
-		if m.step(d.Closed, dt) && r.stylized != nil {
+		if m.step(d.Closed, dt) && r.stylized != nil && r.exploration.gates[d.ID] {
 			for j := 0; j < 18; j++ {
 				n := uint32(j)
-				p := worldPosition(d.Position, .07)
-				p.X += particleNoise(n, 1)*1.6 - .8
-				v := v3(p.X-d.Position.X, .4+particleNoise(n, 2), particleNoise(n, 3)*3-1.5)
+				axis := r.dungeon.Doors[d.ID].Inward
+				offset := axis.Perp().Mul(particleNoise(n, 1)*1.6 - .8)
+				p := worldPosition(d.Position.Add(offset), .07)
+				v := worldPosition(offset.Add(axis.Mul(particleNoise(n, 3)*3-1.5)), .4+particleNoise(n, 2))
 				r.stylized.emitParticle(p, v, .28+.21*particleNoise(n, 4), .065, 2.5, rgb(0x927c65))
 			}
 		}
@@ -147,43 +158,37 @@ func (r *Renderer) updateGates(doors []protocol.DoorState, dt float32) {
 	}
 }
 
-func gateYaw(layout *dungeon.Dungeon, d protocol.DoorState, open float32) float32 {
+func gateYaw(open float32) float32 {
 	// Fold into the corridor so the closing sweep stays outside the room.
-	a := open * math.Pi / 2
-	if gateArchYaw(layout, d) != 0 {
-		a = -a
-	}
-	return a
+	return open * math.Pi / 2
 }
 
 func gateTransforms(layout *dungeon.Dungeon, d protocol.DoorState, open float32) [2]rl.Matrix {
-	a := gateYaw(layout, d, open)
-	p := worldPosition(d.Position, 0)
+	a := gateYaw(open)
+	base := gateArchYaw(layout, d)
+	side := layout.Doors[d.ID].Inward.Perp().Mul(-d.Width / 2)
 	scale := v3(d.Width/4, 1, 1)
-	p.X -= d.Width / 2
-	left := modelTransform(p, scale, a)
-	p.X += d.Width
-	return [2]rl.Matrix{left, modelTransform(p, scale, math.Pi-a)}
+	return [2]rl.Matrix{modelTransform(worldPosition(d.Position.Sub(side), 0), scale, base+a), modelTransform(worldPosition(d.Position.Add(side), 0), scale, base+math.Pi-a)}
 }
 
 func (r *Renderer) drawVoxelDoor(d protocol.DoorState) {
 	// Inset the hinges so the open leaves clear the flat corridor walls.
 	const inset = .25
-	yaw := gateYaw(r.dungeon, d, r.gates.motion[d.ID].angle)
+	yaw := gateYaw(r.gates.motion[d.ID].angle)
 	width := d.Width/2 - inset
 	for _, side := range []float32{-1, 1} {
-		post := worldPosition(d.Position, 1.05)
-		post.X += side * (width + inset/2)
-		r.geometry.Draw(ShapeCube, post, v3(.29, 2.2, .37), 0, rgb(0x5c595e))
-
-		hinge := worldPosition(d.Position, 1)
-		hinge.X += side * width
-		transform := modelTransform(hinge, v3(1, 1, 1), -side*yaw)
+		base := gateArchYaw(r.dungeon, d)
+		tangent := r.dungeon.Doors[d.ID].Inward.Perp().Mul(-side)
+		post := worldPosition(d.Position.Add(tangent.Mul(width+inset/2)), 1.05)
+		r.geometry.Draw(ShapeCube, post, v3(.29, 2.2, .37), base, rgb(0x5c595e))
+		hinge := worldPosition(d.Position.Add(tangent.Mul(width)), 1)
+		angle := base - side*yaw
+		transform := modelTransform(hinge, v3(1, 1, 1), angle)
 		center := rl.Vector3Transform(v3(-side*width/2, 0, 0), transform)
-		r.geometry.Draw(ShapeCube, center, v3(width-.04, 1.96, .14), -side*yaw, rgb(0x694e40))
+		r.geometry.Draw(ShapeCube, center, v3(width-.04, 1.96, .14), angle, rgb(0x694e40))
 		for _, y := range []float32{.43, 1.57} {
 			center.Y = y
-			r.geometry.Draw(ShapeCube, center, v3(width-.06, .13, .19), -side*yaw, rgb(0x39383e))
+			r.geometry.Draw(ShapeCube, center, v3(width-.06, .13, .19), angle, rgb(0x39383e))
 		}
 	}
 }

@@ -8,12 +8,20 @@ import (
 )
 
 func TestGeneratedProgression(t *testing.T) {
-	for _, seed := range []int64{0, 42, -7} {
+	for _, tc := range []struct {
+		seed int64
+		mode string
+	}{
+		{0, "auto"}, {42, "auto"}, {-7, "auto"}, {42, "off"}, {42, "trail"}, {42, "thunder"}, {42, "commander"},
+	} {
+		seed := tc.seed
 		g, err := dungeon.Generate(seed)
 		if err != nil || g.Fallback {
 			t.Fatal(err)
 		}
+		g.OverrideTrait(tc.mode)
 		w := layoutWorld(t, seed, g.Layout)
+		w.EnableCurse(true)
 		if err = w.AddPlayer(1, "Scout", protocol.Ranger); err != nil {
 			t.Fatal(err)
 		}
@@ -29,10 +37,33 @@ func TestGeneratedProgression(t *testing.T) {
 			}
 		}
 		walk(w.Dungeon.Start)
+		fight := 0
 		for _, room := range w.Dungeon.Route()[1:] {
 			walk(protocol.Vec2{Y: room.Bounds.Min.Y + 2})
 			if room.Combat() {
-				if room.State != dungeon.RoomActive || len(w.Enemies) == 0 {
+				fight++
+				if fight == 6 {
+					count := 0
+					for _, e := range w.Enemies {
+						if e.RoomID != room.ID {
+							continue
+						}
+						def := config.Monsters[e.Kind]
+						if e.Elite || e.MaxHP != def.MaxHP || e.Damage != def.Damage {
+							t.Fatal("changed stats", tc)
+						}
+						if e.trait != "" {
+							count++
+							if tc.mode != "auto" && string(e.trait) != tc.mode {
+								t.Fatal(tc, e.trait)
+							}
+						}
+					}
+					if tc.mode == "off" && count != 0 || tc.mode != "off" && count != 1 {
+						t.Fatal(tc, count)
+					}
+				}
+				if room.State != dungeon.RoomActive {
 					t.Fatal(room.ID)
 				}
 				for _, door := range w.Dungeon.RoomDoors(room) {
@@ -40,12 +71,23 @@ func TestGeneratedProgression(t *testing.T) {
 						t.Fatal("open combat")
 					}
 				}
-				for _, enemy := range w.Enemies {
-					w.damageEnemy(enemy, 10000, p.ID)
+				for tick := 0; tick < 400 && room.State == dungeon.RoomActive; tick++ {
+					for _, enemy := range w.Enemies {
+						w.damageEnemy(enemy, 10000, p.ID)
+					}
+					w.Step(config.FixedDelta)
 				}
-				w.Step(config.FixedDelta)
 				if room.State != dungeon.RoomCleared {
 					t.Fatal("uncleared")
+				}
+				if fight == 2 && seed == 42 {
+					walk(w.curse.Position)
+					if err := w.ApplyAction(p.ID, protocol.Action{Kind: protocol.ActionDeal, Sequence: p.LastActionSequence + 1, Choice: 1, OfferToken: w.dealFor(p).Token}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if fight >= 3 && w.curse.Open {
+					t.Fatal("expired fountain still active")
 				}
 			} else {
 				center := room.Bounds.Center()
@@ -59,7 +101,7 @@ func TestGeneratedProgression(t *testing.T) {
 				}
 			}
 		}
-		if !w.Victory || len(p.Used) != 6 || len(w.Dungeon.Fountains) != 6 {
+		if (seed == 42) != p.deal.Accepted || len(p.RewardHistory) != 6 || !w.Victory || len(p.Used) != 6 || len(w.Dungeon.Fountains) != 6 {
 			t.Fatal(seed)
 		}
 	}

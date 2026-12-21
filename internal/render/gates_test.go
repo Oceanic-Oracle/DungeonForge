@@ -61,12 +61,12 @@ func TestReorderedLightingAndExit(t *testing.T) {
 		t.Fatal("renamed gate faces the wrong way")
 	}
 	for _, room := range d.Route() {
-		if !room.Visited && darkEntrance(d) != room.Bounds.Min.Y {
+		if !room.Visited && (len(explored(d).thresholds[room.ID]) != 4 || explored(d).thresholds[room.ID][1] != room.Bounds.Min.Y) {
 			t.Fatalf("wrong light boundary at %s", room.ID)
 		}
 		room.Visited = true
 	}
-	if darkEntrance(d) != 0 {
+	if len(explored(d).thresholds) != 0 {
 		t.Fatal("darkness remains after final visit")
 	}
 }
@@ -107,4 +107,34 @@ func TestGateSlam(t *testing.T) {
 	if m.angle != 1 {
 		t.Error("failed to reopen")
 	}
+}
+
+func TestGraphSideGate(t *testing.T) {
+	d, err := dungeon.GraphLayout().NewDungeon()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, door := range d.Doors {
+		if door.Inward.X == 0 {
+			continue
+		}
+		state := protocol.DoorState{ID: door.ID, Position: door.Position, Width: door.Width}
+		for _, tr := range gateTransforms(d, state, 1) {
+			tip := rl.Vector3Transform(v3(2, 0, 0), tr)
+			if (tip.X-door.Position.X)*door.Inward.X > -1.99 {
+				t.Fatal("swing", door.ID, tip)
+			}
+		}
+		for _, tr := range gateTransforms(d, state, 0) {
+			tip := rl.Vector3Transform(v3(2, 0, 0), tr)
+			if rl.Vector3Distance(tip, worldPosition(door.Position, 0)) > .001 {
+				t.Fatal("gap", door.ID, tip)
+			}
+		}
+	}
+	wallSegments(d, d.Room("f").Bounds, true, func(x, y, w float32) {
+		if abs32(y-52) < w/2+1.99 {
+			t.Fatal("blocked fountain")
+		}
+	})
 }

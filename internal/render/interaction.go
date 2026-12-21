@@ -1,0 +1,65 @@
+package render
+
+import (
+	"dungeonforge/internal/config"
+	"dungeonforge/internal/dungeon"
+	p "dungeonforge/internal/protocol"
+	rl "github.com/gen2brain/raylib-go/raylib"
+)
+
+func (r *Renderer) Interaction(s p.Snapshot, h p.PlayerState) p.ActionKind {
+	if s.Defeat || s.Victory || s.WaitingHost != 0 || h.Dead || h.StunnedUntil > frameTime(s) || h.Offer.Token != 0 || h.Relics != nil && h.Relics.Locked {
+		return ""
+	}
+	if h.Relics != nil && h.Relics.OfferToken != 0 {
+		return p.ActionClaim
+	}
+	if NearCurse(s, h) {
+		if h.Deal.Token != 0 {
+			return p.ActionDeal
+		}
+		return ""
+	}
+	for _, room := range s.Rooms {
+		if room.State == dungeon.RoomActive {
+			return ""
+		}
+	}
+	for _, f := range s.Fountains {
+		if h.Position.Distance(f.Position) <= config.InteractionRange && !h.Used[f.ID] && f.Active {
+			return p.ActionFountain
+		}
+	}
+	return ""
+}
+func (r *Renderer) interactionHint(s p.Snapshot, h p.PlayerState) {
+	kind := r.Interaction(s, h)
+	if kind == "" {
+		return
+	}
+	x, y := int32(rl.GetScreenWidth()/2), int32(abilityPanel().Y)-49
+	label, accent := "Choose reward", rgb(0x7edbff)
+	if kind == p.ActionClaim {
+		label, accent = "Open chest", gold
+	} else if kind == p.ActionDeal {
+		label, accent = "Inspect deal", rgb(0xdcacf9)
+	}
+	panel(x-143, y, 286, 38, accent)
+	panel(x-134, y+5, 29, 28, accent)
+	centerText("F", x-120, y+8, 19, accent)
+	centerText(Text(label), x+3, y+8, 19, white)
+	x += 119
+	y += 19
+	switch kind {
+	case p.ActionClaim:
+		rl.DrawRectangle(x-10, y-7, 20, 15, accent)
+		rl.DrawRectangle(x-10, y-2, 20, 2, ink)
+		rl.DrawRectangle(x-2, y-2, 4, 6, ink)
+	case p.ActionDeal:
+		rl.DrawPoly(rl.NewVector2(float32(x), float32(y)), 4, 10, 0, accent)
+		rl.DrawCircle(x, y, 4, ink)
+	default:
+		rl.DrawRectangle(x-9, y-3, 18, 6, accent)
+		rl.DrawRectangle(x-3, y-9, 6, 18, accent)
+	}
+}

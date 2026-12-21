@@ -47,25 +47,68 @@ type serverClient struct {
 }
 
 type Server struct {
-	generated, autoSeed bool
-	nextSeed            atomic.Int64
-	loadTimeout         time.Duration
-	layout              dungeon.Layout
-	addr                string
-	seed                int64
-	rooms               map[protocol.EntityID]*party
-	membership          map[protocol.EntityID]*party
-	nextLobby           protocol.EntityID
-	listener            *quic.Listener
-	commands            chan command
-	clients             map[protocol.EntityID]*serverClient
-	mu                  sync.RWMutex
-	nextID              atomic.Uint64
-	cancel              context.CancelFunc
+	maze, graph, generated, autoSeed bool
+	nextSeed                         atomic.Int64
+	loadTimeout                      time.Duration
+	layout                           dungeon.Layout
+	addr                             string
+	seed                             int64
+	curse                            string
+	trait                            string
+	rooms                            map[protocol.EntityID]*party
+	membership                       map[protocol.EntityID]*party
+	nextLobby                        protocol.EntityID
+	listener                         *quic.Listener
+	commands                         chan command
+	clients                          map[protocol.EntityID]*serverClient
+	mu                               sync.RWMutex
+	nextID                           atomic.Uint64
+	cancel                           context.CancelFunc
 }
 
 func NewServer(addr string, seed int64) *Server {
 	return &Server{loadTimeout: 15 * time.Second, layout: dungeon.StandardLayout(), addr: addr, seed: seed, rooms: make(map[protocol.EntityID]*party), membership: make(map[protocol.EntityID]*party), commands: make(chan command, 1024), clients: make(map[protocol.EntityID]*serverClient)}
+}
+
+// UseTestEncounter configures a private roster before Listen.
+func (s *Server) UseTestEncounter(name string) error {
+	if name == "" {
+		return nil
+	}
+	if name != "swarm" {
+		return fmt.Errorf("unknown -test-encounter %q (expected swarm)", name)
+	}
+	if s.generated || s.graph || s.maze {
+		return fmt.Errorf("-test-encounter swarm requires -map standard, incompatible with generated, graph or maze")
+	}
+	l, err := dungeon.SwarmLayout()
+	if err != nil {
+		return err
+	}
+	s.layout = l
+	return nil
+}
+
+func (s *Server) UseCurse(mode string) error {
+	if mode != "" && (!s.generated && !s.maze || (mode != "off" && mode != "deal" && mode != "on")) {
+		return fmt.Errorf("-curse requires generated or maze and on, deal or off")
+	}
+	s.curse = mode
+	return nil
+}
+
+func (s *Server) UseTrait(mode string) error {
+	switch mode {
+	case "auto":
+	case "off", string(protocol.BurningTrail), string(protocol.ThunderMark), string(protocol.Commander):
+		if !s.generated {
+			return fmt.Errorf("-trait requires -map generated")
+		}
+	default:
+		return fmt.Errorf("unknown trait %q", mode)
+	}
+	s.trait = mode
+	return nil
 }
 
 // UseGenerated selects the server mode before Listen.
@@ -118,7 +161,7 @@ func (s *Server) Serve(ctx context.Context) error {
 		case <-ticker.C:
 			s.processCommands(ctx)
 			for _, p := range s.rooms {
-				if len(p.world.Players) == 0 {
+				if len(p.members) == 0 || len(p.world.Players) == 0 {
 					if len(p.members) == 0 && time.Since(p.emptySince) > 5*time.Minute {
 						delete(s.rooms, p.id)
 					}
@@ -201,7 +244,7 @@ func (s *Server) handleConnection(ctx context.Context, conn quic.Connection) {
 		}
 		var prepared *party
 		if req.Kind == protocol.MessageCreate && req.Hello != nil && req.Hello.Protocol == protocol.Version && req.Lobby.Limit >= 1 && req.Lobby.Limit <= protocol.MaxParty {
-			prepared, err = s.prepareParty()
+			prepared, err = s.prepareLobby(req.Lobby)
 			if err != nil {
 				if protocol.WriteMessage(stream, reject("Invalid dungeon: "+err.Error())) != nil {
 					return
@@ -366,7 +409,12 @@ func (s *Server) processCommands(ctx context.Context) {
 						p.world.Dungeon.SetStartLocked(false)
 					}
 				} else {
-					_ = p.world.ApplyAction(command.id, command.action)
+					if p.meta.Mode != "training" || p.started {
+						if err := p.world.ApplyAction(command.id, command.action); err == nil && p.meta.Mode == "training" && command.action.Kind == protocol.ActionTraining {
+							hero := p.world.Players[command.id]
+							p.roster[hero.Name] = hero.Class
+						}
+					}
 				}
 			}
 		default:
@@ -494,9 +542,18 @@ func personalSnapshot(s protocol.Snapshot, id protocol.EntityID) protocol.Snapsh
 	for i, p := range s.Players {
 		if p.ID != id {
 			s.Players[i].Offer = protocol.Offer{}
+			s.Players[i].Deal = protocol.Deal{}
 			s.Players[i].Used = nil
 			s.Players[i].RewardHistory = nil
+			s.Players[i].Relics = nil
 		}
 	}
 	return s
 }
+
+func (s *Server) UseMaze(autoSeed bool) {
+	s.maze, s.autoSeed = true, autoSeed
+	s.nextSeed.Store(time.Now().UnixNano())
+}
+
+func (s *Server) UseGraph() { s.graph = true; s.layout = dungeon.GraphLayout() }

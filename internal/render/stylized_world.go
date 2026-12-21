@@ -31,7 +31,7 @@ func (w *cryptWorld) replaceFloors(d *dungeon.Dungeon) {
 		releaseSculpture(m)
 	}
 	clear(w.floors)
-	for i, r := range d.Route() {
+	for i, r := range d.AllRooms() {
 		w.floors[r.Bounds] = paving(r.Bounds, i)
 	}
 	for _, c := range d.Corridors {
@@ -55,9 +55,23 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 		s.setInt("useNormalMap", 0)
 		s.setFloat("specularStrength", .26)
 	}
-	for _, r := range s.dungeon.Route() {
+	for _, r := range s.dungeon.AllRooms() {
 		b := r.Bounds
 		if !s.visible(b.Center(), b.Max.Sub(b.Min).Length()/2+2, target) {
+			continue
+		}
+		if !r.Visited {
+			segments := s.exploration.thresholds[r.ID]
+			if len(segments) == 0 {
+				continue
+			}
+			mask := s.mask
+			if s.shadowPass {
+				mask = s.depthMask
+			}
+			mask.set(segments)
+			s.hall(b, false)
+			mask.set(nil)
 			continue
 		}
 		s.hall(b, false)
@@ -84,13 +98,16 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 			s.prop(s.world.throne, worldPosition(p.Position, 0), p.Yaw)
 		}
 	}
-	for _, c := range s.dungeon.Corridors {
+	for i, c := range s.dungeon.Corridors {
+		if !s.exploration.passages[i] {
+			continue
+		}
 		if s.visible(c.Center(), c.Max.Sub(c.Min).Length()/2+2, target) {
 			s.hall(c, true)
 		}
 	}
 	for _, d := range snapshot.Doors {
-		if !s.visible(d.Position, 4, target) {
+		if !s.exploration.gates[d.ID] || !s.visible(d.Position, 4, target) {
 			continue
 		}
 		s.drawSculpture(s.gates.arch, modelTransform(worldPosition(d.Position, 0), v3(d.Width/4, 1, 1), gateArchYaw(s.dungeon, d)), rl.White)
@@ -99,7 +116,7 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 		}
 	}
 	for _, torch := range s.torches {
-		if torch.room == nil || s.visible(torch.room.Bounds.Center(), torch.room.Bounds.Max.Sub(torch.room.Bounds.Min).Length()/2+2, target) {
+		if torch.room == nil || torch.room.Visited && s.visible(torch.room.Bounds.Center(), torch.room.Bounds.Max.Sub(torch.room.Bounds.Min).Length()/2+2, target) {
 			s.drawStyledTorch(torch)
 		}
 	}
@@ -107,7 +124,7 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 
 func (s *StylizedScene) hall(b dungeon.Rect, corridor bool) {
 	if !s.shadowPass {
-		s.prop(s.world.floors[b], worldPosition(b.Center(), 0), 0)
+		stainedFloor(s.shader, s.scenes[b].stains, func() { s.prop(s.world.floors[b], worldPosition(b.Center(), 0), 0) })
 	}
 	span := func(x, z, length, yaw float32) {
 		if length <= 0 {
@@ -124,39 +141,25 @@ func (s *StylizedScene) hall(b dungeon.Rect, corridor bool) {
 			s.drawSculpture(s.world.wall, modelTransform(p, v3(step/3, 1, 1), yaw), rl.White)
 		}
 	}
-	center, length := b.Center().Y, b.Max.Y-b.Min.Y
-
 	if corridor {
-		center, length = corridorWallSpan(s.dungeon, b)
-	}
-	for _, x := range []float32{b.Min.X, b.Max.X} {
-		span(x, center, length, math.Pi/2)
-	}
-	if corridor {
+		center, length := corridorWallSpan(s.dungeon, b)
+		if s.dungeon.Horizontal(b) {
+			for _, y := range []float32{b.Min.Y, b.Max.Y} {
+				span(center, y, length, 0)
+			}
+		} else {
+			for _, x := range []float32{b.Min.X, b.Max.X} {
+				span(x, center, length, math.Pi/2)
+			}
+		}
 		return
 	}
+	wallSegments(s.dungeon, b, true, func(x, y, w float32) { span(x, y, w, math.Pi/2) })
 	horizontalWalls(s.dungeon, b, func(x, y, w float32) { span(x, y, w, 0) })
 }
 
 func (s *StylizedScene) drawStyledTorch(torch styledTorch) {
 	s.prop(s.world.fire, worldPosition(torch.position, 0), torch.yaw)
-	if s.shadowPass || !s.dungeon.Lit(torch.position) {
-		return
-	}
-	for j := 0; j < 9; j++ {
-		phase := float64(s.time*6 + torch.phase + float32(j)*2.399)
-		u := radial(float64(j) * 2.399)
-		a := worldPosition(torch.position, 1.43)
-		a.X += u.X * .142
-		a.Z += u.Z * .142
-		d := rl.Vector3Add(a, v3(.08*float32(math.Sin(phase)), .399+.211*float32(math.Sin(phase*1.7)), .064*float32(math.Cos(phase))))
-		bend := rl.Vector3Lerp(a, d, .51)
-		bend.X += .063 * float32(math.Cos(phase))
-		bend.Z -= .047 * float32(math.Sin(phase))
-		rl.DrawCylinderEx(a, bend, .096, .065, 7, rgb(0xff9421))
-		rl.DrawCylinderEx(bend, d, .065, 0, 7, rgb(0xec5715))
-		rl.DrawCylinderEx(a, rl.Vector3Lerp(a, bend, .92), .109, .035, 7, rgb(0xffdf83))
-	}
 }
 
 func (s *StylizedScene) DrawFountain(f protocol.FountainState) {

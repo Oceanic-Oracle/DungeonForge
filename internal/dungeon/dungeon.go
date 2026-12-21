@@ -23,6 +23,7 @@ func (r Rect) Center() protocol.Vec2 {
 }
 
 type Spawn struct {
+	Trait    protocol.Trait `json:",omitempty"`
 	Kind     protocol.EnemyKind
 	Position protocol.Vec2
 	Elite    bool
@@ -36,10 +37,12 @@ type Room struct {
 	State   string
 	Role    RoomRole
 	Spawns  []Spawn
+	Waves   []Wave `json:",omitempty"`
 	DoorIDs []string
 }
 
 type Door struct {
+	Inward       protocol.Vec2 `json:"-"`
 	ID           string
 	Position     protocol.Vec2
 	Width        float32
@@ -54,6 +57,8 @@ type Fountain struct {
 }
 
 type Dungeon struct {
+	maze        bool
+	training    bool
 	Transitions []Transition
 	Props       []Prop
 	Rooms       []*Room
@@ -62,6 +67,8 @@ type Dungeon struct {
 	Fountains   []Fountain
 	Start       protocol.Vec2
 }
+
+func (d *Dungeon) IsMaze() bool { return d.maze }
 
 func buildStandard() *Dungeon {
 	d := &Dungeon{Doors: make(map[string]*Door)}
@@ -139,6 +146,9 @@ func buildStandard() *Dungeon {
 		d.Transitions = append(d.Transitions, edge)
 	}
 	d.placeProps()
+	if err := d.validateRoute(); err != nil {
+		panic(err)
+	}
 	return d
 }
 
@@ -171,7 +181,7 @@ func (d *Dungeon) FindRoom(p protocol.Vec2) protocol.RoomID {
 
 func (d *Dungeon) pointBlocked(p protocol.Vec2) bool {
 	for _, door := range d.Doors {
-		if door.Blocked() && math.Abs(float64(p.X-door.Position.X)) <= float64(door.Width/2) && math.Abs(float64(p.Y-door.Position.Y)) <= .22 {
+		if door.Blocked() && abs(p.Sub(door.Position).Dot(door.Inward.Perp())) <= door.Width/2 && abs(p.Sub(door.Position).Dot(door.Inward)) <= .22 {
 			return true
 		}
 	}

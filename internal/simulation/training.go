@@ -1,0 +1,293 @@
+package simulation
+
+import (
+	"dungeonforge/internal/config"
+	"dungeonforge/internal/dungeon"
+	p "dungeonforge/internal/protocol"
+	"fmt"
+	"maps"
+	"math/rand"
+	"slices"
+)
+
+type trainingSession struct {
+	p.TrainingState
+	curse  string
+	before *Player
+	fallen bool
+	allies map[p.EntityID]bool
+}
+
+func (w *World) EnableTraining(curse string) {
+	w.practice = &trainingSession{TrainingState: p.TrainingState{Epoch: 1, Drop: p.Feather, Rank: 1}, curse: curse, allies: map[p.EntityID]bool{}}
+	if curse != "off" {
+		w.bloodRoom = "curse"
+		w.curse = p.Curse{Room: "curse", WithRune: curse != "deal", Position: w.Dungeon.Room("curse").Bounds.Center().Add(p.Vec2{Y: 4})}
+	}
+}
+
+func trainingCopy(hero *Player) *Player {
+	q := &Player{
+		BasicProgress: hero.BasicProgress, EmpoweredArrow: hero.EmpoweredArrow,
+		Name: hero.Name, Class: hero.Class, Level: hero.Level,
+		Position: hero.Position, Aim: hero.Aim, RoomID: hero.RoomID, Resources: hero.Resources,
+		Upgrades: maps.Clone(hero.Upgrades), Skills: maps.Clone(hero.Skills), Cooldowns: make(map[p.SkillID]float32), Used: map[string]bool{},
+		Relics: hero.Relics, RewardHistory: slices.Clone(hero.RewardHistory)}
+	q.Relics.History = slices.Clone(hero.Relics.History)
+	return q
+}
+
+// Rebuild transient combat state from the same layout without changing the
+// connection, run ID, or monotonic snapshot clock.
+func (w *World) resetTraining(hero *Player, cmd string, class p.ClassID) error {
+	t := w.practice
+	d, err := dungeon.TrainingLayout(w.seed).NewDungeon()
+	if err != nil {
+		return err
+	}
+	next := newWorld(w.seed, d)
+	next.Tick, next.Time = w.Tick, w.Time
+	next.EnableTraining(t.curse)
+	next.practice.TrainingState = t.TrainingState
+	next.practice.Epoch++
+	if cmd == "reset" || cmd == "class" {
+		if cmd == "reset" {
+			class = hero.Class
+		}
+		if err := next.AddPlayer(hero.ID, hero.Name, class); err != nil {
+			return err
+		}
+	} else {
+		q := trainingCopy(hero)
+		q.Position = d.Start
+		q.RoomID = "hub"
+		if cmd == "repeat" && t.before != nil {
+			q = trainingCopy(t.before)
+			q.Cooldowns = maps.Clone(t.before.Cooldowns)
+			q.DashCooldown = t.before.DashCooldown
+			q.AttackCooldown = t.before.AttackCooldown
+		} else if q.Resources.HP <= 0 {
+			q.Resources.HP = q.Resources.MaxHP
+		}
+		q.ID = hero.ID
+		next.Players[q.ID] = q
+		if cmd == "repeat" && t.fallen {
+			next.addTrainee(q, d.Start, true)
+		}
+	}
+	next.Players[hero.ID].LastActionSequence = hero.LastActionSequence
+	*w = *next
+	return nil
+}
+
+func (w *World) trainingAction(hero *Player, a p.Action) error {
+	t := w.practice
+	invalid := fmt.Errorf("invalid training command")
+	if t == nil || t.allies[hero.ID] {
+		return invalid
+	}
+	switch a.Command {
+	case "repeat", "center", "reset":
+		return w.resetTraining(hero, a.Command, "")
+	case "immortal":
+		t.Immortal = !t.Immortal
+		return nil
+	case "restore":
+		if hero.Dead {
+			return invalid
+		}
+		r := &hero.Resources
+		r.HP, r.Mana, r.Ordinary, r.Heavy = r.MaxHP, r.MaxMana, r.MaxOrdinary, r.MaxHeavy
+		clear(hero.Cooldowns)
+		hero.DashCooldown = 0
+		hero.AttackCooldown = 0
+		return nil
+	case "wound":
+		if hero.RoomID != "yard" {
+			return invalid
+		}
+		for id := range t.allies {
+			q := w.Players[id]
+			if !q.Dead {
+				q.Resources.HP = q.Resources.MaxHP * .2
+			}
+		}
+		return nil
+	}
+	if hero.RoomID != "hub" || hero.Dead || w.inCombat() {
+		return invalid
+	}
+	skills := config.UpgradeableSkills[hero.Class]
+	all := append([]p.SkillID{p.BasicAttack, p.Dash}, skills...)
+	switch a.Command {
+	case "class":
+		return w.resetTraining(hero, "class", a.Class)
+	case "boss":
+		if a.Choice < 0 || a.Choice > 3 {
+			return invalid
+		}
+		t.Boss = a.Choice
+	case "fallen":
+		if len(t.allies) == 0 {
+			w.addTrainee(hero, hero.Position.Add(p.Vec2{X: 2}), true)
+		}
+	case "bind":
+		if !validSlot(a.Slot) || !slices.Contains(skills, a.Upgrade.Ability) {
+			return invalid
+		}
+		for k, v := range hero.Skills {
+			if v == a.Upgrade.Ability {
+				delete(hero.Skills, k)
+			}
+		}
+		hero.Skills[a.Slot] = a.Upgrade.Ability
+	case "toggle":
+		if !slices.Contains(all, a.Upgrade.Ability) || !slices.Contains(config.UpgradeRarities[:], a.Upgrade.Rarity) {
+			return invalid
+		}
+		if hero.Upgrades[a.Upgrade] {
+			delete(hero.Upgrades, a.Upgrade)
+		} else {
+			hero.Upgrades[a.Upgrade] = true
+		}
+	case "base", "max":
+		clear(hero.Upgrades)
+		if a.Command == "max" {
+			for _, id := range all {
+				for _, rar := range config.UpgradeRarities {
+					hero.Upgrades[p.Upgrade{Ability: id, Rarity: rar}] = true
+				}
+			}
+		}
+	case "health", "ordinary", "heavy":
+		if a.Choice != 1 && a.Choice != -1 {
+			return invalid
+		}
+		r := &hero.Resources
+		switch a.Command {
+		case "health":
+			r.MaxHP = min(999, max(1, r.MaxHP+float32(a.Choice*10)))
+			r.HP = r.MaxHP
+		case "ordinary":
+			r.MaxOrdinary = min(99, max(0, r.MaxOrdinary+a.Choice))
+			r.Ordinary = r.MaxOrdinary
+		case "heavy":
+			r.MaxHeavy = min(99, max(0, r.MaxHeavy+a.Choice))
+			r.Heavy = r.MaxHeavy
+		}
+	case "drop":
+		if a.Relic < p.Feather || a.Relic >= p.RelicCount || a.Choice < 1 || a.Choice > 3 {
+			return invalid
+		}
+		t.Drop, t.Rank = a.Relic, uint8(a.Choice)
+	case "equip":
+		if a.Choice < 0 || a.Choice >= 3 {
+			return invalid
+		}
+		r := &hero.Relics
+		for i, k := range r.Slots {
+			if k == t.Drop {
+				r.Slots[i] = 0
+			}
+		}
+		r.Slots[a.Choice] = t.Drop
+		r.Best[t.Drop] = t.Rank
+		r.Revision++
+	default:
+		return invalid
+	}
+	return nil
+}
+
+func (w *World) addTrainee(hero *Player, pos p.Vec2, dead bool) {
+	id := w.newID()
+	class := p.Guardian
+	for _, c := range []p.ClassID{p.Guardian, p.Ranger, p.Cleric} {
+		used := false
+		for _, a := range w.Players {
+			if a.Class == c {
+				used = true
+			}
+		}
+		if !used {
+			class = c
+			break
+		}
+	}
+	q := trainingCopy(hero)
+	q.ID = id
+	q.Name = fmt.Sprintf("Ally %d", id)
+	q.Class = class
+	q.Position = pos
+	q.Dead = dead
+	q.Resources = p.Resources{MaxHP: 100, HP: float32(20 + len(w.practice.allies)*20)}
+	if dead {
+		q.Resources.HP = 0
+	}
+	clear(q.Skills)
+	clear(q.Upgrades)
+	q.Relics = p.Relics{}
+	w.Players[id] = q
+	w.practice.allies[id] = true
+}
+func (w *World) trainingRoom(hero *Player, r *dungeon.Room) {
+	t := w.practice
+	if r.Combat() || r.ID == "yard" || r.ID == "spring1" || r.ID == "spring2" {
+		t.before = trainingCopy(hero)
+		t.before.Cooldowns = maps.Clone(hero.Cooldowns)
+		t.before.DashCooldown = hero.DashCooldown
+		t.before.AttackCooldown = hero.AttackCooldown
+		t.fallen = false
+		for id := range t.allies {
+			if w.Players[id].Dead {
+				t.fallen = true
+			}
+		}
+		if r.Combat() {
+			w.rng = rand.New(rand.NewSource(w.seed))
+		}
+	}
+	if r.ID == "yard" {
+		for id := range t.allies {
+			delete(w.Players, id)
+			delete(t.allies, id)
+		}
+		c := r.Bounds.Center()
+		for _, v := range []p.Vec2{{X: -6}, {X: 3}, {X: 5}, {X: 4, Y: -2}} {
+			e := w.spawnEnemy(r, dungeon.Spawn{Kind: p.SkeletonWarrior, Position: c.Add(v)})
+			e.HP = 10000
+			e.MaxHP = e.HP
+		}
+		for _, x := range []float32{-2, 2} {
+			w.addTrainee(hero, c.Add(p.Vec2{X: x, Y: 4}), false)
+		}
+	}
+	if r.ID == "king" && t.Boss != 0 {
+		hero.Position = r.Bounds.Center().Add(p.Vec2{X: 2, Y: -1})
+	}
+}
+func (w *World) leaveYard() {
+	t := w.practice
+	for id, hero := range w.Players {
+		if t.allies[id] {
+			continue
+		}
+		if hero.RoomID != "yard" {
+			if len(t.allies) > 0 && w.Dungeon.Room("yard").Visited {
+				w.Dungeon.Room("yard").Visited = false
+			}
+			for key, e := range w.Enemies {
+				if e.RoomID == "yard" {
+					delete(w.Enemies, key)
+				}
+			}
+			for key := range t.allies {
+				q := w.Players[key]
+				if !q.Dead && hero.RoomID != q.RoomID {
+					delete(w.Players, key)
+					delete(t.allies, key)
+				}
+			}
+		}
+	}
+}

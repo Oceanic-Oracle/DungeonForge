@@ -15,8 +15,14 @@ import (
 const SchemaVersion = 1
 const MaxTorches = 96
 
+// Four cardinal neighbors per room, two endpoints per edge and at most
+// one gate per endpoint. The wire bounds also cover layouts with cycles.
+const maxRooms = 70
+const maxCorridors = 4 * maxRooms / 2
+const maxDoors = 2 * maxCorridors
+
 // PublicMap is the wire schema. Runtime flags and encounter plans never enter it.
-// Edges and their corridors use travel order. Prop order controls flame phases.
+// Edges and their corridors use breadth-first order. Prop order controls flame phases.
 type PublicMap struct {
 	Schema      int
 	Start       protocol.Vec2
@@ -45,8 +51,12 @@ type PublicFountain struct {
 
 func (d *Dungeon) Public() PublicMap {
 	m := PublicMap{Schema: SchemaVersion, Start: d.Start, Props: slices.Clone(d.Props)}
-	for _, r := range d.Route() {
-		m.Rooms = append(m.Rooms, PublicRoom{r.ID, r.Name, r.Role, r.Bounds})
+	for _, r := range d.AllRooms() {
+		role := r.Role
+		if d.maze && role == RoleFinal {
+			role = RoleCombat
+		}
+		m.Rooms = append(m.Rooms, PublicRoom{r.ID, r.Name, role, r.Bounds})
 	}
 	for i, e := range d.Transitions {
 		m.Corridors = append(m.Corridors, d.Corridors[e.Corridor])
@@ -89,7 +99,7 @@ func DecodeMap(data []byte) (*Dungeon, error) {
 }
 
 func (m PublicMap) Install() (*Dungeon, error) {
-	if m.Schema != SchemaVersion || len(m.Rooms) > 64 || len(m.Corridors) > 63 || len(m.Transitions) != len(m.Corridors) || len(m.Doors) > 128 || len(m.Props) > 512 || len(m.Fountains) > 64 {
+	if m.Schema != SchemaVersion || len(m.Rooms) > maxRooms || len(m.Corridors) > maxCorridors || len(m.Transitions) != len(m.Corridors) || len(m.Doors) > maxDoors || len(m.Props) > 512 || len(m.Fountains) > 64 {
 		return nil, fmt.Errorf("invalid map schema or size")
 	}
 	valid := func(id string) bool { return len(id) > 0 && len(id) <= 128 && utf8.ValidString(id) }
@@ -126,13 +136,12 @@ func (m PublicMap) Install() (*Dungeon, error) {
 		}
 		d.Fountains = append(d.Fountains, Fountain{ID: f.ID, Position: f.Position})
 	}
-	if err := d.validateRoute(); err != nil {
+	if err := d.validateGraph(true); err != nil {
 		return nil, err
 	}
 	for _, e := range d.Transitions {
 		c := d.Corridors[e.Corridor]
-		a, b := d.Room(e.From).Bounds, d.Room(e.To).Bounds
-		if !bounds(c) || c.Min.X < max(a.Min.X, b.Min.X) || c.Max.X > min(a.Max.X, b.Max.X) {
+		if !bounds(c) {
 			return nil, fmt.Errorf("invalid opening %d", e.Corridor)
 		}
 	}

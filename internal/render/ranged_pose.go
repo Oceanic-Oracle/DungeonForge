@@ -10,6 +10,43 @@ import (
 
 const crystalHeight = .823
 
+// Draw the staff shoulder back, then follow the release into a small lean.
+func clericBodyMotion(t float32, running bool) (turn, lean float32) {
+	windup := swingEase(t/.24) * (1 - swingEase((t-.24)/.21))
+	reach := swingEase((t-.24)/.26) * (1 - swingEase((t-.51)/.43))
+	if running {
+		windup *= .7
+		reach *= .7
+	}
+	return .19*reach - .12*windup, .095*reach - .035*windup
+}
+
+func (r *cryptRig) castPose(poses []rl.Transform, t float32, running bool) {
+	turn, lean := clericBodyMotion(t, running)
+	if turn == 0 && lean == 0 {
+		return
+	}
+	pivot := poses[r.hip].Translation
+	q := rl.QuaternionMultiply(rl.QuaternionFromAxisAngle(v3(0, 1, 0), turn), rl.QuaternionFromAxisAngle(v3(1, 0, 0), lean))
+	rotate := func(i int) {
+		p := &poses[i]
+		rel := rl.Vector3Subtract(p.Translation, pivot)
+		p.Translation = rl.Vector3Add(pivot, rl.Vector3RotateByQuaternion(rel, q))
+		p.Rotation = rl.QuaternionMultiply(q, p.Rotation)
+	}
+	// Follow the neck without changing the direction of the gaze.
+	neck := rl.Vector3Lerp(poses[r.arms[0][0]].Translation, poses[r.arms[1][0]].Translation, .5)
+	rel := rl.Vector3Subtract(neck, pivot)
+	poses[r.head].Translation = rl.Vector3Add(poses[r.head].Translation, rl.Vector3Subtract(rl.Vector3RotateByQuaternion(rel, q), rel))
+	rotate(r.chest)
+	for _, arm := range r.arms {
+		for _, joint := range arm {
+			rotate(joint)
+		}
+	}
+	rotate(r.grip)
+}
+
 func (r *cryptRig) runningArm(joint int, original, shoulder point3, scale float32) point3 {
 	var offset point3
 	switch joint {

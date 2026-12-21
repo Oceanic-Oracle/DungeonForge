@@ -2,6 +2,7 @@ package config
 
 import "dungeonforge/internal/protocol"
 
+const AvatarReachBonus = .4
 const AvatarExtensionLimit = 5
 
 // The order also determines the seeded draw among eligible skills.
@@ -123,7 +124,7 @@ func SkillStats(id protocol.SkillID, a Ability, upgrades protocol.Upgrades) Abil
 		}
 		a.Damage = Classes[protocol.Ranger].AttackDamage * a.DamagePercent / 100
 	case protocol.Heal:
-		a.Healing, a.Radius = 45, 8
+		a.Healing, a.Radius = 30, 8
 		if has("Common") {
 			a.Healing += 10
 		}
@@ -161,7 +162,7 @@ func SkillStats(id protocol.SkillID, a Ability, upgrades protocol.Upgrades) Abil
 			a.Stun = 1.5
 		}
 	case protocol.Sanctuary:
-		a.Healing, a.Damage, a.Radius, a.Duration = 6, 5, 5, 8
+		a.Healing, a.Damage, a.Radius, a.Duration = 5, 5, 5, 8
 		if has("Common") {
 			a.Healing += 2
 		}

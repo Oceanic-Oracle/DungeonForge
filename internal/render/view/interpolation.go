@@ -3,6 +3,7 @@ package view
 import (
 	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
+	"math"
 	"time"
 )
 
@@ -15,6 +16,9 @@ type Interpolator struct {
 
 func NewInterpolator() *Interpolator { return &Interpolator{interval: time.Second / 15} }
 func (i *Interpolator) Add(snapshot protocol.Snapshot, now time.Time) {
+	if i.ready && (snapshot.RunID != i.latest.RunID || snapshot.Training.Epoch != i.latest.Training.Epoch) {
+		i.ready = false
+	}
 	if i.ready && snapshot.Tick <= i.latest.Tick {
 		return
 	}
@@ -51,6 +55,7 @@ func (i *Interpolator) Sample(localID protocol.EntityID, now time.Time) protocol
 		alpha = 1
 	}
 	result := i.latest
+	result.FrameOffset = min(alpha*float32(i.interval.Seconds()), float32(protocol.SnapshotEvery)/protocol.TickRate)
 	result.Players = interpolatePlayers(i.previous.Players, i.latest.Players, alpha)
 	for _, d := range result.Dashes {
 		if d.Teleport && d.StartTick >= i.previous.Tick && d.StartTick <= i.latest.Tick {
@@ -62,16 +67,42 @@ func (i *Interpolator) Sample(localID protocol.EntityID, now time.Time) protocol
 		}
 	}
 	result.Ghosts = interpolatePlayers(i.previous.Ghosts, i.latest.Ghosts, alpha)
-	result.Enemies = interpolateEnemies(i.previous.Enemies, i.latest.Enemies, alpha)
+	result.SwarmTick = float64(i.previous.Tick) + float64(alpha)*float64(i.latest.Tick-i.previous.Tick)
+	result.Enemies = interpolateEnemies(i.previous.Enemies, i.latest.Enemies, alpha, i.previous.Tick, i.latest.Tick)
+	// Sample the moving preview on the same clock as its target. Never blend
+	// the strike positions or move the center after the lock tick.
+	for j, area := range result.TraitAreas {
+		if area.Kind != protocol.ThunderMark || result.SwarmTick >= float64(area.Start+config.MarkAim) {
+			continue
+		}
+		for _, before := range i.previous.TraitAreas {
+			if before.CastID != area.CastID || before.Source != area.Source || before.Start != area.Start || before.Kind != area.Kind {
+				continue
+			}
+			if before.Position.Distance(area.Position) < .65 {
+				result.TraitAreas = append([]protocol.TraitArea(nil), result.TraitAreas...)
+				result.TraitAreas[j].Position = lerp(before.Position, area.Position, alpha)
+			}
+			break
+		}
+	}
 	result.Projectiles = interpolateProjectiles(i.previous.Projectiles, i.latest.Projectiles, alpha, i.previous.Players, i.previous.Enemies)
 	return result
 }
 func lerp(a, b protocol.Vec2, t float32) protocol.Vec2 { return a.Add(b.Sub(a).Mul(t)) }
-func interpolateEnemies(old, current []protocol.EnemyState, alpha float32) []protocol.EnemyState {
+func interpolateEnemies(old, current []protocol.EnemyState, alpha float32, start, end uint64) []protocol.EnemyState {
 	result := append([]protocol.EnemyState(nil), current...)
 	for index := range result {
 		for _, before := range old {
 			if before.ID == result[index].ID {
+				e := &result[index]
+				if (e.Kind == protocol.BoneRat || e.Kind == protocol.ExplodingSkull) && before.Kind == e.Kind && end > start && !before.Dead {
+					sampleSwarm(before, e, alpha, start, end)
+					break
+				}
+				if current[index].Kind == protocol.Morgrave || current[index].ImpactTick != 0 {
+					break
+				}
 				result[index].Position = lerp(before.Position, result[index].Position, alpha)
 				result[index].Velocity = lerp(before.Velocity, result[index].Velocity, alpha)
 				result[index].Aim = lerp(before.Aim, result[index].Aim, alpha)
@@ -158,4 +189,80 @@ func interpolatePlayers(old, current []protocol.PlayerState, alpha float32) []pr
 		}
 	}
 	return result
+}
+
+func sampleSwarm(before protocol.EnemyState, e *protocol.EnemyState, alpha float32, start, end uint64) {
+	// Use the same buffered clock as heroes. A contact in the first tick of
+	// a packet ends motion there, not at the end of the network interval.
+	now := float64(start) + float64(alpha)*float64(end-start)
+	from, to := start, end
+	if before.ImpactTick == 0 && e.ImpactTick != 0 && e.PhaseTick > start && e.PhaseTick < end {
+		to = e.PhaseTick
+	}
+	if e.State == "recover" || e.Dead || (before.ImpactTick != 0 && e.ImpactTick == 0) {
+		stop := e.PhaseTick
+		if e.State == "exploded" {
+			stop = e.ImpactTick
+		}
+		if stop > start && stop <= end {
+			to = stop
+		}
+	}
+	if before.ImpactTick != 0 && (before.State == "spring" || before.State == "fuse") {
+		flight := uint64(config.RatFlightTicks)
+		if e.Kind == protocol.ExplodingSkull {
+			flight = config.SkullFlightTicks
+		}
+		if before.ImpactTick > flight {
+			from = max(from, before.ImpactTick-flight)
+		}
+	}
+	t := alpha
+	if to > from {
+		t = float32(max(0, min(1, (now-float64(from))/float64(to-from))))
+	}
+	if before.State == "track" && e.State == "track" {
+		e.SwarmPoint = lerp(before.SwarmPoint, e.SwarmPoint, alpha)
+	}
+	if before.ImpactTick != 0 && now < float64(to) && (e.Dead || e.ImpactTick == 0) {
+		landed := e.State == "recover" && before.Kind == protocol.BoneRat && before.State != "bite"
+		e.State, e.PhaseTick, e.ImpactTick, e.Dead, e.SwarmPoint = before.State, before.PhaseTick, before.ImpactTick, false, before.SwarmPoint
+		if landed && to > before.PhaseTick+config.RatWindupTicks {
+			e.ImpactTick = to
+		}
+	}
+	if e.ImpactTick != 0 && !e.Dead {
+		if now < float64(e.PhaseTick) {
+			e.State, e.ImpactTick, e.SwarmPoint = before.State, 0, before.SwarmPoint
+		} else if e.Kind == protocol.BoneRat && e.State != "bite" {
+			e.State = "spring"
+			if now > float64(e.PhaseTick+config.RatWindupTicks) {
+				e.State = "pounce"
+			}
+		} else if e.Kind == protocol.ExplodingSkull {
+			lock := float64(e.PhaseTick + config.SkullTrackTicks)
+			e.State = "track"
+			if now >= lock {
+				e.State = "dive"
+				if now <= lock+config.SkullFlashTicks {
+					e.State = "fuse"
+				}
+			} else if before.State == "track" && lock > float64(start) && lock <= float64(end) {
+				e.SwarmPoint = lerp(before.SwarmPoint, e.SwarmPoint, float32((now-float64(start))/(lock-float64(start))))
+			}
+		}
+	}
+	a, b := before.Aim.Sub(before.Position), e.Aim.Sub(e.Position)
+	if b.Length() < .001 {
+		b = a
+	}
+	if a.Length() < .001 {
+		a = b
+	}
+	angle := math.Atan2(float64(a.X), float64(a.Y))
+	turn := math.Atan2(float64(b.X), float64(b.Y)) - angle
+	angle += float64(alpha) * math.Remainder(turn, 2*math.Pi)
+	e.Position = lerp(before.Position, e.Position, t)
+	e.Aim = e.Position.Add(protocol.Vec2{X: float32(math.Sin(angle)), Y: float32(math.Cos(angle))})
+	e.Velocity = lerp(before.Velocity, e.Velocity, t)
 }

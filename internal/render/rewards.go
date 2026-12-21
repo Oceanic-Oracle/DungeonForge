@@ -133,8 +133,10 @@ func rewardLine(label string, x, y, width, size int32, tint color.RGBA) {
 }
 
 func rewardDescription(desc string, x, y, width int32) {
+	fitDescription(desc, x, y, width, 18, 100)
+}
+func fitDescription(desc string, x, y, width, size, height int32) {
 	var lines []string
-	size := int32(18)
 	for ; size >= 12; size-- {
 		lines = lines[:0]
 		line := ""
@@ -148,7 +150,7 @@ func rewardDescription(desc string, x, y, width int32) {
 			}
 		}
 		lines = append(lines, line)
-		if int32(len(lines))*(size+3) <= 100 {
+		if int32(len(lines))*(size+3) <= height {
 			break
 		}
 	}
@@ -163,7 +165,7 @@ func rewardInfo(p protocol.PlayerState, o protocol.Reward, slot bool) (title, de
 	case o.Skill != "":
 		a := config.SkillStats(o.Skill, config.Classes[p.Class].Abilities[o.Skill], p.Upgrades)
 		title, desc, rarity = Text(a.Name), skillCardEffect(o.Skill, a), a.Rarity
-		details = fmt.Sprintf(Text("%s / CD %.0f s"), skillCost(a), a.Cooldown)
+		details = skillDetails(a)
 	case slot:
 		title, desc = Text("Empty"), ""
 	case o.Upgrade.Ability == protocol.BasicAttack:
@@ -198,8 +200,7 @@ func drawRewardCard(p protocol.PlayerState, o protocol.Reward, key string, x, y,
 		rl.DrawRectangleLinesEx(rl.NewRectangle(float32(left), float32(y), float32(w), 268), 3, edge)
 		rl.DrawRectangleLines(left+6, y+6, w-12, 256, rl.Fade(edge, .4))
 	}
-	panel(x-19, y-14, 38, 32, edge)
-	centerText(key, x, y-10, 22, gold)
+	choiceKey(x, y, key, edge)
 	iy := y + 54
 	rl.DrawCircle(x, iy, 26, ink)
 	switch {
@@ -248,18 +249,12 @@ func (r *Renderer) drawUpgrade(p protocol.PlayerState) {
 			panel(cx-width/2, cy-124, width, 248, gold)
 			rewardLine(fmt.Sprintf(Text("Replace %s with %s on %s?"), old, next, s.slot), cx, cy-91, width-32, 24, gold)
 			rewardLine(fmt.Sprintf(Text("Upgrades stay with %s and will not transfer."), old), cx, cy-39, width-32, 19, white)
-			edge := uiBronze
-			if layout.overConfirm() {
-				edge = gold
-			}
-			panel(cx-132, cy+11, 264, 42, edge)
-			centerText(Text("Enter - confirm"), cx, cy+21, 22, gold)
+			choiceButton(cx-132, cy+11, 264, 42, Text("Enter - confirm"), true, true)
 			centerText(footer, cx, cy+73, 18, footerColor)
 			return
 		}
 	}
-	rl.DrawRectangleGradientV(cx-width/2, cy-188, width, 376, rgb(0x121f30), rgb(0x080e18))
-	rl.DrawRectangleLines(cx-width/2, cy-188, width, 376, uiBronze)
+	choicePanel(cx-width/2, cy-188, width, 376, uiBronze)
 	rewardLine(header, cx, cy-179, width-32, 24, gold)
 	for i, o := range p.Offer.Choices {
 		key := fmt.Sprint(i + 1)
@@ -272,4 +267,36 @@ func (r *Renderer) drawUpgrade(p protocol.PlayerState) {
 		drawRewardCard(p, o, key, x, y, w, slots)
 	}
 	rewardLine(footer, cx, cy+155, width-32, 17, footerColor)
+}
+
+func choicePanel(x, y, w, h int32, edge color.RGBA) {
+	rl.DrawRectangleGradientV(x, y, w, h, rgb(0x172334), rgb(0x080e18))
+	rl.DrawRectangleLines(x, y, w, h, edge)
+	rl.DrawRectangleLines(x+5, y+5, w-10, h-10, rl.Fade(edge, .34))
+	for _, dx := range []int32{6, w - 7} {
+		for _, dy := range []int32{6, h - 7} {
+			rl.DrawCircle(x+dx, y+dy, 2, gold)
+		}
+	}
+}
+func choiceKey(x, y int32, key string, edge color.RGBA) {
+	panel(x-19, y-14, 38, 32, edge)
+	centerText(key, x, y-10, 22, gold)
+}
+func choiceButton(x, y, w, h int32, label string, primary, enabled bool) bool {
+	hot := enabled && over(x, y, w, h)
+	edge, fg := uiBronze, white
+	if !enabled {
+		edge = rgb(0x414956)
+		fg = rgb(0x818994)
+	} else if primary || hot {
+		edge = gold
+		fg = gold
+	}
+	panel(x, y, w, h, edge)
+	if hot {
+		rl.DrawRectangle(x+1, y+1, w-2, h-2, rl.Fade(gold, .18))
+	}
+	rewardLine(label, x+w/2, y+h/2-10, w-14, 18, fg)
+	return hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft)
 }

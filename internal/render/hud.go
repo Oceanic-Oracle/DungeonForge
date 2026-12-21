@@ -31,6 +31,22 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 			continue
 		}
 		point := rl.GetWorldToScreen(rl.Vector3Add(worldPosition(player.Position, 0), rl.Vector3{Y: 2.25}), r.camera)
+		// Keep nearby lids and bowls visible from behind the player.
+		if r.Interaction(snapshot, player) != "" {
+			point.Y -= 42
+		}
+		for _, ch := range snapshot.Chests {
+			if player.Position.Distance(ch.Position) > 4 {
+				continue
+			}
+			lid := rl.GetWorldToScreen(worldPosition(ch.Position, 1.1), r.camera)
+			if point.X > lid.X-74 && point.X < lid.X+74 && point.Y > lid.Y-36 && point.Y < lid.Y+32 {
+				point.Y = lid.Y - 46
+			}
+		}
+		if armorHeat(player, frameTime(snapshot)) > 0 {
+			point.Y -= 16
+		}
 		bar(int32(point.X)-35, int32(point.Y), 70, 8, player.Resources.HP, player.Resources.MaxHP, color.RGBA{R: 65, G: 190, B: 85, A: 255})
 	}
 	for _, g := range snapshot.Ghosts {
@@ -41,9 +57,58 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 		if enemy.Dead {
 			continue
 		}
-		point := rl.GetWorldToScreen(rl.Vector3Add(worldPosition(enemy.Position, 0), rl.Vector3{Y: 2.1}), r.camera)
+		height := float32(2.1)
+		label := ""
+		switch enemy.Kind {
+		case protocol.Morgrave:
+			continue
+		case protocol.SummonAltar:
+			label = ""
+			height = 1.65
+		case protocol.BoneRat:
+			height = .85
+			label = Text("Bone rat")
+		case protocol.ExplodingSkull:
+			label = Text("Exploding skull")
+		}
+		point := rl.GetWorldToScreen(worldPosition(enemy.Position, height), r.camera)
+		if enemy.Trait != "" {
+			drawTraitLabel(enemy.Trait, int32(point.X), int32(point.Y))
+		}
+		if label != "" {
+			drawText(label, int32(point.X)-textWidth(label, 13)/2, int32(point.Y)-16, 13, white)
+		}
 		bar(int32(point.X)-28, int32(point.Y), 56, 7, enemy.HP, enemy.MaxHP, color.RGBA{R: 210, G: 60, B: 50, A: 255})
 	}
+}
+func waveLabel(v protocol.WaveState, tick uint64) string {
+	label := fmt.Sprintf(Text("Wave %d/%d"), v.Number, v.Total)
+	seconds := float64(max(v.NextTick, tick)-tick) / protocol.TickRate
+	switch v.Phase {
+	case protocol.WaveWarning:
+		label += fmt.Sprintf(Text(" — incoming in %.1f s"), seconds)
+	case protocol.WavePause:
+		label += fmt.Sprintf(Text(" — break %.1f s"), seconds)
+	case protocol.WaveComplete:
+		label += Text(" — cleared")
+	}
+	return label
+}
+func visitedRoomLabel(snapshot protocol.Snapshot, id protocol.RoomID) string {
+	for _, room := range snapshot.Rooms {
+		if room.ID != id || !room.Visited {
+			continue
+		}
+		if snapshot.Wave.RoomID == id && snapshot.Wave.Phase != "" {
+			return waveLabel(snapshot.Wave, snapshot.Tick)
+		}
+		text := roomName(room.Name)
+		if room.State == "active" {
+			text += fmt.Sprintf(Text(" - enemies: %d"), room.EnemiesLeft)
+		}
+		return text
+	}
+	return ""
 }
 func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID, messages []string, status string) {
 	local, ok := LocalPlayer(snapshot, localID)
@@ -68,9 +133,11 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 		drawText(fmt.Sprintf("+%.0f HP", local.TemporaryHP), 325, 48, 18, gold)
 	}
 	partyY := 120
-	if r.Run.Mode == "generated" {
+	if r.Run.Mode == "generated" || r.Run.Mode == "maze" {
 		label := fmt.Sprintf("Seed %d", r.Run.Seed)
-		if r.Run.Fallback {
+		if r.Run.Fallback && r.Run.Mode == "maze" {
+			label += " (Maze fallback)"
+		} else if r.Run.Fallback {
 			label += " (Standard fallback)"
 		}
 		drawText(label, 22, 110, 15, gold)
@@ -88,7 +155,13 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 		partyY += 50
 	}
 	if snapshot.WaitingHost == 0 {
-		r.drawAbilities(local)
+		if !snapshot.Victory {
+			r.drawAbilities(local)
+		}
+		if !snapshot.Defeat && !snapshot.Victory {
+			hint := Text("M - Map")
+			drawText(hint, int32(rl.GetScreenWidth())-34-textWidth(hint, 17), 64, 17, mist)
+		}
 	}
 	messageY := int32(rl.GetScreenHeight()) - 230
 	for index := len(messages) - 1; index >= 0 && index >= len(messages)-5; index-- {
@@ -98,22 +171,14 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 	if status != "" {
 		centerText(Text(status), int32(rl.GetScreenWidth()/2), 110, 16, gold)
 	}
-	for _, room := range snapshot.Rooms {
-		if room.ID == local.RoomID {
-			text := roomName(room.Name)
-			if room.State == "active" {
-				text += fmt.Sprintf(Text(" - enemies: %d"), room.EnemiesLeft)
-			}
-			w := textWidth(text, 18) + 36
-			x := int32(rl.GetScreenWidth()) - w - 16
-			panel(x, 16, w, 42, uiBronze)
-			centerText(text, x+w/2, 28, 18, gold)
-		}
-	}
-	for _, fountain := range snapshot.Fountains {
-		if local.Position.Distance(fountain.Position) <= config.InteractionRange && !local.Used[fountain.ID] && local.Offer.Token == 0 && !local.Dead {
-			centerText(Text("F - choose a fountain reward"), int32(rl.GetScreenWidth()/2), 130, 20, mist)
-		}
+	if text := visitedRoomLabel(snapshot, local.RoomID); snapshot.King != nil {
+		kingBar(snapshot)
+		r.ritualHUD(snapshot, local)
+	} else if text != "" {
+		w := textWidth(text, 18) + 36
+		x := int32(rl.GetScreenWidth()) - w - 16
+		panel(x, 16, w, 42, uiBronze)
+		centerText(text, x+w/2, 28, 18, gold)
 	}
 	if snapshot.WaitingForReward && !local.Dead {
 		centerText(Text("Waiting for a teammate to choose a reward before combat."), int32(rl.GetScreenWidth()/2), 158, 18, gold)
@@ -130,7 +195,18 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 		centerText(Text("YOU DIED"), cx, cy-50, 48, color.RGBA{R: 220, G: 60, B: 55, A: 255})
 		centerText(Text("Wait for the first visit to a fountain."), cx, cy+15, 20, white)
 	}
+	if v := local.Relics; v != nil && len(v.History) > 0 && snapshot.Tick < v.LastTick+4*protocol.TickRate && !snapshot.Defeat && !snapshot.Victory {
+		toastX := max(cx, 496)
+		panel(toastX-172, 85, 344, 40, gold)
+		rewardLine(relicResult(v.History[len(v.History)-1]), toastX, 95, 330, 19, gold)
+	}
 	if snapshot.Victory {
+		for _, e := range snapshot.Enemies {
+			if e.Kind == protocol.Morgrave && snapshot.Tick < e.PhaseTick+45 {
+				centerText(Text("DUNGEON COMPLETED"), cx, 112, 26, gold)
+				return
+			}
+		}
 		panel(cx-330, cy-80, 660, 160, gold)
 		centerText(Text("DUNGEON COMPLETED"), cx, cy-44, 38, clericColor)
 		centerText(Text("The group is victorious. Esc opens the exit menu."), cx, cy+22, 20, white)
@@ -141,7 +217,8 @@ func (r *Renderer) drawAbilities(local protocol.PlayerState) {
 	slots := []protocol.AbilitySlot{protocol.SlotQ, protocol.SlotE, protocol.SlotR}
 	cx := int32(rl.GetScreenWidth() / 2)
 	y := int32(rl.GetScreenHeight()) - 114
-	panel(cx-310, y-10, 620, 110, uiBronze)
+	rect := abilityPanel()
+	panel(int32(rect.X), int32(rect.Y), int32(rect.Width), int32(rect.Height), uiBronze)
 
 	for index := -1; index < 4; index++ {
 		x := cx - 176 + int32(index)*120

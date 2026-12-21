@@ -24,8 +24,8 @@ func TestGenerate(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		if seed == 42 && fmt.Sprintf("%x", h) != "bdc9dd7cd9aa70fcb88b51b91755884d42282797e770111e2d76f2f798cd8b39" {
-			t.Fatal("schema or generator drift")
+		if seed == 42 && fmt.Sprintf("%x", h) != "2c394d1a40c4aa63e8bed78f5cddf83c252eb993be083181fe6b19f2c63b3c2f" {
+			t.Fatalf("schema or generator drift %x", h)
 		}
 		for _, purpose := range []string{"geometry", "encounter", "route"} {
 			expected := stream(seed, 0, 1, purpose).Uint64()

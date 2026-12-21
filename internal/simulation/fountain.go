@@ -162,7 +162,18 @@ func (w *World) inCombat() bool {
 	return false
 }
 
-func (w *World) syncRewardLocks() { w.Dungeon.SetRewardLocks(w.waitingForReward()) }
+func (w *World) syncRewardLocks() {
+	waiting := w.waitingForReward()
+	w.Dungeon.SetRewardLocks(waiting)
+	if waiting {
+		for _, p := range w.Players {
+			if !p.Dead && w.Dungeon.RewardThreshold(p.Position) != nil {
+				p.Position = w.moveHero(p.Position, protocol.Vec2{})
+				p.RoomID = w.Dungeon.FindRoom(p.Position)
+			}
+		}
+	}
+}
 
 func (w *World) waitingForReward() bool {
 	if w.Victory || w.Defeat {

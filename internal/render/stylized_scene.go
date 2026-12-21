@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"dungeonforge/internal/config"
 	"dungeonforge/internal/dungeon"
 	"dungeonforge/internal/protocol"
 	rl "github.com/gen2brain/raylib-go/raylib"
@@ -25,6 +26,7 @@ const (
 	materialLeather
 	materialBone
 	materialSkin
+	materialRoyal
 )
 
 type surfaceStyle struct {
@@ -38,7 +40,17 @@ type styledTorch struct {
 }
 
 type StylizedScene struct {
+	outline             *wardOutline
+	fireRoots           [3]point3
+	effects             *skillFrame
+	ward                *shieldMark
+	blade               bladeMotion
+	gesture             float32
+	kick                point3
+	scenes              map[dungeon.Rect]battleScene
 	ambientShadow       contactShadow
+	exploration         *exploration
+	mask, depthMask     roomMask
 	world               cryptWorld
 	dungeon             *dungeon.Dungeon
 	resources           ResourcePaths
@@ -94,11 +106,12 @@ func NewStylizedScene(d *dungeon.Dungeon, root string, gates *gateSet) *Stylized
 		actorPoses: make(map[protocol.EntityID]*actorPose), gates: gates, locations: make(map[string]int32),
 	}
 	s.bindMap(d)
-	fragment := strings.ReplaceAll(styledFragmentShader, "TORCH_CAPACITY", strconv.Itoa(dungeon.MaxTorches))
+	fragment := strings.ReplaceAll(styledFragmentShader, "TORCH_CAPACITY", strconv.Itoa(dungeon.MaxTorches+5))
 	s.shader = rl.LoadShaderFromMemory(styledVertexShader, fragment)
+	s.mask = newRoomMask(s.shader)
 	if rl.IsShaderValid(s.shader) {
 		s.shader.UpdateLocation(rl.ShaderLocMapNormal, rl.GetShaderLocation(s.shader, "texture1"))
-		for _, name := range []string{"ghost", "darkEntrance", "actorLight", "viewPos", "lightDirection", "lightColor", "fogColor", "fogDensity", "torchCount", "torchPositions[0]", "torchColors[0]", "useNormalMap", "specularStrength", "shadowMap", "lightMatrix", "shadowsEnabled", "shadowTexelSize"} {
+		for _, name := range []string{"armorHeat", "armorTime", "swarmGlow", "ghost", "actorLight", "viewPos", "lightDirection", "lightColor", "fogColor", "fogDensity", "torchCount", "torchPositions[0]", "torchColors[0]", "useNormalMap", "specularStrength", "shadowMap", "lightMatrix", "shadowsEnabled", "shadowTexelSize"} {
 			s.locations[name] = rl.GetShaderLocation(s.shader, name)
 		}
 	}
@@ -143,6 +156,7 @@ func (s *StylizedScene) createMaterials() {
 		{materialTrim, s.resources.WallAlbedo, s.resources.WallNormal},
 		{materialMetal, s.resources.MetalAlbedo, s.resources.MetalNormal},
 		{materialWood, s.resources.WoodAlbedo, s.resources.WoodNormal},
+		{materialRoyal, "king/patina.png", ""},
 		{materialCloth, "", ""}, {materialLeather, "", ""}, {materialBone, "", ""}, {materialSkin, "", ""},
 	}
 	for _, definition := range definitions {
@@ -247,7 +261,7 @@ func (s *StylizedScene) draw(mesh styledMesh, materialKey styledMaterial, positi
 		}
 		s.setFloat("specularStrength", surfaceStyles[materialKey].specular)
 	}
-	rl.DrawMesh(s.meshes[mesh], material, modelTransform(position, scale, yaw))
+	s.outline.mesh(s.meshes[mesh], material, modelTransform(position, scale, yaw))
 	s.drawCalls++
 	if s.shadowPass {
 		s.shadowDraws++
@@ -267,7 +281,7 @@ func (s *StylizedScene) segmentMesh(mesh styledMesh, start, end rl.Vector3, widt
 		s.setInt("useNormalMap", 0)
 		s.setFloat("specularStrength", surfaceStyles[materialKey].specular)
 	}
-	rl.DrawMesh(s.meshes[mesh], material, segmentTransform(start, end, width))
+	s.outline.mesh(s.meshes[mesh], material, segmentTransform(start, end, width))
 	s.drawCalls++
 	if s.shadowPass {
 		s.shadowDraws++
@@ -302,7 +316,7 @@ func (s *StylizedScene) drawModelPart(name string, position, scale rl.Vector3, y
 		}
 	}
 	position, scale = s.placeModel(name, position, scale, yaw)
-	drawModelGeometry(model, name, s.modelMeshes[name], position, scale, yaw, tint, onlyMesh, s.poseTransforms[name])
+	s.drawModelGeometry(model, name, s.modelMeshes[name], position, scale, yaw, tint, onlyMesh, s.poseTransforms[name])
 	if s.shadowPass {
 		for index := range materials {
 			materials[index].Shader = s.shader
@@ -351,12 +365,40 @@ func (s *StylizedScene) Update(snapshot protocol.Snapshot, camera rl.Camera3D, t
 			continue
 		}
 		position := worldPosition(torch.position, 1.65)
-		flicker := .88 + .08*float32(math.Sin(float64(s.time*11+torch.phase))) + .04*float32(math.Sin(float64(s.time*23+torch.phase*2)))
+		flicker := firePower(frameTime(snapshot), torch.phase)
 		positions = append(positions, position.X, position.Y, position.Z)
-		colors = append(colors, 2.4*flicker, 1.05*flicker, .32*flicker)
+		heat := float32(0)
+		if k := snapshot.King; k != nil {
+			heat = 1
+			if k.Action == protocol.Approach && k.End-k.Start == config.KingIntro {
+				heat = kingProgress(snapshot)
+			}
+		}
+		colors = append(colors, (2.4+.68*heat)*flicker, (1.05-.43*heat)*flicker, (.32+.26*heat)*flicker)
 		count++
 	}
 	s.litTorches = count
+	// One extra light follows the party's Guardian without displacing torches.
+	for _, hero := range snapshot.Players {
+		if hero.Dead || hero.Class != protocol.Guardian || hero.AvatarUntil <= frameTime(snapshot) {
+			continue
+		}
+		t := frameTime(snapshot)
+		glow := 1.55 * armorHeat(hero, t) * firePower(t, 0)
+		positions = append(positions, hero.Position.X, 1.56, hero.Position.Y)
+		colors = append(colors, glow, .34*glow, .06*glow)
+		count++
+		break
+	}
+	stormFlashes(snapshot, func(p protocol.Vec2, f, size float32, _ uint64) {
+		if count >= dungeon.MaxTorches+5 {
+			return
+		}
+		glow := f * size * 5
+		positions = append(positions, p.X, 2.4, p.Y)
+		colors = append(colors, .33*glow, .69*glow, glow)
+		count++
+	})
 	s.setInt("torchCount", int32(count))
 	if count > 0 {
 		if location, ok := s.locations["torchPositions[0]"]; ok {

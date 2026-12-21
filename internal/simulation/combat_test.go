@@ -85,7 +85,7 @@ func TestClericHealConsumesLimitedCell(t *testing.T) {
 	if err := w.useAbility(p, protocol.SlotQ); err != nil {
 		t.Fatal(err)
 	}
-	if p.Resources.HP != 65 {
+	if p.Resources.HP != 50 {
 		t.Fatalf("got hp %v", p.Resources.HP)
 	}
 	if p.Resources.Ordinary != p.Resources.MaxOrdinary-1 {

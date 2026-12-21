@@ -6,7 +6,9 @@ func (w *World) recordHit(target protocol.EntityID, position protocol.Vec2, dama
 	if damage <= 0 {
 		return
 	}
-	w.HitEffects = append(w.HitEffects, protocol.HitEffect{ID: w.newID(), TargetID: target, Position: position, Damage: damage, Tick: w.Tick, Heavy: damage >= 30})
+	enemy := w.Enemies[target]
+	low := enemy != nil && enemy.Kind == protocol.BoneRat
+	w.HitEffects = append(w.HitEffects, protocol.HitEffect{Low: low, ID: w.newID(), TargetID: target, Position: position, Damage: damage, Tick: w.Tick, Heavy: damage >= 30})
 }
 func (w *World) updateHitEffects() {
 	kept := w.HitEffects[:0]

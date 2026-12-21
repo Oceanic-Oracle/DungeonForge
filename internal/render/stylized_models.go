@@ -16,6 +16,7 @@ type modelPlacement struct {
 }
 
 type actorPose struct {
+	markFrame                  float32
 	bowRun, previousBowRun     float32
 	guardianSwing              uint8
 	netReleased                bool
@@ -268,9 +269,17 @@ func (s *StylizedScene) drawActorModelMotionTint(name string, id protocol.Entity
 	}
 	clip, hasClip := actorAnimation(s.animations[name], name, clipName)
 	pose := s.actorPoses[id]
+	// Dash silhouettes are drawn before the actor. Sample a private copy
+	// without advancing the actor's yaw or consuming its attack transition.
+	copyPose := tint.A < 255 && name == "guardian"
 	if pose == nil {
 		pose = &actorPose{}
-		s.actorPoses[id] = pose
+		if !copyPose {
+			s.actorPoses[id] = pose
+		}
+	} else if copyPose {
+		tmp := *pose
+		pose = &tmp
 	}
 	if !pose.yawSet {
 		pose.yaw = yaw
@@ -284,6 +293,9 @@ func (s *StylizedScene) drawActorModelMotionTint(name string, id protocol.Entity
 		pose.yaw = yaw
 	}
 	yaw = pose.yaw
+	if name == "guardian" && !copyPose {
+		yaw = s.blade.turn(yaw)
+	}
 	progress := float32(0)
 	// Shadows render first and share the model's pose buffer across actors.
 	if hasClip {
@@ -293,7 +305,11 @@ func (s *StylizedScene) drawActorModelMotionTint(name string, id protocol.Entity
 		changed := pose.clip != key || pose.restart
 		if changed || layered != pose.layered {
 			pose.previousBowRun = pose.bowRun
-			pose.previous = append(pose.previous[:0], pose.last...)
+			if copyPose {
+				pose.previous = pose.last
+			} else {
+				pose.previous = append(pose.previous[:0], pose.last...)
+			}
 			pose.transitionStart = s.time
 			pose.layered = layered
 		}
@@ -318,6 +334,12 @@ func (s *StylizedScene) drawActorModelMotionTint(name string, id protocol.Entity
 			}
 		}
 		request := animationPoseRequest{clip: clip, frame: animationFrame(clip, max(0, s.time-pose.started)*rate, loop), loop: loop, transition: 1}
+		if name == "cleric" && key == "spell1" && pose.attackDuration > 0 {
+			request.frame = progress * float32(clip.FrameCount-1)
+		}
+		if name == "skeleton_archer" && pose.markFrame > 0 {
+			request.frame = pose.markFrame * float32(clip.FrameCount-1)
+		}
 		if name == "guardian" && pose.attackDuration > 0 && key == "sword_attack" {
 			t := progress
 			// Frame 24 of 49 is the first swing's contact pose.
@@ -329,12 +351,15 @@ func (s *StylizedScene) drawActorModelMotionTint(name string, id protocol.Entity
 				request.swing, request.progress = pose.guardianSwing, t
 			}
 		}
-		if loop && moving {
+		if loop && (moving || name == "cleric" && clipName == "Idle") {
 			request.frame = animationFrame(clip, s.time, true)
 		}
 		if age := max(0, s.time-pose.transitionStart); age < animationTransition {
 			request.previous = pose.previous
 			request.transition = age / animationTransition
+			if name == "cleric" && key == "spell1" && progress >= .5 {
+				request.transition = 1
+			}
 		}
 		if name == "ranger" {
 			target := float32(0)
@@ -360,12 +385,14 @@ func (s *StylizedScene) drawActorModelMotionTint(name string, id protocol.Entity
 			// to the next stance while the casting hand is still extended.
 			if name == "cleric" && key == "spell1" {
 				request.castingCleric = s.cryptActors[name]
+				request.progress = progress
 				request.recoveryWeight = clericRecovery(progress)
 				if request.locomotion != nil {
 					request.recoveryClip = request.locomotion
 					request.recoveryFrame = request.locomotionFrame
 				} else if idle, ok := actorAnimation(s.animations[name], name, "Idle"); ok {
 					request.recoveryClip = &idle
+					request.recoveryFrame = animationFrame(idle, s.time, true)
 					request.clericIdle = s.cryptActors[name]
 				}
 			}
@@ -376,7 +403,9 @@ func (s *StylizedScene) drawActorModelMotionTint(name string, id protocol.Entity
 			}
 			mixer.update(model, request, s.cryptActors[name] == nil)
 			s.poseTransforms[name] = unsafe.Slice(mixer.poses, mixer.animation.BoneCount)
-			pose.last = append(pose.last[:0], s.poseTransforms[name]...)
+			if !copyPose {
+				pose.last = append(pose.last[:0], s.poseTransforms[name]...)
+			}
 		} else {
 			rl.UpdateModelAnimation(model, clip, int32(request.frame))
 		}
@@ -442,15 +471,15 @@ func modelBoneMatrices(model rl.Model) []rl.Matrix {
 	return nil
 }
 
-func drawMeshGeometry(mesh rl.Mesh, material rl.Material, transform rl.Matrix, tint color.RGBA) {
+func (s *StylizedScene) drawMeshGeometry(mesh rl.Mesh, material rl.Material, transform rl.Matrix, tint color.RGBA) {
 	diffuse := material.GetMap(rl.MapDiffuse)
 	original := diffuse.Color
 	diffuse.Color = tintColor(original, tint)
-	rl.DrawMesh(mesh, material, transform)
+	s.outline.mesh(mesh, material, transform)
 	diffuse.Color = original
 }
 
-func drawModelGeometry(model rl.Model, name string, metadata []meshMetadata, position, scale rl.Vector3, yaw float32, tint color.RGBA, onlyMesh string, poses []rl.Transform) {
+func (s *StylizedScene) drawModelGeometry(model rl.Model, name string, metadata []meshMetadata, position, scale rl.Vector3, yaw float32, tint color.RGBA, onlyMesh string, poses []rl.Transform) {
 	transform := modelTransform(position, scale, yaw)
 	transform = rl.MatrixMultiply(model.Transform, transform)
 	meshes := model.GetMeshes()
@@ -474,7 +503,7 @@ func drawModelGeometry(model rl.Model, name string, metadata []meshMetadata, pos
 			meshTransform = attachmentModelMatrix(transform, bones[info.bone])
 		}
 
-		drawMeshGeometry(mesh, materials[meshMaterials[index]], meshTransform, tint)
+		s.drawMeshGeometry(mesh, materials[meshMaterials[index]], meshTransform, tint)
 	}
 }
 
@@ -524,7 +553,7 @@ func (s *StylizedScene) drawActorAttachments(targetName string, position rl.Vect
 			} else {
 				material.Shader = s.shader
 			}
-			drawMeshGeometry(meshes[index], material, meshTransform, tintColor(tint, color.RGBA{159, 165, 171, 255}))
+			s.drawMeshGeometry(meshes[index], material, meshTransform, tintColor(tint, color.RGBA{159, 165, 171, 255}))
 			s.drawCalls++
 			if s.shadowPass {
 				s.shadowDraws++

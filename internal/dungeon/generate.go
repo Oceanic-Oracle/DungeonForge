@@ -9,7 +9,10 @@ import (
 	"dungeonforge/internal/protocol"
 )
 
-const GeneratorVersion = 1
+const GeneratorVersion = 3
+
+// Keep v2 geometry, groups, decor and horde streams identical.
+const layoutStreamVersion = 2
 const maxAttempts = 16
 
 type Generation struct {
@@ -20,7 +23,7 @@ type Generation struct {
 	Rejections []string
 }
 
-// Catalog order is part of version 1. Dimensions are half-extents in metres.
+// Catalog order is part of the generator version. Dimensions are half-extents in metres.
 type module struct {
 	name         string
 	width, depth [2]int
@@ -54,7 +57,7 @@ const passageHalfWidth = 2
 
 func stream(seed int64, attempt, index int, purpose string) *rand.Rand {
 	var key [32]byte
-	for i, n := range []uint64{GeneratorVersion, uint64(seed), uint64(attempt), uint64(index)} {
+	for i, n := range []uint64{layoutStreamVersion, uint64(seed), uint64(attempt), uint64(index)} {
 		binary.BigEndian.PutUint64(key[i*8:], n)
 	}
 	hash := sha256.Sum256(append(key[:], purpose...))
@@ -159,5 +162,9 @@ func assemble(seed int64, attempt int) Layout {
 		add(spring, RoleRest, nil)
 	}
 	add(finale, RoleFinal, lastGroup)
+	planHorde(d, seed, attempt)
+	traits := []protocol.Trait{protocol.BurningTrail, protocol.ThunderMark, protocol.Commander}
+	choice := stream(seed, attempt, 6, "trait-v3").IntN(len(traits))
+	setTrait(d, traits[choice])
 	return Layout(*d)
 }

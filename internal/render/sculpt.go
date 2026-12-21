@@ -121,6 +121,6 @@ func (s *StylizedScene) drawSculpture(mesh rl.Mesh, matrix rl.Matrix, tint color
 	} else {
 		mat.GetMap(rl.MapDiffuse).Color = tint
 	}
-	rl.DrawMesh(mesh, mat, matrix)
+	s.outline.mesh(mesh, mat, matrix)
 	s.drawCalls++
 }

@@ -109,3 +109,14 @@ func enemyActionDuration(enemy protocol.EnemyState) float32 {
 	}
 	return 0
 }
+
+// Holy Fire is instant. Enter Spell1 at the release pose without
+// delaying the projectile or changing the server's basic attack timer.
+func clericCastPose(h protocol.PlayerState, tick uint64) protocol.PlayerState {
+	if h.Class == protocol.Cleric && !h.Dead && h.HolyFireUntil > tick {
+		h.AttackPending = true
+		h.AttackDuration = .8
+		h.AttackStateLeft = min(.4, float32(h.HolyFireUntil-tick)/protocol.TickRate)
+	}
+	return h
+}

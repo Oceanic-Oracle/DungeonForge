@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 13
+	Version       = 32
 	TickRate      = 30
 	SnapshotEvery = 2
 )
@@ -92,6 +92,11 @@ type Offer struct {
 	Choices  [3]Reward
 }
 type Area struct {
+	Owner       EntityID `json:",omitempty"`
+	CastTick    uint64   `json:",omitempty"`
+	VolleyCount int      `json:",omitempty"`
+	// Cleave keeps Direction zero for the full circle. Path contains
+	// the original aim followed by confirmed contact positions.
 	StrongFinal       bool `json:",omitempty"`
 	Path              []Vec2
 	Skill             SkillID
@@ -107,6 +112,7 @@ const (
 )
 
 type Input struct {
+	Epoch    uint64
 	Sequence uint32
 	Move     Vec2
 	Aim      Vec2
@@ -115,24 +121,39 @@ type Input struct {
 type ActionKind string
 
 const (
-	ActionStart      ActionKind = "start"
-	ActionAttack     ActionKind = "attack"
-	ActionDash       ActionKind = "dash"
-	ActionAbility    ActionKind = "ability"
-	ActionFountain   ActionKind = "fountain"
-	ActionUpgrade    ActionKind = "upgrade"
-	ActionSwapSkills ActionKind = "swap_skills"
+	ActionClaim        ActionKind = "claim_chest"
+	ActionImproveRelic ActionKind = "improve_relic"
+	ActionEquip        ActionKind = "equip_relic"
+	ActionStart        ActionKind = "start"
+	ActionAttack       ActionKind = "attack"
+	ActionDash         ActionKind = "dash"
+	ActionAbility      ActionKind = "ability"
+	ActionFountain     ActionKind = "fountain"
+	ActionDeal         ActionKind = "deal"
+	ActionUpgrade      ActionKind = "upgrade"
+	ActionSwapSkills   ActionKind = "swap_skills"
 )
 
+const TrainingSeed int64 = 260026
+
+const ActionTraining ActionKind = "training"
+
 type Action struct {
-	Sequence   uint32
-	Kind       ActionKind
-	Slot       AbilitySlot
-	TargetSlot AbilitySlot
-	Choice     int
-	OfferToken uint64
-	AimPoint   Vec2
-	HasAim     bool
+	Epoch         uint64
+	Command       string
+	Upgrade       Upgrade
+	Class         ClassID
+	Relic         Relic
+	RelicRevision uint32
+	Chest         RoomID
+	Sequence      uint32
+	Kind          ActionKind
+	Slot          AbilitySlot
+	TargetSlot    AbilitySlot
+	Choice        int
+	OfferToken    uint64
+	AimPoint      Vec2
+	HasAim        bool
 }
 
 type Hello struct {
@@ -158,7 +179,40 @@ type Resources struct {
 	Ordinary, MaxOrdinary, Heavy, MaxHeavy int
 }
 
+const (
+	CurseCost  = 20
+	RuneRadius = 1.5
+	RuneDelay  = TickRate * 3 / 2
+)
+
+type Curse struct {
+	Room           RoomID
+	Position       Vec2
+	WithRune, Open bool
+}
+type Rune struct {
+	Position Vec2
+	Due      uint64
+}
+type Deal struct {
+	Token              uint64
+	Upgrade            Upgrade
+	Accepted, Declined bool
+}
+
+func (d Deal) Resolved() bool { return d.Accepted || d.Declined }
+func (r Resources) AfterDeal() (float32, float32) {
+	limit := r.MaxHP - CurseCost
+	return min(r.HP, limit), limit
+}
+
 type PlayerState struct {
+	IgnitedUntil                          uint64 `json:",omitempty"`
+	HolyFireUntil                         uint64 `json:",omitempty"`
+	AvatarStart                           uint64 `json:",omitempty"`
+	Relics                                *Relics
+	Rune                                  Rune
+	Deal                                  Deal
 	ID                                    EntityID
 	Name                                  string
 	Class                                 ClassID
@@ -188,12 +242,48 @@ type PlayerState struct {
 type EnemyKind string
 
 const (
+	Morgrave        EnemyKind = "morgrave"
+	SummonAltar     EnemyKind = "summon_altar"
+	BoneRat         EnemyKind = "bone_rat"
+	ExplodingSkull  EnemyKind = "exploding_skull"
 	SkeletonWarrior EnemyKind = "warrior"
 	SkeletonArcher  EnemyKind = "archer"
 	SkeletonCleric  EnemyKind = "cleric"
 )
 
+type Trait string
+
+const (
+	BurningTrail Trait = "trail"
+	ThunderMark  Trait = "thunder"
+	Commander    Trait = "commander"
+)
+
+// Source and Start identify a cast. Until is the impact tick for thunder.
+type StormStrike struct {
+	Position  Vec2
+	Warn, Hit uint64
+}
+
+type TraitArea struct {
+	Locked   bool     `json:",omitempty"`
+	Target   EntityID `json:",omitempty"`
+	Source   EntityID
+	Kind     Trait
+	Start    uint64
+	CastID   EntityID      `json:",omitempty"`
+	Strikes  []StormStrike `json:",omitempty"`
+	Position Vec2
+	Active   bool
+	Until    uint64
+}
+
 type EnemyState struct {
+	Trait                            Trait
+	CommandedBy                      EntityID
+	SwarmPoint                       Vec2
+	PhaseTick                        uint64 `json:",omitempty"`
+	ImpactTick                       uint64 `json:",omitempty"`
 	RootUntil, BurnUntil, TauntUntil float32
 	LungeLeft                        float32
 	ID                               EntityID
@@ -267,6 +357,7 @@ type DashEffect struct {
 }
 
 type HitEffect struct {
+	Low          bool `json:",omitempty"`
 	ID, TargetID EntityID
 	Position     Vec2
 	Damage       float32
@@ -274,7 +365,93 @@ type HitEffect struct {
 	Heavy        bool
 }
 
+type WavePhase string
+
+const (
+	WaveWarning  WavePhase = "warning"
+	WaveActive   WavePhase = "active"
+	WavePause    WavePhase = "pause"
+	WaveComplete WavePhase = "complete"
+)
+
+type WaveState struct {
+	RoomID        RoomID
+	Phase         WavePhase
+	Number, Total int
+	NextTick      uint64
+	Warnings      []Vec2
+}
+
+// Threshold carries only scenery shared by the accessible entrances.
+type Threshold struct {
+	Room         RoomID
+	Bones        uint8
+	Horde, Blood bool
+}
+
+type KingAction string
+
+const (
+	Approach  KingAction = "approach"
+	Sweep     KingAction = "sweep"
+	Shockwave KingAction = "shockwave"
+	Ritual    KingAction = "ritual"
+	Recover   KingAction = "recover"
+	Exposed   KingAction = "exposed"
+)
+
+type KingWave struct {
+	Origin, Direction Vec2
+	Length, Distance  float32
+}
+type KingState struct {
+	LastAction          KingAction
+	Contact, PhaseStart uint64
+	ID, Altar           EntityID
+	Phase               int
+	Action              KingAction
+	Start, End          uint64
+	Direction           Vec2
+	Length              float32
+	Wave                *KingWave
+	Spawns              []Vec2
+}
+
+type TrainingState struct {
+	Epoch    uint64
+	Immortal bool
+	Boss     int
+	Drop     Relic
+	Rank     uint8
+}
+
+// LightPulse records resolved contacts, including the final tick of a zone.
+// Positions are captured before displacement. IDs allow the reaction to follow the body.
+type LightPulse struct {
+	Skill        SkillID
+	Owner        EntityID
+	Tick         uint64
+	Center       Vec2
+	Allies, Foes []LightContact
+	Grant        bool `json:",omitempty"`
+}
+type LightContact struct {
+	ID EntityID
+	At Vec2
+}
+
 type Snapshot struct {
+	LightPulses      []LightPulse `json:",omitempty"`
+	SwarmTick        float64      `json:"-"` // Client-only clock shared with interpolated actor positions.
+	Training         TrainingState
+	FrameOffset      float32    `json:"-"` // Client-only seconds between snapshots.
+	King             *KingState `json:",omitempty"`
+	Thresholds       []Threshold
+	Scenery          []Threshold
+	Chests           []Chest
+	Curse            Curse
+	TraitAreas       []TraitArea
+	Wave             WaveState
 	RunID            uint64
 	WaitingForReward bool
 	Defeat           bool
@@ -326,7 +503,15 @@ type Event struct {
 
 const MaxParty = 3
 
+type LobbySettings struct {
+	Mode  string
+	Fixed bool
+	Seed  int64
+}
 type LobbyInfo struct {
+	Training     bool
+	HasSeed      bool
+	Seed         int64
 	ID           EntityID
 	Host         string
 	Limit, Count int
@@ -358,6 +543,7 @@ type Message struct {
 	RunID    uint64
 	Lobby    LobbyInfo
 	Lobbies  []LobbyInfo
+	Settings LobbySettings
 	Kind     MessageKind
 	Hello    *Hello
 	Welcome  *Welcome

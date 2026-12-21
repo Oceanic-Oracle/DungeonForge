@@ -1,6 +1,7 @@
 package render
 
 import (
+	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
 	"dungeonforge/internal/render/view"
 	rl "github.com/gen2brain/raylib-go/raylib"
@@ -22,10 +23,12 @@ func (r *Renderer) drawPlayerModel(player protocol.PlayerState, tick uint64) {
 	case protocol.Ranger:
 		r.drawRangerModel(base, yaw, tint, player.Velocity, player.ID)
 	case protocol.Cleric:
-		r.drawClericModel(base, yaw, tint, player.AttackPending, player.Velocity, player.ID)
-	}
-	if player.ShieldUntil > float32(tick)/30 {
-		rl.DrawSphereWires(rl.Vector3Add(base, rl.Vector3{Y: 1}), 1.15, 8, 12, color.RGBA{R: 70, G: 190, B: 245, A: 170})
+		player = clericCastPose(player, tick)
+		progress := float32(0)
+		if player.AttackPending && player.AttackDuration > 0 {
+			progress = min(1, max(0, 1-player.AttackStateLeft/player.AttackDuration))
+		}
+		r.drawClericModel(base, yaw, tint, progress, player.Velocity, player.ID)
 	}
 	if player.RootedUntil > float32(tick)/30 {
 		drawSnare(player.Position)
@@ -35,6 +38,18 @@ func (r *Renderer) drawPlayerModel(player protocol.PlayerState, tick uint64) {
 	}
 }
 func (r *Renderer) drawGuardianModel(base rl.Vector3, yaw float32, tint color.RGBA, player protocol.PlayerState) {
+	motion := r.effects.motion(player)
+	yaw = motion.turn(yaw)
+	a := &r.effects.aura
+	if motion.heat > 0 && !r.ghost {
+		for i, d := range []float32{-1, 1} {
+			a.roots[i] = modelPoint(base, yaw, d*.49, 1.34, 0)
+			a.roots[i+2] = modelPoint(base, yaw, d*.49, .92, .11)
+			a.roots[i+6] = modelPoint(base, yaw, d*.19, .39, 0)
+			a.roots[i+4] = modelPoint(base, yaw, 0, .87, d*.26)
+		}
+		a.ready = true
+	}
 	metal := color.RGBA{R: 85, G: 115, B: 150, A: 255}
 	darkMetal := color.RGBA{R: 45, G: 55, B: 70, A: 255}
 	r.drawModelLegs(base, yaw, player.Velocity, player.ID, darkMetal, .1)
@@ -42,17 +57,41 @@ func (r *Renderer) drawGuardianModel(base rl.Vector3, yaw float32, tint color.RG
 	r.modelCube(base, yaw, 0, .76, .02, .84, .13, .53, color.RGBA{R: 160, G: 125, B: 65, A: 255})
 	for _, side := range []float32{-.49, .49} {
 		r.modelCube(base, yaw, side, 1.28, 0, .34, .28, .58, metal)
-		r.modelCube(base, yaw, side, .96, 0, .18, .5, .22, darkMetal)
+		if side > 0 || motion.weight() == 0 {
+			r.modelCube(base, yaw, side, .96, 0, .18, .5, .22, darkMetal)
+		}
 	}
 	r.modelCube(base, yaw, 0, 1.6, 0, .56, .5, .52, metal)
 	r.modelCube(base, yaw, 0, 1.65, .275, .48, .13, .035, voxelDark)
 	r.modelCube(base, yaw, 0, 1.87, 0, .62, .12, .56, tint)
 	shieldOffset := view.OrbitOffset(yaw, .68, .12)
 	shieldPosition := rl.Vector3Add(base, rl.Vector3{X: shieldOffset.X, Y: .95, Z: shieldOffset.Y})
+	if h := r.effects.shields[player.ID]; h != nil && !r.ghost {
+		h.anchor = shieldPosition
+	}
 	r.geometry.Draw(ShapeCube, shieldPosition, rl.Vector3{X: .2, Y: 1.25, Z: .95}, yaw, color.RGBA{R: 105, G: 160, B: 215, A: 255})
 	r.modelCube(base, yaw, .68, .95, .23, .12, .35, .55, color.RGBA{R: 190, G: 215, B: 235, A: 255})
 	progress, attacking := r.guardianAttackProgress(player)
-	r.drawMeleeWeapon(base, yaw, -.58, progress, attacking, color.RGBA{R: 225, G: 225, B: 230, A: 255})
+	if motion.weight() > 0 {
+		mat := modelTransform(base, v3(1, 1, 1), yaw)
+		hand, axis := motion.grip(motion.age)
+		hand = rl.Vector3Transform(rl.Vector3Lerp(v3(-.58, .85, 0), hand, motion.weight()), mat)
+		axis = rl.Vector3Normalize(rl.Vector3Lerp(v3(0, 1, 0), rl.Vector3Transform(axis, rl.MatrixRotateY(-yaw)), motion.weight()))
+		shoulder := rl.Vector3Transform(v3(-.49, 1.28, 0), mat)
+		elbow := rl.Vector3Add(rl.Vector3Lerp(shoulder, hand, .47), v3(0, -.24, 0))
+		rl.DrawCylinderEx(shoulder, elbow, .14, .12, 4, metal)
+		if motion.heat > 0 && !r.ghost {
+			a.roots[2] = rl.Vector3Lerp(elbow, hand, .55)
+			a.roots[2].Y += .1
+		}
+		rl.DrawCylinderEx(elbow, hand, .12, .1, 4, darkMetal)
+		tip := rl.Vector3Add(hand, rl.Vector3Scale(axis, 1.139+.992*config.AvatarReachBonus*motion.heat))
+		rl.DrawCylinderEx(hand, tip, .084, .025, 5, white)
+		motion.fire(rl.Vector3Add(hand, rl.Vector3Scale(axis, .147)), tip)
+		motion.trail()
+	} else {
+		r.meleeBlade(base, yaw, -.58, progress, attacking, white, motion)
+	}
 }
 func (r *Renderer) drawRangerModel(base rl.Vector3, yaw float32, tint color.RGBA, velocity protocol.Vec2, id protocol.EntityID) {
 	leather := color.RGBA{R: 85, G: 65, B: 45, A: 255}
@@ -70,19 +109,34 @@ func (r *Renderer) drawRangerModel(base rl.Vector3, yaw float32, tint color.RGBA
 	r.drawQuiver(base, yaw, leather)
 	r.drawArcherBow(base, yaw, "")
 }
-func (r *Renderer) drawClericModel(base rl.Vector3, yaw float32, tint color.RGBA, active bool, velocity protocol.Vec2, id protocol.EntityID) {
+func (r *Renderer) drawClericModel(base rl.Vector3, yaw float32, tint color.RGBA, progress float32, velocity protocol.Vec2, id protocol.EntityID) {
 	ivory := color.RGBA{R: 220, G: 215, B: 180, A: 255}
 	skin := color.RGBA{R: 195, G: 150, B: 110, A: 255}
 	r.drawModelLegs(base, yaw, velocity, id, color.RGBA{R: 90, G: 75, B: 55, A: 255}, .08)
 	r.modelCube(base, yaw, 0, .55, 0, .72, .85, .52, color.RGBA{R: 145, G: 115, B: 55, A: 255})
-	r.modelCube(base, yaw, 0, 1.05, 0, .68, .62, .44, ivory)
+	turn, lean := clericBodyMotion(progress, velocity.Length() > .1)
+	body := modelPoint(base, yaw, 0, 0, .54*lean)
+	r.modelCube(body, yaw-turn, 0, 1.05, 0, .68, .62, .44, ivory)
 	for _, side := range []float32{-.2, .2} {
-		r.modelCube(base, yaw, side, 1.05, .235, .11, .7, .05, tint)
-		r.modelCube(base, yaw, side*2, 1.03, 0, .17, .55, .2, ivory)
+		r.modelCube(body, yaw-turn, side, 1.05, .235, .11, .7, .05, tint)
+		r.modelCube(body, yaw-turn, side*2, 1.03, 0, .17, .55, .2, ivory)
 	}
 	r.drawHumanHead(base, yaw, skin)
-	r.modelCube(base, yaw, 0, 1.84, 0, .56, .12, .48, tint)
-	r.modelCube(base, yaw, 0, 1.69, -.23, .52, .32, .08, ivory)
-	r.geometry.Draw(ShapeSphere, modelPoint(base, yaw, 0, 1.12, .29), rl.Vector3{X: .2, Y: .2, Z: .2}, 0, color.RGBA{R: 110, G: 255, B: 190, A: 255})
-	r.drawHealingStaff(base, yaw, active)
+	r.modelCube(body, yaw, 0, 1.84, 0, .56, .12, .48, tint)
+	r.modelCube(body, yaw, 0, 1.69, -.23, .52, .32, .08, ivory)
+	r.geometry.Draw(ShapeSphere, modelPoint(body, yaw-turn, 0, 1.12, .29), rl.Vector3{X: .2, Y: .2, Z: .2}, 0, color.RGBA{R: 110, G: 255, B: 190, A: 255})
+	g := waveGesture(r.effects.snapshot, id)
+	base.Y += .24 * g
+	if g > 0 {
+		r.geometry.Draw(ShapeSphere, modelPoint(base, yaw, .55, 1.08, 0), v3(.21, .22, .21), 0, skin)
+		gleam(modelPoint(base, yaw, .55, 1.9, 0), .55*g, rgb(0xffedb5))
+	}
+	if progress > 0 && g == 0 {
+		weight := swingEase(progress/.46) * (1 - clericRecovery(progress))
+		grip := modelPoint(base, yaw, .48, 1+.12*weight, .14+.41*weight)
+		rl.DrawCylinderEx(modelPoint(body, yaw-turn, .4, 1.28, 0), grip, .1, .085, 5, ivory)
+		r.castStaff(base, yaw, weight)
+	} else {
+		r.drawHealingStaff(base, yaw, false)
+	}
 }

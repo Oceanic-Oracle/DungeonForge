@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"dungeonforge/internal/config"
+	"dungeonforge/internal/dungeon"
 	"dungeonforge/internal/protocol"
 )
 
@@ -28,6 +29,10 @@ func (w *World) dashPath(start, dir protocol.Vec2) []protocol.Vec2 {
 			path = append(path, next)
 		}
 		previous = delta
+		// Stop at the first safe gathering point until this tick resolves competing entries.
+		if r := w.Dungeon.Room(w.Dungeon.FindRoom(next)); r != nil && r.State == dungeon.RoomIdle && !w.clearOfDoors(pos, r) && w.clearOfDoors(next, r) {
+			break
+		}
 	}
 	return path
 }
@@ -54,10 +59,10 @@ func (w *World) applyDash(p *Player, path []protocol.Vec2) {
 		}
 		if epic {
 			for _, e := range w.Enemies {
-				if e.Dead || !w.onDashPath(path, e.Position) {
+				if e.Dead || e.anchored() || !w.onDashPath(path, e.Position) {
 					continue
 				}
-				e.interrupt()
+				e.interrupt(w.Tick)
 				e.State = "stunned"
 				e.StateLeft = max(e.StateLeft, config.DashStunSeconds)
 			}

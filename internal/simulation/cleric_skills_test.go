@@ -78,7 +78,7 @@ func TestClericCombinations(t *testing.T) {
 					outside := &Player{ID: 3, Position: protocol.Vec2{Y: radius + .01}, Resources: protocol.Resources{HP: 1, MaxHP: 100}}
 					w.Players[ally.ID], w.Players[outside.ID] = ally, outside
 					cast(0, 3, 1, 0)
-					heal := 45 + bonus(1, 10)
+					heal := 30 + bonus(1, 10)
 					if p.Resources.HP != 20+heal || ally.Resources.HP != 10+bonus(8, heal/2) || outside.Resources.HP != 1 || ally.RootedUntil != 5 || (p.SlowUntil+p.RootedUntil == 0) != (mask&4 != 0) {
 						t.Fatal(p.Resources, ally.Resources, outside.Resources)
 					}
@@ -114,6 +114,8 @@ func TestClericCombinations(t *testing.T) {
 					}
 				case protocol.Sanctuary:
 					radius := 5 + bonus(2, 1)
+					ally := &Player{ID: 2, Position: protocol.Vec2{X: radius}, Resources: protocol.Resources{HP: 10, MaxHP: 100}}
+					w.Players[2] = ally
 					edge := dummyTarget(w, 80, radius, 0)
 					outside := dummyTarget(w, 81, radius+.01, 0)
 					cast(0, 25, 0, 1)
@@ -123,14 +125,44 @@ func TestClericCombinations(t *testing.T) {
 					}
 					for tick := 0; tick <= 330; tick++ {
 						pulses := min(seconds, float32(tick/30))
-						if p.Resources.HP != 20+pulses*(6+bonus(1, 2)) || edge.HP != 1000-pulses*5 || outside.HP != 1000 || w.sanctified(p) != (tick < int(seconds)*30) {
-							t.Fatal(tick, p.Resources, edge.HP, outside.HP)
+						healed := pulses * (5 + bonus(1, 2))
+						if p.Resources.HP != 20+healed || ally.Resources.HP != 10+healed || edge.HP != 1000-pulses*5 || outside.HP != 1000 || w.sanctified(p) != (tick < int(seconds)*30) {
+							t.Fatal(tick, p.Resources, ally.Resources, edge.HP, outside.HP)
 						}
 						advanceClericEffects(w, 1)
 					}
 				}
 			})
 		}
+	}
+}
+
+func TestHealParty(t *testing.T) {
+	for _, tc := range []struct {
+		name                                string
+		upgrades                            []string
+		hp, maxHP, second, want, wantSecond float32
+	}{
+		{"ally", nil, 10, 100, 100, 40, 100},
+		{"two injured", nil, 10, 100, 50, 40, 50},
+		{"legendary", []string{"Legendary"}, 10, 100, 50, 40, 65},
+		{"both", []string{"Common", "Legendary"}, 10, 100, 50, 50, 70},
+		// 1/2 HP takes priority over 60/100 despite missing only one HP.
+		{"overheal", []string{"Legendary"}, 1, 2, 60, 2, 75},
+		{"both overheal", []string{"Common", "Legendary"}, 1, 2, 60, 2, 80},
+		{"cap second", []string{"Legendary"}, 1, 2, 99, 2, 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, p := newTestWorld(t, protocol.Cleric)
+			p.Skills["Q"] = protocol.Heal
+			grantSkill(p, protocol.Heal, tc.upgrades...)
+			a := &Player{ID: 2, Class: protocol.Guardian, Position: p.Position, Resources: protocol.Resources{HP: tc.hp, MaxHP: tc.maxHP}}
+			b := &Player{ID: 3, Class: protocol.Ranger, Position: p.Position, Resources: protocol.Resources{HP: tc.second, MaxHP: 100}}
+			w.Players[2], w.Players[3] = a, b
+			if err := w.useAbility(p, "Q"); err != nil || a.Resources.HP != tc.want || b.Resources.HP != tc.wantSecond || p.Resources.HP != p.Resources.MaxHP || p.Resources.Ordinary != 1 {
+				t.Fatal(err, a.Resources, b.Resources, p.Resources)
+			}
+		})
 	}
 }
 
@@ -175,7 +207,7 @@ func TestClericSupport(t *testing.T) {
 		t.Fatal("no injured heroes")
 	}
 	p.Resources.HP = 5
-	if w.useAbility(p, "Q") != nil || p.Resources.HP != 60 {
+	if w.useAbility(p, "Q") != nil || p.Resources.HP != 45 {
 		t.Fatal("single target")
 	}
 	ally := &Player{ID: 3, Position: protocol.Vec2{X: 6}, Resources: protocol.Resources{HP: 98, MaxHP: 100, Mana: 98, MaxMana: 100}, ShieldUntil: 5}

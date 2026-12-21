@@ -24,7 +24,7 @@ void main() {
 
 const styledFragmentShader = `#version 330
 in vec3 fragWorldPosition;
-` + roomDarknessGLSL + `
+` + roomDarknessGLSL + stainGLSL + localLightGLSL + `
 in vec3 localPosition;
 in vec3 fragNormal;
 in vec2 fragTexCoord;
@@ -47,6 +47,9 @@ uniform vec3 torchColors[TORCH_CAPACITY];
 uniform int useNormalMap;
 uniform float specularStrength;
 uniform float actorLight;
+uniform float swarmGlow;
+uniform float armorHeat;
+uniform float armorTime;
 uniform float ghost;
 out vec4 finalColor;
 
@@ -96,7 +99,7 @@ float keyShadow(vec3 normal, vec3 keyDirection) {
 void main() {
     if (ghost > 0.5) { finalColor = vec4(vec3(0.82 + 0.18 * abs(normalize(fragNormal).y)),0.55); return; }
     vec4 texel = texture(texture0, fragTexCoord);
-    vec3 albedo = colDiffuse.rgb * fragColor.rgb * texel.rgb;
+    vec3 albedo = stained(colDiffuse.rgb * fragColor.rgb * texel.rgb);
     vec3 normal = mappedNormal(fragNormal);
     // Sample armour in joint space so that the patina follows the animation.
     vec3 samplePos = mix(fragWorldPosition,localPosition*3.1,actorLight);
@@ -141,9 +144,18 @@ void main() {
         color += (albedo * diffuse + vec3(specular * (.25+wet*2.4))) * torchColors[i] * attenuation;
         color += torchColors[i] * .041 * exp(-distanceToLight * .84);
     }
-    float viewDistance = length(viewPos - fragWorldPosition);
+    color += localLight(fragWorldPosition,albedo);
+ float viewDistance = length(viewPos - fragWorldPosition);
     float fog = 1.0 - exp(-fogDensity * fogDensity * viewDistance * viewDistance);
     fog = clamp(fog, 0.0, 0.82);
+    if (armorHeat > 0.) {
+        vec2 flow = vec2(localPosition.x + localPosition.z*.73, localPosition.y)*5.;
+        flow.y -= armorTime*2.7;
+        float heat = noiseAt(flow + flecks*.48)*.7 + noiseAt(flow*2.37)*.3;
+        color += armorHeat * (vec3(1.,.16,.012)*(.13+.72*rim+.66*smoothstep(.43,.75,heat))
+            + vec3(1.,.66,.08)*smoothstep(.65,.86,heat));
+    }
+    color += swarmGlow * fragColor.rgb * colDiffuse.rgb;
     color = mix(color, fogColor, fog);
     color = max(vec3(0.0),color - .013);
     finalColor = vec4(roomLight(color), colDiffuse.a * fragColor.a * texel.a);
@@ -152,12 +164,17 @@ void main() {
 const shadowVertexShader = `#version 330
 in vec3 vertexPosition;
 uniform mat4 mvp;
+uniform mat4 matModel;
+out vec3 fragWorldPosition;
 void main() {
+    fragWorldPosition = vec3(matModel * vec4(vertexPosition,1.0));
     gl_Position = mvp * vec4(vertexPosition, 1.0);
 }`
 
 const shadowFragmentShader = `#version 330
+in vec3 fragWorldPosition;
+` + roomDarknessGLSL + `
 out vec4 finalColor;
 void main() {
-    finalColor = vec4(1.0);
+    finalColor = vec4(roomLight(vec3(1.0)),1.0);
 }`

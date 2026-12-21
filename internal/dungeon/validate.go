@@ -26,6 +26,7 @@ func validateCandidate(l Layout, standard bool) error {
 	if len(route) != 2*len(encounters)+2 || len(d.Fountains) != len(encounters)+btoi(standard) {
 		return fmt.Errorf("wrong route length")
 	}
+	hordes := 0
 	const radius = config.PlayerRadius
 	for i, r := range route {
 		b := r.Bounds
@@ -43,7 +44,13 @@ func validateCandidate(l Layout, standard bool) error {
 				return fmt.Errorf("wrong lock %s", door.ID)
 			}
 		}
-		if r.Combat() != (len(r.Spawns) > 0) {
+		if len(r.Waves) > 0 {
+			hordes++
+			if standard || i%2 != 1 || (i+1)/2 < config.HordeFirst || (i+1)/2 > config.HordeLast || len(r.Spawns) > 0 {
+				return fmt.Errorf("invalid horde room %s", r.ID)
+			}
+		}
+		if r.Combat() != (len(r.Spawns)+len(r.Waves) > 0) {
 			return fmt.Errorf("empty encounter %s", r.ID)
 		}
 		local := Dungeon{Rooms: []*Room{r}}
@@ -129,6 +136,9 @@ func validateCandidate(l Layout, standard bool) error {
 			pos = to
 		}
 	}
+	if hordes != 1-btoi(standard) {
+		return fmt.Errorf("wrong horde count")
+	}
 	return nil
 }
 func btoi(v bool) int {
@@ -136,4 +146,70 @@ func btoi(v bool) int {
 		return 1
 	}
 	return 0
+}
+
+// Certify a walkable spine from every opening to the room center.
+// A central basin uses a square detour linking all four approaches.
+func (d *Dungeon) validatePassages() error {
+	const radius = config.PlayerRadius
+	if !d.CanOccupy(d.Start, radius) {
+		return fmt.Errorf("blocked start")
+	}
+	for _, p := range d.Props {
+		if d.FindRoom(p.Position) == "" {
+			return fmt.Errorf("obstructed corridor")
+		}
+	}
+	for _, r := range d.Rooms {
+		center := r.Bounds.Center()
+		var props []Prop
+		basin := false
+		for _, p := range d.Props {
+			if r.Bounds.Contains(p.Position) {
+				props = append(props, p)
+				if p.Kind == Basin && p.Position == center {
+					basin = true
+				}
+			}
+		}
+		clear := func(a, b protocol.Vec2) bool {
+			n := 1 + int(a.Distance(b)/.12)
+			for i := 0; i <= n; i++ {
+				point := a.Add(b.Sub(a).Mul(float32(i) / float32(n)))
+				for _, p := range props {
+					if p.Overlaps(point, radius) {
+						return false
+					}
+				}
+			}
+			return true
+		}
+		if r.Role == RoleStart && !clear(d.Start, center) {
+			return fmt.Errorf("isolated start")
+		}
+		if basin {
+			if r.Bounds.Max.X-center.X < 3 || r.Bounds.Max.Y-center.Y < 3 {
+				return fmt.Errorf("no basin clearance")
+			}
+			for _, dir := range []protocol.Vec2{{X: 1}, {X: -1}, {Y: 1}, {Y: -1}} {
+				mid := center.Add(dir.Mul(2.4))
+				if !clear(mid.Add(dir.Perp().Mul(-2.4)), mid.Add(dir.Perp().Mul(2.4))) {
+					return fmt.Errorf("blocked basin")
+				}
+			}
+		}
+		for _, e := range d.Neighbors(r.ID) {
+			c := d.Corridors[e.Corridor]
+			g, _ := opening(r.Bounds, c)
+			end := center
+			if basin {
+				end = end.Sub(g.Inward.Mul(2.4))
+			}
+			inside := g.Position.Add(g.Inward.Mul(1))
+			if !clear(c.Center(), inside) || !clear(inside, end) {
+				return fmt.Errorf("blocked passage at %s", r.ID)
+			}
+		}
+	}
+	return nil
 }

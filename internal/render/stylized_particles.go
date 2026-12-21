@@ -44,7 +44,7 @@ func (s *StylizedScene) updateParticles(dt float32, target rl.Vector3) {
 		particle.position = rl.Vector3Add(particle.position, rl.Vector3Scale(particle.velocity, dt))
 	}
 	s.emissionAccumulator += dt
-	if s.emissionAccumulator < .055 {
+	if s.emissionAccumulator < .39 {
 		return
 	}
 	s.emissionAccumulator = 0
@@ -89,14 +89,18 @@ func (s *StylizedScene) registerHitParticles(snapshot protocol.Snapshot) {
 			angle := float64(index) * math.Pi * 2 / 8
 			speed := .8 + particleNoise(uint32(hit.ID), uint32(index))*1.2
 			velocity := rl.Vector3{X: float32(math.Cos(angle)) * speed, Y: .7 + float32(index%3)*.25, Z: float32(math.Sin(angle)) * speed}
-			s.emitParticle(worldPosition(hit.Position, 1), velocity, .28+.04*float32(index%3), .045, 3.2, tint)
+			height := float32(1)
+			if hit.Low {
+				height = .32
+			}
+			s.emitParticle(worldPosition(hit.Position, height), velocity, .28+.04*float32(index%3), .045, 3.2, tint)
 		}
 	}
 }
 
 func (s *StylizedScene) DrawParticles() {
 	for _, particle := range s.particles {
-		if !particle.active {
+		if !particle.active || !s.dungeon.Lit(protocol.Vec2{X: particle.position.X, Y: particle.position.Z}) {
 			continue
 		}
 		fade := particle.life / particle.maxLife

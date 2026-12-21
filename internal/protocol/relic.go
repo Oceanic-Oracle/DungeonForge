@@ -1,0 +1,49 @@
+package protocol
+
+type Relic uint8
+
+const (
+	Feather Relic = iota + 1
+	Cloak
+	Sundial
+	Fang
+	StoneSeal
+	AmberVessel
+	WindSpurs
+	HunterTip
+	RelicCount
+)
+
+type RelicDrop struct {
+	ShardDelta     int // Positive for duplicates, negative for purchases.
+	Room           RoomID
+	Kind           Relic
+	Rank, Previous uint8
+	Equipped       bool
+}
+
+type Chest struct {
+	Room     RoomID
+	Position Vec2
+}
+
+type Relics struct {
+	Nearby     RelicDrop
+	OfferToken uint64
+	Shards     int
+	LastTick   uint64
+	Locked     bool
+	Slots      [3]Relic
+	Best       [RelicCount]uint8
+	History    []RelicDrop
+	Revision   uint32
+}
+
+func (r *Relics) Complete() bool {
+	for _, rank := range r.Best[Feather:] {
+		if rank != 3 {
+			return false
+		}
+	}
+	return true
+}

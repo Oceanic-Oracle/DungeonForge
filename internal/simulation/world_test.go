@@ -35,18 +35,33 @@ func TestAbilityRequiresMana(t *testing.T) {
 
 func TestClericAbilityRequiresCell(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Cleric)
-	p.Skills[protocol.SlotQ] = protocol.Heal
-	p.Resources.HP = 20
-	p.Resources.Ordinary = 0
-	if err := w.useAbility(p, protocol.SlotQ); err == nil {
-		t.Fatal("heal used without cell")
+	r := &p.Resources
+	if r.Ordinary != 2 || r.MaxOrdinary != 2 || r.Heavy != 1 || r.MaxHeavy != 1 {
+		t.Fatal("starting cells", r)
 	}
-	p.Resources.Ordinary = 1
-	if err := w.useAbility(p, protocol.SlotQ); err != nil {
+	r.Ordinary, r.Heavy = 0, 0
+	p.Position = w.Dungeon.Fountains[0].Position
+	if err := w.ActivateFountain(p.ID); err != nil {
 		t.Fatal(err)
 	}
-	if p.Resources.Ordinary != 0 {
-		t.Fatal("cell not consumed")
+	if r.Ordinary != 0 || r.Heavy != 0 {
+		t.Fatal("refilled before confirmation", r)
+	}
+	p.Offer.Choices[0] = protocol.Reward{Skill: protocol.Heal}
+	chooseSkill(t, w, p, protocol.SlotQ)
+	if r.Ordinary != 2 || r.MaxOrdinary != 2 || r.Heavy != 1 || r.MaxHeavy != 1 {
+		t.Fatal("skill reward", r)
+	}
+	r.HP = 20
+	for i := 1; i <= 2; i++ {
+		if err := w.useAbility(p, protocol.SlotQ); err != nil || r.HP != 20+30*float32(i) || r.Ordinary != 2-i || p.Cooldowns[protocol.Heal] != 3 {
+			t.Fatal(i, err, r, p.Cooldowns)
+		}
+		p.tickSkills(3)
+	}
+	before := *r
+	if err := w.useAbility(p, protocol.SlotQ); err == nil || *r != before || p.Cooldowns[protocol.Heal] != 0 {
+		t.Fatal("third heal", err, r, p.Cooldowns)
 	}
 }
 
@@ -66,13 +81,20 @@ func TestAbilityCooldownAndEmptySlot(t *testing.T) {
 }
 
 func TestRoomClearRestoresOnlyClericOrdinaryCells(t *testing.T) {
+	for _, tc := range []struct{ before, after int }{{0, 2}, {1, 3}, {4, 5}} {
+		testRoomClearCells(t, tc.before, tc.after)
+	}
+}
+
+func testRoomClearCells(t *testing.T, before, after int) {
+	t.Helper()
 	w, p := newTestWorld(t, protocol.Cleric)
 	room := w.Dungeon.Room("hall")
 	p.Position = room.Bounds.Center()
 	p.RoomID = room.ID
 	p.Resources.HP = 30
 	p.Resources.Mana = 20
-	p.Resources.Ordinary = 0
+	p.Resources.Ordinary, p.Resources.MaxOrdinary = before, 5
 	p.Resources.Heavy = 0
 	w.Step(config.FixedDelta)
 	if room.State != dungeon.RoomActive {
@@ -85,8 +107,15 @@ func TestRoomClearRestoresOnlyClericOrdinaryCells(t *testing.T) {
 	if room.State != dungeon.RoomCleared {
 		t.Fatalf("room state %s", room.State)
 	}
-	if p.Resources.Ordinary != p.Resources.MaxOrdinary {
-		t.Fatal("ordinary cells not restored")
+	if p.Resources.Ordinary != after || p.Resources.MaxOrdinary != 5 {
+		t.Fatal("clear", before, p.Resources)
+	}
+	p.Position = w.Dungeon.Start
+	w.Step(config.FixedDelta)
+	p.Position = room.Bounds.Center()
+	w.Step(config.FixedDelta)
+	if p.Resources.Ordinary != after || p.Resources.MaxOrdinary != 5 {
+		t.Fatal("re-entry", before, p.Resources)
 	}
 	if p.Resources.HP != 30 {
 		t.Fatal("health restored after combat")

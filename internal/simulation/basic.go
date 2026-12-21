@@ -26,7 +26,7 @@ func (w *World) swing(p *Player, damage float32) {
 		damage *= config.SwordCrit
 	}
 	for _, e := range targets {
-		w.damageEnemy(e, damage, p.ID)
+		w.damageEnemy(e, basicDamage(e, damage, p.bonus(protocol.Feather), p.bonus(protocol.Fang), p.bonus(protocol.HunterTip)), p.ID)
 		if e.Dead && p.AvatarUntil > w.Time && p.AvatarExtensions < config.AvatarExtensionLimit && p.Upgrades[protocol.Upgrade{Ability: protocol.Avatar, Rarity: "Legendary"}] {
 			p.AvatarUntil++
 			p.AvatarExtensions++

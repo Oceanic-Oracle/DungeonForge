@@ -147,6 +147,34 @@ func TestReplacementKeepsCooldown(t *testing.T) {
 		t.Fatal("cooldown lost")
 	}
 }
+func TestClericOfflineAtClear(t *testing.T) {
+	w, p := newTestWorld(t, protocol.Cleric)
+	if err := w.AddPlayer(2, "Other", protocol.Guardian); err != nil {
+		t.Fatal(err)
+	}
+	room := w.Dungeon.Room("hall")
+	w.Players[2].Position = room.Bounds.Center()
+	w.Step(config.FixedDelta)
+	p.Resources.Ordinary, p.Resources.MaxOrdinary, p.Resources.Heavy = 1, 5, 0
+	w.RemovePlayer(p.ID)
+	for _, e := range w.Enemies {
+		w.damageEnemy(e, 1000, 2)
+	}
+	w.Step(config.FixedDelta)
+	w.Step(config.FixedDelta)
+	for _, id := range []protocol.EntityID{3, 4} {
+		if err := w.AddPlayer(id, p.Name, p.Class); err != nil {
+			t.Fatal(err)
+		}
+		w.Step(config.FixedDelta)
+		r := w.Players[id].Resources
+		if r.Ordinary != 3 || r.MaxOrdinary != 5 || r.Heavy != 0 {
+			t.Fatal(id, r)
+		}
+		w.RemovePlayer(id)
+	}
+}
+
 func TestIndependentRollsAndClericResource(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Cleric)
 	if err := w.AddPlayer(2, "Other", protocol.Guardian); err != nil {
@@ -159,13 +187,13 @@ func TestIndependentRollsAndClericResource(t *testing.T) {
 	if w.ActivateFountain(2) != nil || w.ActivateFountain(p.ID) != nil || w.ActivateFountain(p.ID) != nil || p.Offer != first {
 		t.Fatal("order changed personal choices")
 	}
-	p.Resources.Ordinary = 0
+	p.Resources.Ordinary, p.Resources.Heavy = 0, 0
 	p.Offer.Choices[0] = protocol.Reward{Stat: "resource"}
-	if w.ChooseUpgrade(p.ID, protocol.Action{OfferToken: p.Offer.Token, Choice: 1}) != nil || p.Resources.MaxOrdinary != 5 || p.Resources.Ordinary != 5 {
+	if w.ChooseUpgrade(p.ID, protocol.Action{OfferToken: p.Offer.Token, Choice: 1}) != nil || p.Resources.MaxOrdinary != 3 || p.Resources.Ordinary != 3 || p.Resources.Heavy != 1 || p.Resources.MaxHeavy != 1 {
 		t.Fatal(p.Resources)
 	}
 	fresh, hero := newTestWorld(t, protocol.Cleric)
-	if hero.Level != 1 || len(hero.Used) != 0 || hero.Resources.MaxOrdinary != 4 || fresh.rollOffer(hero, f.ID) != first {
+	if hero.Level != 1 || len(hero.Used) != 0 || hero.Resources.MaxOrdinary != 2 || hero.Resources.Ordinary != 2 || fresh.rollOffer(hero, f.ID) != first {
 		t.Fatal("new run")
 	}
 }

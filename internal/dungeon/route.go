@@ -2,7 +2,10 @@ package dungeon
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
+	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
 )
 
@@ -19,7 +22,7 @@ const (
 
 func (r *Room) Combat() bool { return r.Role == RoleCombat || r.Role == RoleFinal }
 
-// Transition follows +Y. Empty Exit or Entry denotes a doorless opening
+// Transition is traversable in either direction. Empty Exit or Entry denotes a doorless opening
 // at the From or To end of the indexed corridor, respectively.
 type Transition struct {
 	From, To    protocol.RoomID
@@ -27,8 +30,9 @@ type Transition struct {
 	Exit, Entry string
 }
 
-// Validate and order the linear chain without changing room storage.
-func (d *Dungeon) validateRoute() error {
+// Validate and order the graph without changing room storage.
+func (d *Dungeon) validateRoute() error { return d.validateGraph(false) }
+func (d *Dungeon) validateGraph(public bool) error {
 	rooms := make(map[protocol.RoomID]*Room)
 	owners := make(map[string]protocol.RoomID)
 	var start, final *Room
@@ -65,7 +69,7 @@ func (d *Dungeon) validateRoute() error {
 	if start == nil || !start.Bounds.Contains(d.Start) {
 		return fmt.Errorf("missing start room or spawn outside start")
 	}
-	if final == nil {
+	if final == nil && !(public && len(d.Rooms) >= 50 && len(d.Transitions) >= len(d.Rooms)) {
 		return fmt.Errorf("missing final room")
 	}
 	if len(owners) != len(d.Doors) {
@@ -79,92 +83,187 @@ func (d *Dungeon) validateRoute() error {
 		}
 		fountains[f.ID] = true
 	}
-	next := make(map[protocol.RoomID]Transition)
+	if len(d.Corridors) != len(d.Transitions) {
+		return fmt.Errorf("unmatched corridors")
+	}
 	for _, e := range d.Transitions {
-		if rooms[e.From] == nil || rooms[e.To] == nil {
-			return fmt.Errorf("transition %q -> %q references unknown room", e.From, e.To)
+		if rooms[e.From] == nil || rooms[e.To] == nil || e.From == e.To {
+			return fmt.Errorf("invalid endpoints %q %q", e.From, e.To)
 		}
-		if _, ok := next[e.From]; ok {
-			return fmt.Errorf("multiple successors of %q", e.From)
-		}
-		next[e.From] = e
 	}
-	ordered := make([]Transition, 0, len(next))
-	for id := start.ID; id != final.ID; {
-		e, ok := next[id]
-		if !ok {
-			return fmt.Errorf("final room %q unreachable from %q", final.ID, id)
+	// Canonical breadth-first order also preserves legacy linear hashes.
+	ordered := []Transition{}
+	seen := map[protocol.RoomID]bool{start.ID: true}
+	queue := []*Room{start}
+	used := map[int]bool{}
+	for i := 0; i < len(queue); i++ {
+		r := queue[i]
+		edges := d.Neighbors(r.ID)
+		slices.SortFunc(edges, func(a, b Transition) int { return strings.Compare(string(a.To), string(b.To)) })
+		for _, e := range edges {
+			if used[e.Corridor] {
+				continue
+			}
+			used[e.Corridor] = true
+			ordered = append(ordered, e)
+			if !seen[e.To] {
+				seen[e.To] = true
+				queue = append(queue, rooms[e.To])
+			}
 		}
-		delete(next, id)
-		ordered = append(ordered, e)
-		id = e.To
 	}
-	if len(next) != 0 || len(ordered)+1 != len(rooms) || len(ordered) != len(d.Corridors) {
-		return fmt.Errorf("rooms, transitions and corridors must form one chain")
+	if len(queue) != len(rooms) || len(ordered) != len(d.Transitions) {
+		return fmt.Errorf("unreachable room or repeated corridor")
 	}
-	used := make(map[int]bool)
-	for _, e := range ordered {
-		if e.Corridor < 0 || e.Corridor >= len(d.Corridors) || used[e.Corridor] {
-			return fmt.Errorf("invalid or repeated corridor %d", e.Corridor)
+	for i, r := range queue {
+		if !validRect(r.Bounds) || r.Combat() && (r.Bounds.Max.X-r.Bounds.Min.X < 4 || r.Bounds.Max.Y-r.Bounds.Min.Y < 4) {
+			return fmt.Errorf("invalid room bounds %s", r.ID)
 		}
-		used[e.Corridor] = true
+		for _, q := range queue[:i] {
+			if touches(r.Bounds, q.Bounds) {
+				return fmt.Errorf("touching rooms")
+			}
+		}
+	}
+	for i, e := range ordered {
+		if e.Corridor < 0 || e.Corridor >= len(d.Corridors) {
+			return fmt.Errorf("invalid corridor")
+		}
 		c := d.Corridors[e.Corridor]
-		from, to := rooms[e.From], rooms[e.To]
-		if c.Min.Y != from.Bounds.Max.Y || c.Max.Y != to.Bounds.Min.Y || c.Max.Y <= c.Min.Y {
-			return fmt.Errorf("corridor %d does not connect %q to %q", e.Corridor, e.From, e.To)
+		if !validRect(c) {
+			return fmt.Errorf("invalid corridor bounds")
 		}
-		check := func(id string, room *Room, y float32, required bool) error {
-			if id == "" && !required {
-				return nil
+		for _, other := range ordered[:i] {
+			if touches(c, d.Corridors[other.Corridor]) {
+				return fmt.Errorf("crossing corridors")
 			}
-			door := d.Doors[id]
-			if door == nil || owners[id] != room.ID || door.Position.Y != y || door.Position.X != c.Center().X || door.Width != c.Max.X-c.Min.X || door.Width <= 0 {
-				return fmt.Errorf("invalid door %q at room %q on corridor %d", id, room.ID, e.Corridor)
+		}
+		for _, r := range queue {
+			if r.ID != e.From && r.ID != e.To && touches(c, r.Bounds) {
+				return fmt.Errorf("unexpected opening")
 			}
-			delete(owners, id)
-			return nil
 		}
-		if err := check(e.Exit, from, c.Min.Y, from.Role == RoleStart || from.Combat()); err != nil {
-			return err
+		a, ok := opening(rooms[e.From].Bounds, c)
+		b, ok2 := opening(rooms[e.To].Bounds, c)
+		if !ok || !ok2 || a.Inward != b.Inward.Mul(-1) {
+			return fmt.Errorf("bad passage %d", e.Corridor)
 		}
-		if err := check(e.Entry, to, c.Max.Y, to.Combat()); err != nil {
-			return err
+		for _, end := range []struct {
+			id   string
+			r    *Room
+			gate Door
+		}{{e.Exit, rooms[e.From], a}, {e.Entry, rooms[e.To], b}} {
+			if end.id == "" && end.r.Role == RoleRest {
+				continue
+			}
+			door := d.Doors[end.id]
+			if door == nil || owners[end.id] != end.r.ID || door.Position != end.gate.Position || door.Width != end.gate.Width {
+				return fmt.Errorf("invalid door %q", end.id)
+			}
+			door.Inward = end.gate.Inward
+			delete(owners, end.id)
 		}
 	}
-	if len(owners) != 0 {
-		return fmt.Errorf("room door without transition")
+	if len(owners) > 0 {
+		return fmt.Errorf("unused door")
 	}
 	d.Transitions = ordered
-	return nil
+	return d.validatePassages()
 }
 
-func (d *Dungeon) Route() []*Room {
-	route := make([]*Room, 0, len(d.Rooms))
-	for i, e := range d.Transitions {
-		if i == 0 {
-			route = append(route, d.Room(e.From))
+func validRect(b Rect) bool {
+	return b.Max.X-b.Min.X >= 2 && b.Max.Y-b.Min.Y >= 2 && b.Min.X >= -4096 && b.Min.Y >= -4096 && b.Max.X <= 4096 && b.Max.Y <= 4096
+}
+func touches(a, b Rect) bool {
+	return a.Min.X <= b.Max.X && a.Max.X >= b.Min.X && a.Min.Y <= b.Max.Y && a.Max.Y >= b.Min.Y
+}
+
+// Opening returns the actual threshold, including legacy doorless passages.
+func (d *Dungeon) Opening(e Transition) Door {
+	g, _ := opening(d.Room(e.From).Bounds, d.Corridors[e.Corridor])
+	return g
+}
+func opening(b, c Rect) (Door, bool) {
+	p := c.Center()
+	var n protocol.Vec2
+	w := c.Max.X - c.Min.X
+	switch {
+	case c.Min.X >= b.Min.X && c.Max.X <= b.Max.X:
+		if b.Max.Y == c.Min.Y {
+			p.Y = c.Min.Y
+			n.Y = -1
+		} else if b.Min.Y == c.Max.Y {
+			p.Y = c.Max.Y
+			n.Y = 1
 		}
-		route = append(route, d.Room(e.To))
+	case c.Min.Y >= b.Min.Y && c.Max.Y <= b.Max.Y:
+		w = c.Max.Y - c.Min.Y
+		if b.Max.X == c.Min.X {
+			p.X = c.Min.X
+			n.X = -1
+		} else if b.Min.X == c.Max.X {
+			p.X = c.Max.X
+			n.X = 1
+		}
 	}
-	return route
+	return Door{Position: p, Width: w, Inward: n}, n != (protocol.Vec2{})
 }
 
-func (d *Dungeon) StartExits() []*Door {
-	var exits []*Door
+// Neighbors orients each incident edge away from id.
+func (d *Dungeon) Neighbors(id protocol.RoomID) []Transition {
+	var out []Transition
 	for _, e := range d.Transitions {
-		if d.Room(e.From).Role == RoleStart && e.Exit != "" {
-			exits = append(exits, d.Doors[e.Exit])
+		if e.To == id {
+			e.From, e.To = e.To, e.From
+			e.Exit, e.Entry = e.Entry, e.Exit
+		}
+		if e.From == id {
+			out = append(out, e)
 		}
 	}
-	return exits
+	return out
 }
 
-func (d *Dungeon) CombatEntry(r *Room) *Door {
-	if r.Combat() {
-		for _, e := range d.Transitions {
-			if e.To == r.ID {
-				return d.Doors[e.Entry]
+func (d *Dungeon) AllRooms() []*Room {
+	var out []*Room
+	for _, r := range d.Rooms {
+		if r.Role == RoleStart {
+			out = append(out, r)
+			break
+		}
+	}
+	seen := map[protocol.RoomID]bool{}
+	if len(out) > 0 {
+		seen[out[0].ID] = true
+	}
+	for i := 0; i < len(out); i++ {
+		for _, e := range d.Neighbors(out[i].ID) {
+			if !seen[e.To] {
+				out = append(out, d.Room(e.To))
+				seen[e.To] = true
 			}
+		}
+	}
+	return out
+}
+
+// Route is only defined for a chain from start to final.
+func (d *Dungeon) Route() []*Room {
+	rooms := d.AllRooms()
+	if len(rooms) != len(d.Transitions)+1 || rooms[len(rooms)-1].Role != RoleFinal {
+		return nil
+	}
+	for i, r := range rooms {
+		if len(d.Neighbors(r.ID)) != 2-btoi(i == 0 || i == len(rooms)-1) {
+			return nil
+		}
+	}
+	return rooms
+}
+func (d *Dungeon) StartExits() []*Door {
+	for _, r := range d.Rooms {
+		if r.Role == RoleStart {
+			return d.RoomDoors(r)
 		}
 	}
 	return nil
@@ -173,16 +272,31 @@ func (d *Dungeon) CombatEntry(r *Room) *Door {
 // RewardThreshold covers the last metre of the incoming corridor and
 // heroes who were already inside the idle room when a choice appeared.
 func (d *Dungeon) RewardThreshold(pos protocol.Vec2) *Door {
-	for _, e := range d.Transitions {
-		door := d.Doors[e.Entry]
-		if door == nil || !door.rewardLocked || pos.Y <= door.Position.Y-EntryClearance {
-			continue
-		}
-		if d.Corridors[e.Corridor].Contains(pos) || d.Room(e.To).Bounds.Contains(pos) {
-			return door
+	var nearest *Door
+	for _, r := range d.Rooms {
+		for _, id := range r.DoorIDs {
+			door := d.Doors[id]
+			if !door.rewardLocked {
+				continue
+			}
+			delta := pos.Sub(door.Position)
+			depth := delta.Dot(door.Inward)
+			if depth <= -EntryClearance {
+				continue
+			}
+			if r.Bounds.Contains(pos) || depth <= 0 && abs(delta.Dot(door.Inward.Perp())) <= door.Width/2 {
+				if nearest == nil || pos.Distance(door.Position) < pos.Distance(nearest.Position) {
+					nearest = door
+				}
+			}
 		}
 	}
-	return nil
+	return nearest
+}
+func abs(x float32) float32 { return max(x, -x) }
+func (door *Door) Near(p protocol.Vec2) bool {
+	v := p.Sub(door.Position)
+	return abs(v.Dot(door.Inward)) < EntryClearance && abs(v.Dot(door.Inward.Perp())) <= door.Width/2+config.PlayerRadius
 }
 
 const EntryClearance float32 = 1
@@ -197,12 +311,10 @@ func (d *Dungeon) SetStartLocked(locked bool) {
 func (door *Door) Blocked() bool { return door.Closed || door.rewardLocked }
 
 func (d *Dungeon) SetRewardLocks(waiting bool) {
-	for _, e := range d.Transitions {
-		if e.Entry == "" {
-			continue
+	for _, r := range d.Rooms {
+		for _, id := range r.DoorIDs {
+			d.Doors[id].rewardLocked = waiting && r.Combat() && r.State == RoomIdle
 		}
-		r := d.Room(e.To)
-		d.Doors[e.Entry].rewardLocked = waiting && r.Combat() && r.State == RoomIdle
 	}
 }
 
@@ -215,7 +327,7 @@ func (d *Dungeon) IsExit(id string) bool {
 	return false
 }
 
-// RoomDoors returns entry then exit, regardless of DoorIDs storage order.
+// RoomDoors returns incident doors in canonical transition order.
 func (d *Dungeon) RoomDoors(r *Room) []*Door {
 	doors := make([]*Door, 0, len(r.DoorIDs))
 	for _, e := range d.Transitions {
@@ -227,4 +339,14 @@ func (d *Dungeon) RoomDoors(r *Room) []*Door {
 		}
 	}
 	return doors
+}
+
+func (d *Dungeon) Horizontal(c Rect) bool {
+	for _, e := range d.Transitions {
+		if d.Corridors[e.Corridor] == c {
+			g, _ := opening(d.Room(e.From).Bounds, c)
+			return g.Inward.X != 0
+		}
+	}
+	return false
 }

@@ -12,6 +12,26 @@ func (w *World) spawnProjectile(kind protocol.ProjectileKind, owner protocol.Ent
 	if direction == (protocol.Vec2{}) {
 		direction = protocol.Vec2{Y: 1}
 	}
+	// A close target can be between the hero and the bow or staff muzzle.
+	if player := w.Players[owner]; !hostile && player != nil {
+		for _, e := range w.Enemies {
+			if e.Dead || (e.Kind != protocol.BoneRat && e.Kind != protocol.ExplodingSkull) {
+				continue
+			}
+			reach := radius + e.Radius
+			if e.Kind == protocol.ExplodingSkull {
+				// Preserve the muzzle when firstContact can still hit the skull.
+				offset := e.Position.Sub(position)
+				if offset.Dot(direction) > 0 || offset.Dot(offset) <= reach*reach {
+					continue
+				}
+			}
+			if combat.SegmentCircle(player.Position, position, e.Position, reach) {
+				position = player.Position
+				break
+			}
+		}
+	}
 	id := w.newID()
 	projectile := &Projectile{ID: id, Kind: kind, OwnerID: owner, Hostile: hostile, Position: position, SpawnPosition: position, Height: .65, Velocity: direction.Mul(speed), Radius: radius, Life: life, Damage: damage}
 	if kind == protocol.Net {
@@ -89,7 +109,7 @@ func (w *World) updateProjectiles(dt float32) {
 				if player.Dead || !combat.SegmentCircle(p.Position, next, player.Position, p.Radius+.55) {
 					continue
 				}
-				w.damagePlayer(player, p.Damage)
+				w.enemyHit(p.OwnerID, player, p.Damage*(1-player.bonus(protocol.Cloak)))
 				hit = true
 				break
 			}
@@ -99,7 +119,11 @@ func (w *World) updateProjectiles(dt float32) {
 				if enemy == nil {
 					break
 				}
-				w.damageEnemy(enemy, p.Damage, p.OwnerID)
+				damage := p.Damage
+				if p.FirstHit == nil {
+					damage = basicDamage(enemy, damage, p.feather, p.fang, p.tip)
+				}
+				w.damageEnemy(enemy, damage, p.OwnerID)
 				if p.BasicBolt {
 					w.boltHit(w.Players[p.OwnerID], enemy)
 				}
@@ -126,7 +150,9 @@ func (w *World) updateProjectiles(dt float32) {
 							owner.LastTarget = enemy.ID
 						}
 					}
-					enemy.Position = w.Dungeon.Move(enemy.Position, p.Velocity.Normalize().Mul(.9), enemy.Radius)
+					if !enemy.immovable() {
+						enemy.Position = w.Dungeon.Move(enemy.Position, p.Velocity.Normalize().Mul(.9), enemy.Radius)
+					}
 				case protocol.FireBolt:
 					w.ignite(p, enemy)
 				}
@@ -143,6 +169,7 @@ func (w *World) updateProjectiles(dt float32) {
 }
 
 func (w *World) ignite(p *Projectile, primary *Enemy) {
+	w.lightPulses = append(w.lightPulses, protocol.LightPulse{Skill: protocol.HolyFire, Owner: p.OwnerID, Tick: w.Tick, Center: primary.Position})
 	impact := protocol.Area{Skill: protocol.HolyFire, Center: primary.Position, Radius: p.SplashRadius, Until: w.Time + .35}
 	if p.SplashRadius > 0 {
 		w.Areas = append(w.Areas, zone{Area: impact})

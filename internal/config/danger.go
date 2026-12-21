@@ -1,0 +1,31 @@
+package config
+
+import "dungeonforge/internal/protocol"
+
+const (
+	DangerPair         = 2
+	DangerSupport      = 2
+	DangerEliteDivisor = 2
+	DangerTrait        = 3
+	DangerWaveDivisor  = 4
+	DangerMedium       = 7
+	DangerHigh         = 16
+)
+
+func DangerBase(kind protocol.EnemyKind) (int, bool) {
+	switch kind {
+	case protocol.Morgrave:
+		return DangerHigh, true
+	case protocol.SkeletonWarrior:
+		return 4, true
+	case protocol.SkeletonArcher:
+		return 5, true
+	case protocol.SkeletonCleric:
+		return 4, true
+	case protocol.BoneRat:
+		return 1, true
+	case protocol.ExplodingSkull:
+		return 3, true
+	}
+	return 0, false
+}

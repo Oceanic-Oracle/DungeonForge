@@ -15,6 +15,8 @@ func Standard() *Dungeon {
 
 func (l Layout) clone() *Dungeon {
 	d := &Dungeon{
+		maze:        l.maze,
+		training:    l.training,
 		Start:       l.Start,
 		Transitions: slices.Clone(l.Transitions),
 		Props:       slices.Clone(l.Props),
@@ -29,6 +31,11 @@ func (l Layout) clone() *Dungeon {
 		}
 		room := *r
 		room.Spawns = slices.Clone(r.Spawns)
+		room.Waves = slices.Clone(r.Waves)
+		for j, wave := range r.Waves {
+			room.Waves[j].Kinds = slices.Clone(wave.Kinds)
+			room.Waves[j].Points = slices.Clone(wave.Points)
+		}
 		room.DoorIDs = slices.Clone(r.DoorIDs)
 		d.Rooms[i] = &room
 	}
@@ -48,6 +55,13 @@ func (l Layout) NewDungeon() (*Dungeon, error) {
 	d := l.clone()
 	if err := d.validateRoute(); err != nil {
 		return nil, err
+	}
+	for _, r := range d.Rooms {
+		if len(r.Waves) > 0 {
+			if err := d.validateWaves(r); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return d, nil
 }

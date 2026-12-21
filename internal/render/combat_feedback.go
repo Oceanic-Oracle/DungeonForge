@@ -37,6 +37,9 @@ func (r *Renderer) drawHitEffects3D(snapshot protocol.Snapshot) {
 			distance := age * (1.5 + float32(index%3)*.35)
 			position := protocol.Vec2{X: hit.Position.X + float32(math.Cos(angle))*distance, Y: hit.Position.Y + float32(math.Sin(angle))*distance}
 			height := float32(1) + float32(index%2)*.25 + age*(1.2-float32(index)*.08)
+			if hit.Low {
+				height -= .68
+			}
 			size := float32(.1)
 			if hit.Heavy {
 				size = .15
@@ -52,7 +55,11 @@ func (r *Renderer) drawDamageNumbers(snapshot protocol.Snapshot, localID protoco
 		if age < 0 || age > .6 {
 			continue
 		}
-		point := rl.GetWorldToScreen(worldPosition(hit.Position, 1.8+age*.9), r.camera)
+		base := float32(1.8)
+		if hit.Low {
+			base = 1.2
+		}
+		point := rl.GetWorldToScreen(worldPosition(hit.Position, base+age*.9), r.camera)
 		tint := color.RGBA{R: 255, G: 230, B: 170, A: uint8(255 * (1 - age/.6))}
 		if hit.TargetID == localID {
 			tint = color.RGBA{R: 255, G: 105, B: 85, A: uint8(255 * (1 - age/.6))}

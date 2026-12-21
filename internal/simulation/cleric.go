@@ -35,7 +35,7 @@ func (w *World) updateCleric(cleric *Enemy, target *Player, dt float32) {
 			cleric.AttackHitDone = true
 			direction := cleric.Aim.Sub(cleric.Position).Normalize()
 			origin, height := mageWeaponMuzzle(cleric.Position, direction)
-			projectile := w.spawnProjectile(protocol.Bolt, cleric.ID, true, origin, direction, 12, cleric.Damage, .2, 3)
+			projectile := w.spawnProjectile(protocol.Bolt, cleric.ID, true, origin, direction, 12, w.attackDamage(cleric), .2, 3)
 			projectile.Height = height
 		}
 		if cleric.StateLeft <= 0 {

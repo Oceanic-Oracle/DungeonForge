@@ -11,11 +11,21 @@ import (
 )
 
 func (s *StylizedScene) DrawPlayer(player protocol.PlayerState, tick uint64) {
+	player = clericCastPose(player, tick)
 	base := worldPosition(player.Position, 0)
 	yaw := float32(math.Atan2(float64(player.Aim.X), float64(player.Aim.Y)))
 	tint := classColor(player.Class)
 	if player.Dead {
 		tint = color.RGBA{R: 75, G: 77, B: 82, A: 255}
+	}
+	s.ward = nil
+	if s.effects != nil && player.Class == protocol.Guardian {
+		s.ward = s.effects.shields[player.ID]
+	}
+	s.blade = s.effects.motion(player)
+	s.gesture = 0
+	if s.effects != nil && !player.Dead && player.Class == protocol.Cleric {
+		s.gesture = waveGesture(s.effects.snapshot, player.ID)
 	}
 	modelName := string(player.Class)
 	clip, loop := playerAnimation(player)
@@ -37,9 +47,6 @@ func (s *StylizedScene) DrawPlayer(player protocol.PlayerState, tick uint64) {
 	}
 	if s.shadowPass {
 		return
-	}
-	if player.ShieldUntil > float32(tick)/30 {
-		rl.DrawSphereWires(rl.Vector3Add(base, rl.Vector3{Y: 1}), 1.15, 8, 12, color.RGBA{R: 70, G: 190, B: 245, A: 170})
 	}
 	if player.RootedUntil > float32(tick)/30 {
 		drawSnare(player.Position)
@@ -95,6 +102,9 @@ func (s *StylizedScene) drawStyledGuardian(base rl.Vector3, yaw float32, tint co
 	s.draw(styledBlock, materialMetal, modelPoint(base, yaw, 0, 1.64, .29), rl.Vector3{X: .46, Y: .1, Z: .045}, yaw, darkMetal)
 	s.draw(styledCone, materialCloth, modelPoint(base, yaw, 0, 2.02, -.05), rl.Vector3{X: .18, Y: .4, Z: .18}, yaw, tint)
 	shieldPosition := modelPoint(base, yaw, .68, 1.01, .15)
+	if s.ward != nil && !s.shadowPass {
+		s.ward.anchor = shieldPosition
+	}
 	s.draw(styledShield, materialMetal, shieldPosition, rl.Vector3{X: 1.04, Y: 1.08, Z: 1}, yaw, gold)
 	s.draw(styledShield, materialMetal, modelPoint(base, yaw, .68, 1.01, .22), rl.Vector3{X: .9, Y: .94, Z: 1}, yaw, tint)
 	s.draw(styledSphere, materialMetal, modelPoint(base, yaw, .68, 1.05, .31), rl.Vector3{X: .19, Y: .19, Z: .09}, yaw, gold)
@@ -203,14 +213,30 @@ func (s *StylizedScene) drawStyledStaff(base rl.Vector3, yaw float32, active boo
 	s.draw(styledSphere, materialStone, top, rl.Vector3{X: .28, Y: .32, Z: .28}, 0, glow)
 }
 
-func (s *StylizedScene) DrawEnemy(enemy protocol.EnemyState) {
-	base := worldPosition(enemy.Position, 0)
+func (s *StylizedScene) DrawEnemy(enemy protocol.EnemyState, snapshot protocol.Snapshot) {
+	s.kick = recoil(snapshot, enemy.ID)
+	tick := snapshot.Tick
+	base := worldPosition(enemy.Position, summonHeight(enemy, tick))
 	yaw := float32(math.Atan2(float64(enemy.Aim.X-enemy.Position.X), float64(enemy.Aim.Y-enemy.Position.Y)))
+	s.fireRoots = bodyFireRoots(base, yaw)
 	clip, loop := enemyAnimation(enemy)
 	if s.actorPoses[enemy.ID] == nil {
 		s.actorPoses[enemy.ID] = &actorPose{}
 	}
 	pose := s.actorPoses[enemy.ID]
+	pose.markFrame = 0
+	if enemy.Trait == protocol.ThunderMark && !enemy.Dead {
+		for _, a := range snapshot.TraitAreas {
+			if a.Source != enemy.ID {
+				continue
+			}
+			t := float32(swarmTime(snapshot) - float64(a.Start))
+			if t >= 0 && t < config.MarkAim+3 {
+				clip, loop = "2H_Ranged_Shoot", false
+				pose.markFrame = .12 + .37*min(1, t/config.MarkAim) + .15*max(0, t-config.MarkAim)
+			}
+		}
+	}
 	pose.attackDuration = enemyActionDuration(enemy)
 	if enemy.State == "recover_net" && !pose.netReleased {
 		pose.started = s.time - config.NetWindup

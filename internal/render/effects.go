@@ -10,9 +10,9 @@ import (
 
 func (r *Renderer) drawDashEffects(snapshot protocol.Snapshot) {
 	for _, effect := range snapshot.Dashes {
-		age := float32(snapshot.Tick-effect.StartTick) / 30
+		age := frameTime(snapshot) - float32(effect.StartTick)/protocol.TickRate
 		fade := 1 - age/.4
-		if fade <= 0 {
+		if age < 0 || fade <= 0 {
 			continue
 		}
 		if effect.Teleport {

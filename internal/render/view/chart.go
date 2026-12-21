@@ -1,0 +1,82 @@
+package view
+
+import (
+	"dungeonforge/internal/dungeon"
+	"dungeonforge/internal/protocol"
+)
+
+// Chart contains only discoveries from one snapshot. No room IDs, roles or
+// references back to the full layout cross the drawing boundary.
+type Chart struct {
+	Rooms   []ChartRoom
+	Links   []dungeon.Rect
+	Exits   []ChartExit
+	Doors   []ChartDoor
+	Springs []ChartSpring
+	Hero    protocol.Vec2
+	Allies  []protocol.Vec2
+}
+type ChartRoom struct {
+	Bounds   dungeon.Rect
+	Fighting bool
+}
+type ChartExit struct {
+	From, Tip protocol.Vec2
+	Width     float32
+}
+type ChartDoor struct {
+	A, B   protocol.Vec2
+	Closed bool
+}
+type ChartSpring struct {
+	Position protocol.Vec2
+	Used     bool
+}
+
+func Discover(d *dungeon.Dungeon, s protocol.Snapshot, local protocol.EntityID) Chart {
+	var c Chart
+	var used map[string]bool
+	for _, p := range s.Players {
+		if p.ID == local {
+			c.Hero = p.Position
+			used = p.Used
+		} else {
+			c.Allies = append(c.Allies, p.Position)
+		}
+	}
+	closed := make(map[string]bool, len(s.Doors))
+	for _, g := range s.Doors {
+		closed[g.ID] = g.Closed
+	}
+	seen := make(map[protocol.RoomID]bool)
+	for _, r := range s.Rooms {
+		if room := d.Room(r.ID); r.Visited && room != nil {
+			seen[r.ID] = true
+			c.Rooms = append(c.Rooms, ChartRoom{room.Bounds, r.State == dungeon.RoomActive})
+		}
+	}
+	for _, r := range s.Rooms {
+		if !seen[r.ID] {
+			continue
+		}
+		for _, e := range d.Neighbors(r.ID) {
+			g := d.Opening(e)
+			if locked, ok := closed[e.Exit]; ok && e.Exit != "" {
+				t := g.Inward.Perp().Mul(g.Width / 2)
+				c.Doors = append(c.Doors, ChartDoor{g.Position.Sub(t), g.Position.Add(t), locked})
+			}
+			if !seen[e.To] {
+				// Fixed length even when the party stands at the distant threshold.
+				c.Exits = append(c.Exits, ChartExit{g.Position, g.Position.Sub(g.Inward.Mul(3)), g.Width})
+			} else if e.From < e.To {
+				c.Links = append(c.Links, d.Corridors[e.Corridor])
+			}
+		}
+	}
+	for _, f := range d.Fountains {
+		if seen[d.FindRoom(f.Position)] {
+			c.Springs = append(c.Springs, ChartSpring{f.Position, used[f.ID]})
+		}
+	}
+	return c
+}

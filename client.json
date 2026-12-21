@@ -1,5 +1,6 @@
 {
   "renderer": "3d",
   "debug": false,
-  "assets": "assets/stylized"
+  "assets": "assets/stylized",
+  "server": "127.0.0.1:7777"
 }

@@ -6,11 +6,18 @@ import (
 	"dungeonforge/internal/config"
 	"dungeonforge/internal/dungeon"
 	"dungeonforge/internal/protocol"
+	"sort"
 )
 
 func (w *World) updateEnemies(dt float32) {
+	// Stable priority for simultaneous swarm attack requests.
+	enemies := make([]*Enemy, 0, len(w.Enemies))
 	for _, e := range w.Enemies {
-		if e.Dead {
+		enemies = append(enemies, e)
+	}
+	sort.Slice(enemies, func(i, j int) bool { return enemies[i].ID < enemies[j].ID })
+	for _, e := range enemies {
+		if e.Dead || e.anchored() {
 			continue
 		}
 		room := w.Dungeon.Room(e.RoomID)
@@ -31,11 +38,17 @@ func (w *World) updateEnemies(dt float32) {
 		}
 		e.TargetCooldown -= dt
 		if e.State == "stunned" {
+			if e.trait == protocol.ThunderMark {
+				e.cancelMark()
+			}
 			e.StateLeft -= dt
 			e.Velocity = protocol.Vec2{}
 			if e.StateLeft <= 0 {
 				e.State = ""
 			}
+			continue
+		}
+		if e.ImpactTick != 0 {
 			continue
 		}
 		target := w.selectTarget(e)
@@ -49,12 +62,16 @@ func (w *World) updateEnemies(dt float32) {
 			w.updateArcher(e, target, dt)
 		case protocol.SkeletonCleric:
 			w.updateCleric(e, target, dt)
-		default:
+		case protocol.BoneRat, protocol.ExplodingSkull:
+			w.updateSwarm(e, target, dt)
+		case protocol.SkeletonWarrior:
 			w.updateWarrior(e, target, dt)
 		}
 		if e.RootUntil > w.Time {
 			e.Position = old
 			e.Velocity = protocol.Vec2{}
+		} else if e.trait == protocol.BurningTrail {
+			e.leaveTrail(old, w.Tick)
 		}
 	}
 }
@@ -105,7 +122,7 @@ func (w *World) selectTarget(e *Enemy) *Player {
 		} else {
 			score -= 30
 		}
-		if score > best {
+		if score > best || score == best && selected != nil && p.ID < selected.ID {
 			best = score
 			selected = p
 		}
@@ -166,10 +183,16 @@ func (w *World) updateWarrior(e *Enemy, target *Player, dt float32) {
 	}
 	direction := w.warriorPackDirection(e, target)
 	e.State = "move"
-	w.advanceWarrior(e, direction, speed, dt)
+	w.advanceMelee(e, direction, speed, dt)
 }
 
 func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
+	if e.trait == protocol.ThunderMark && len(e.areas) > 0 && !e.areas[0].Locked {
+		e.Aim = e.areas[0].Position
+		e.State = "shoot"
+		e.Velocity = protocol.Vec2{}
+		return
+	}
 	observation := ai.Observation{TargetID: target.ID, HasTarget: true, Visible: w.Dungeon.LineClear(e.Position, target.Position), Distance: e.Position.Distance(target.Position), SelfPosition: e.Position, TargetPosition: target.Position, TargetVelocity: target.Velocity, ActiveTraps: w.archerTrapCount(e.ID)}
 	decision := e.Brain.Step(dt, observation)
 	e.State = string(decision.State)
@@ -187,7 +210,9 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 		id := w.newID()
 		w.Traps[id] = &Trap{ID: id, OwnerID: e.ID, Position: e.Position, Hostile: true, ArmTime: .8, Life: 20}
 	}
-	if decision.ThrowNet {
+	// Residual scorch marks are harmless and need not delay another net.
+	stormPending := e.trait == protocol.ThunderMark && len(e.areas) > 0 && w.Tick < e.areas[0].Until+config.StormDuration
+	if decision.ThrowNet && !stormPending {
 		// Right-hand socket at the forward swing of the Throw clip.
 		origin, _ := offsetWeaponMuzzle(e.Position, e.Aim.Sub(e.Position), -.26, .76, config.NetReleaseHeight)
 		if w.Dungeon.LineClear(e.Position, origin) {
@@ -203,11 +228,11 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 		direction = combat.Rotate(e.Aim.Sub(origin).Normalize(), (w.rng.Float32()-.5)*.032)
 		if decision.Mode == ai.AimFan {
 			for _, angle := range []float32{-.14, 0, .14} {
-				projectile := w.spawnProjectile(protocol.Arrow, e.ID, true, origin, combat.Rotate(direction, angle), config.ArcherArrowSpeed, e.Damage, .18, 3)
+				projectile := w.spawnProjectile(protocol.Arrow, e.ID, true, origin, combat.Rotate(direction, angle), config.ArcherArrowSpeed, w.attackDamage(e), .18, 3)
 				projectile.Height = height
 			}
 		} else {
-			projectile := w.spawnProjectile(protocol.Arrow, e.ID, true, origin, direction, config.ArcherArrowSpeed, e.Damage, .18, 3)
+			projectile := w.spawnProjectile(protocol.Arrow, e.ID, true, origin, direction, config.ArcherArrowSpeed, w.attackDamage(e), .18, 3)
 			projectile.Height = height
 		}
 	}

@@ -1,0 +1,157 @@
+package render
+
+import (
+	"dungeonforge/internal/config"
+	"dungeonforge/internal/dungeon"
+	"dungeonforge/internal/protocol"
+	"encoding/json"
+	rl "github.com/gen2brain/raylib-go/raylib"
+	"image"
+	"image/color"
+	"image/png"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestKingFrontAtWall(t *testing.T) {
+	floor := dungeon.Rect{Max: protocol.Vec2{X: 10, Y: 10}}
+	a, b, ok := clipKingLine(protocol.Vec2{X: 8, Y: 1}, protocol.Vec2{X: 10, Y: -1}, floor)
+	if !ok || a.X != 8 || b.X != 9 || b.Y != 0 {
+		t.Fatal(a, b, ok)
+	}
+}
+func TestKingContactPose(t *testing.T) {
+	for _, a := range []protocol.KingAction{protocol.Sweep, protocol.Shockwave, protocol.Ritual} {
+		k := &protocol.KingState{Action: a, Start: 40, End: 70}
+		s := protocol.Snapshot{King: k, Tick: 70}
+		before := kingPose(s)
+		k.LastAction, k.Contact, k.Action, k.Start, k.End = a, 70, protocol.Recover, 70, 100
+		after := kingPose(s)
+		if rl.Vector3Distance(before.along(2.23), after.along(2.23)) > .001 {
+			t.Fatal("jump", a, before, after)
+		}
+		if a == protocol.Sweep && after.axis.Z < .999 {
+			t.Fatal("off centre")
+		}
+		if a == protocol.Shockwave && after.along(2.23).Y > .06 {
+			t.Fatal("above floor")
+		}
+		for frame := 0; frame < 60; frame++ {
+			s.Tick = 70 + uint64(frame/2)
+			s.FrameOffset = float32(frame%2) / 60
+			p := kingPose(s)
+			if a == protocol.Ritual && frame < 26 && p.axis.Y > -.99 {
+				t.Fatal("false sweep")
+			}
+			if frame%2 == 0 {
+				data, err := json.Marshal(s)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var fresh protocol.Snapshot
+				if err = json.Unmarshal(data, &fresh); err != nil {
+					t.Fatal(err)
+				}
+				if kingPose(fresh) != p {
+					t.Fatal("reconnect pose", a, frame)
+				}
+			}
+		}
+	}
+}
+func TestKingMeshAxes(t *testing.T) {
+	for _, voxel := range []bool{false, true} {
+		parts := forgeKing(voxel)
+		if dir := os.Getenv("KING_EXPORT"); dir != "" {
+			if err := os.MkdirAll(dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if !voxel {
+				exportPatina(t, dir)
+			}
+			name := "morgrave-3d.obj.gz"
+			if voxel {
+				name = "morgrave-voxel.obj.gz"
+			}
+			exportSculptures(t, filepath.Join(dir, name), parts[:], []string{"cuirass", "helm", "skull", "diadem", "tine", "pauldron", "limb", "gauntlet", "boot", "mantle", "sword", "cracks", "reliquary", "soul"})
+		}
+		for i, m := range parts {
+			if len(m.vertices) == 0 || len(m.vertices)*2 != len(m.texcoords)*3 || len(m.paint) != 2*len(m.texcoords) {
+				t.Fatal(voxel, i)
+			}
+		}
+	}
+	for _, axis := range []point3{v3(0, -1, 0), v3(0, 0, 1), v3(-1, 0, 0)} {
+		p := royalPose{axis: axis, grip: v3(1, 2, 3)}
+		if rl.Vector3Transform(v3(0, 2, 0), kingAxis(p.grip, axis, 1, 1)) != p.along(2) {
+			t.Fatal("blade axis")
+		}
+	}
+}
+func TestKingFrameRates(t *testing.T) {
+	k := &protocol.KingState{Action: protocol.Sweep, Start: 30, End: 30 + config.KingSweepTicks}
+	for _, fps := range []int{30, 60} {
+		last := float32(-2)
+		for i := 0; i <= config.KingSweepTicks*fps/30; i++ {
+			s := protocol.Snapshot{King: k, Tick: 30 + uint64(i*30/fps), FrameOffset: float32(i*30%fps) / float32(fps*30)}
+			p := kingPose(s)
+			if s.Tick > 49 && p.axis.X < last {
+				t.Fatal("reversed sweep", fps, i)
+			}
+			last = p.axis.X
+		}
+		if last != 0 {
+			t.Fatal("missed contact", fps, last)
+		}
+	}
+}
+
+// Deterministic UV strips. Colour comes from the vertex paint.
+func exportPatina(t *testing.T, dir string) {
+	texture := image.NewRGBA(image.Rect(0, 0, 512, 256))
+	rng := rand.New(rand.NewPCG(26, 15))
+	for y := 0; y < 256; y++ {
+		for x := 0; x < 512; x++ {
+			v := uint8(232 + rng.IntN(24))
+			c := color.RGBA{R: v, G: v, B: v, A: 255}
+			switch x / 128 {
+			case 0:
+				if (y+x/9)%47 == 0 {
+					c.R -= 46
+					c.G -= 31
+					c.B -= 21
+				}
+			case 1:
+				if (x/6+y/5)%13 == 0 {
+					c.R -= 69
+					c.G -= 22
+				}
+			case 2:
+				if (x/3+y/3)%2 == 0 {
+					c.R -= 36
+					c.G -= 42
+					c.B -= 32
+				}
+			case 3:
+				if (x+y/7)%23 == 0 {
+					c.G -= 32
+					c.B -= 68
+				}
+			}
+			texture.SetRGBA(x, y, c)
+		}
+	}
+	f, err := os.Create(filepath.Join(dir, "patina.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = png.Encode(f, texture)
+	if closeErr := f.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}

@@ -13,10 +13,16 @@ func (w *World) ApplyAction(id protocol.EntityID, action protocol.Action) error 
 	if !ok {
 		return fmt.Errorf("unknown player")
 	}
+	if w.practice != nil && action.Epoch != w.practice.Epoch {
+		return fmt.Errorf("stale training action")
+	}
 	if action.Sequence <= p.LastActionSequence {
 		return fmt.Errorf("stale action")
 	}
 	p.LastActionSequence = action.Sequence
+	if action.Kind == protocol.ActionTraining {
+		return w.trainingAction(p, action)
+	}
 	// Rearranging bindings does not cast a skill or change its cooldown.
 	if action.Kind == protocol.ActionSwapSkills {
 		from, to := action.Slot, action.TargetSlot
@@ -37,6 +43,14 @@ func (w *World) ApplyAction(id protocol.EntityID, action protocol.Action) error 
 	}
 	var err error
 	switch action.Kind {
+	case protocol.ActionClaim:
+		err = w.claim(p, action)
+	case protocol.ActionImproveRelic:
+		if w.inCombat() || action.RelicRevision != p.Relics.Revision || !improveRelic(&p.Relics, action.Relic, config.RelicUpgradeCost) {
+			err = fmt.Errorf("invalid relic upgrade")
+		}
+	case protocol.ActionEquip:
+		err = w.equip(p, action)
 	case protocol.ActionAttack:
 		err = w.attack(p)
 	case protocol.ActionDash:
@@ -45,6 +59,8 @@ func (w *World) ApplyAction(id protocol.EntityID, action protocol.Action) error 
 		err = w.cast(p, action)
 	case protocol.ActionFountain:
 		err = w.ActivateFountain(id)
+	case protocol.ActionDeal:
+		err = w.chooseDeal(p, action)
 	case protocol.ActionUpgrade:
 		err = w.ChooseUpgrade(id, action)
 	default:
@@ -68,7 +84,7 @@ func (w *World) attack(p *Player) error {
 	damage := definition.AttackDamage
 	p.AttackRange = definition.AttackRange
 	if p.AvatarUntil > w.Time {
-		p.AttackRange *= 1.4
+		p.AttackRange *= 1 + config.AvatarReachBonus
 		damage *= 1.5
 	}
 	p.AttackCooldown = definition.AttackCooldown
@@ -115,7 +131,10 @@ func (w *World) dash(p *Player) error {
 	w.DashEffects = append(w.DashEffects, protocol.DashEffect{EntityID: p.ID, From: path[0], To: p.Position, StartTick: w.Tick, Teleport: cleanse && p.Class == protocol.Cleric})
 	p.RoomID = w.Dungeon.FindRoom(p.Position)
 	p.Resources.Mana -= mana
-	p.DashCooldown = cd
+	if w.participants[p] && p.bonus(protocol.WindSpurs) > 0 {
+		p.spursUntil = w.Time + config.SpursDuration
+	}
+	p.DashCooldown = cd * (1 - p.bonus(protocol.Sundial))
 	p.InvulnerableUntil = w.Time + config.DashInvulnerability
 	return nil
 }
