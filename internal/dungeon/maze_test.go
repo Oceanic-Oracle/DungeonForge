@@ -3,6 +3,7 @@ package dungeon
 import (
 	"crypto/sha256"
 	"dungeonforge/internal/protocol"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"testing"
@@ -98,14 +99,26 @@ func TestMazeSpringGates(t *testing.T) {
 			t.Fatal("public final")
 		}
 	}
-	_, current, err := d.Public().Encode()
+	// The pre-altar map must still reproduce all historical wire hashes.
+	base := mazeBase(15, 0, 15)
+	d, err = base.NewDungeon()
+	if err != nil {
+		t.Fatal(err)
+	}
+	historical := func() ([32]byte, error) {
+		m := d.Public()
+		m.Schema = 1
+		data, err := json.Marshal(m)
+		return sha256.Sum256(data), err
+	}
+	current, err := historical()
 	if err != nil || fmt.Sprintf("%x", current) != "1fee0770b12cabda3c80094fd0bcef263c21bac69f31cf11e25e3501f8abd055" {
 		t.Fatal("maze v3", err)
 	}
 	// Restore the old public role only to compare historical wire hashes.
 	d.maze = false
 	m := d.Public()
-	_, hash, err := m.Encode()
+	hash, err := historical()
 	if err != nil || len(m.Doors) != 2*len(m.Corridors) || fmt.Sprintf("%x", hash) != "e5dd6fb673a0961820a6115163dc3878cefc74cedd9485c7476398618f3f15fe" {
 		t.Fatal("maze v2", err)
 	}
@@ -120,7 +133,7 @@ func TestMazeSpringGates(t *testing.T) {
 			d.Transitions[i].Entry = ""
 		}
 	}
-	_, old, err := d.Public().Encode()
+	old, err := historical()
 	if err != nil || fmt.Sprintf("%x", old) != "caa21bf38af27e068a8d8f304728875cc3c9d5eb530a4c62123209eaa4f50689" {
 		t.Fatal("changed v1 layout", err)
 	}

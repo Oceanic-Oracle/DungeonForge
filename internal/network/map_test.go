@@ -36,7 +36,7 @@ func TestMapHandshake(t *testing.T) {
 		t.Fatal("local map")
 	}
 	bad := dial()
-	protocol.WriteMessage(bad.stream, protocol.Message{Kind: protocol.MessageList, Hello: &protocol.Hello{Protocol: 12}})
+	protocol.WriteMessage(bad.stream, protocol.Message{Kind: protocol.MessageList, Hello: &protocol.Hello{Protocol: protocol.Version - 1}})
 	if r, e := protocol.ReadMessage(bad.stream); e != nil || r.Kind != protocol.MessageError {
 		t.Fatal(r, e)
 	}

@@ -17,6 +17,8 @@ import (
 )
 
 type Player struct {
+	passive                                   passiveCombat
+	awakening                                 protocol.Awakening
 	Relics                                    protocol.Relics
 	pending                                   []protocol.RelicDrop
 	chestEpoch                                uint64
@@ -122,6 +124,7 @@ type Enemy struct {
 }
 
 type Projectile struct {
+	directBasic                              bool
 	BurnCount                                int
 	SlowDuration, SplashDamage, SplashRadius float32
 	ID                                       protocol.EntityID
@@ -474,8 +477,13 @@ func (w *World) updatePlayers(dt float32) {
 		}
 		definition := config.Classes[p.Class]
 		regen := definition.ManaRegen
-		if w.participants[p] {
-			regen *= 1 + p.bonus(protocol.AmberVessel)
+		if w.passiveActive(p) {
+			var bonus float32
+			if w.participants[p] {bonus=p.bonus(protocol.AmberVessel)}
+			if p.Resources.Ordinary == 0 {
+				bonus += w.passive(p, config.Focus)
+			}
+			regen *= 1 + bonus
 		}
 		p.Resources.Mana = min32(p.Resources.MaxMana, p.Resources.Mana+regen*dt)
 		if p.Input.Aim != (protocol.Vec2{}) {
@@ -809,6 +817,7 @@ func (w *World) Snapshot() protocol.Snapshot {
 	}
 	for _, p := range w.sortedPlayers() {
 		state := playerState(p)
+		state.Awakening = w.awakeningFor(p)
 		if w.practice != nil || len(p.Relics.History) > 0 || len(p.pending) > 0 {
 			r := p.Relics
 			r.History = slices.Clone(r.History)
@@ -916,10 +925,6 @@ func playerState(p *Player) protocol.PlayerState {
 }
 
 func (w *World) enemyHit(source protocol.EntityID, p *Player, damage float32) {
-	if damage > 0 && w.participants[p] && !p.sealUsed {
-		damage *= 1 - p.bonus(protocol.StoneSeal)
-		p.sealUsed = true
-	}
 	before := p.Resources.HP
 	w.damagePlayer(p, damage)
 	if w.onEnemyHit != nil && before > p.Resources.HP {
@@ -951,12 +956,19 @@ func (w *World) damagePlayer(p *Player, damage float32) {
 		p.sealUsed = true
 	}
 	before := p.Resources.HP
+	if before*100 <= p.Resources.MaxHP*config.ResolveHP {
+		damage *= 1 - w.passive(p, config.Resolve)
+	}
 	p.Resources.HP = max32(0, p.Resources.HP-damage)
 	w.recordHit(p.ID, p.Position, before-p.Resources.HP)
 	if w.practice != nil && w.practice.Immortal && !w.practice.allies[p.ID] {
 		p.Resources.HP = max(1, p.Resources.HP)
 	}
+	if p.Resources.HP < before && w.passive(p, config.Counter) > 0 {
+		p.passive.until = w.Time + config.CounterWindow
+	}
 	if p.Resources.HP == 0 {
+		p.passive = passiveCombat{}
 		p.Dead = true
 		p.spursUntil = 0
 		p.ignitedUntil, p.nextIgnition, p.holyFireUntil = 0, 0, 0

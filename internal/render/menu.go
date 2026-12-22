@@ -102,6 +102,8 @@ type Menu struct {
 	seed           seedEditor
 	TrainingOpen   bool
 	trainingPage   int
+	trainingPassive protocol.Passive
+	trainingClass protocol.ClassID
 	Settings       config.ClientSettings
 	Selected       protocol.ClassID
 	Resume, Quit   bool
@@ -234,6 +236,11 @@ func (m *Menu) Overlay(p protocol.PlayerState, send func(protocol.Action)) {
 	width := min(960, 2*cx-24)
 	settingsWidth := min(520, width-308)
 	left := cx - width/2
+	if a := p.Awakening; a != nil && a.Current.ID != "" {
+		panel(left, cy-258, width, 48, gold)
+		rewardLine(altarText("Passive", "Пассивка")+"   /   "+passiveTitle(a.Current), cx, cy-255, width-16, 18, gold)
+		rewardLine(passiveDescription(a.Current), cx, cy-233, width-16, 16, white)
+	}
 	m.copySeed(cx, cy+213)
 	m.controls(true, left+settingsWidth/2, cy-32, settingsWidth)
 	m.drawSkillPanel(p, left+settingsWidth+12, cy-204, width-settingsWidth-12, send)

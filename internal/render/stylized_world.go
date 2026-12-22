@@ -32,10 +32,10 @@ func (w *cryptWorld) replaceFloors(d *dungeon.Dungeon) {
 	}
 	clear(w.floors)
 	for i, r := range d.AllRooms() {
-		w.floors[r.Bounds] = paving(r.Bounds, i)
+		w.floors[r.Bounds] = paving(r.Bounds, i, r.Role != dungeon.RoleAltar)
 	}
 	for _, c := range d.Corridors {
-		w.floors[c] = paving(c, 0)
+		w.floors[c] = paving(c, 0, true)
 	}
 }
 func (w cryptWorld) close() {

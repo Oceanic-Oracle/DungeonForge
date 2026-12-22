@@ -121,7 +121,11 @@ func (w *World) updateProjectiles(dt float32) {
 				}
 				damage := p.Damage
 				if p.FirstHit == nil {
-					damage = basicDamage(enemy, damage, p.feather, p.fang, p.tip)
+					bonus := p.feather
+					if p.directBasic {
+						bonus += w.shotBonus(w.Players[p.OwnerID], enemy)
+					}
+					damage = basicDamage(enemy, damage, bonus, p.fang, p.tip)
 				}
 				w.damageEnemy(enemy, damage, p.OwnerID)
 				if p.BasicBolt {

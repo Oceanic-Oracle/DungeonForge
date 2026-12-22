@@ -25,6 +25,9 @@ func (r *Renderer) Interaction(s p.Snapshot, h p.PlayerState) p.ActionKind {
 			return ""
 		}
 	}
+	if h.Awakening != nil && h.Awakening.Offer.Room != "" {
+		return p.ActionAwaken
+	}
 	for _, f := range s.Fountains {
 		if h.Position.Distance(f.Position) <= config.InteractionRange && !h.Used[f.ID] && f.Active {
 			return p.ActionFountain
@@ -39,7 +42,9 @@ func (r *Renderer) interactionHint(s p.Snapshot, h p.PlayerState) {
 	}
 	x, y := int32(rl.GetScreenWidth()/2), int32(abilityPanel().Y)-49
 	label, accent := "Choose reward", rgb(0x7edbff)
-	if kind == p.ActionClaim {
+	if kind == p.ActionAwaken {
+		label, accent = altarText("Awaken", "Пробуждение"), gold
+	} else if kind == p.ActionClaim {
 		label, accent = "Open chest", gold
 	} else if kind == p.ActionDeal {
 		label, accent = "Inspect deal", rgb(0xdcacf9)

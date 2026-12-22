@@ -39,6 +39,7 @@ func TrainingLayout(seed int64) Layout {
 		l.Fountains = append(l.Fountains, Fountain{ID: string(id), Position: pos})
 		l.Props = append(l.Props, Prop{Kind: Basin, Position: pos, Radius: 1.28})
 	}
+	add(north, "altar", "Алтарь пробуждения", -18, -36, 7, RoleAltar)
 	add(north, "yard", "Мишени и союзники", 0, -57, 10, RoleRest)
 	w, a, c := p.SkeletonWarrior, p.SkeletonArcher, p.SkeletonCleric
 	east, south := hub, hub

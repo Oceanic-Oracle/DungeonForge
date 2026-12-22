@@ -8,12 +8,17 @@ import (
 )
 
 func (r *Renderer) drawRoomDecor(room *dungeon.Room) {
+	height := float32(.015)
+	if room.Role == dungeon.RoleAltar {
+		// Keep grid lines just above the voxel floor and below the mosaic.
+		height = -.018
+	}
 	grid := color.RGBA{R: 38, G: 41, B: 48, A: 255}
 	for x := room.Bounds.Min.X + 2; x < room.Bounds.Max.X; x += 2 {
-		rl.DrawLine3D(worldPosition(protocol.Vec2{X: x, Y: room.Bounds.Min.Y}, .015), worldPosition(protocol.Vec2{X: x, Y: room.Bounds.Max.Y}, .015), grid)
+		rl.DrawLine3D(worldPosition(protocol.Vec2{X: x, Y: room.Bounds.Min.Y}, height), worldPosition(protocol.Vec2{X: x, Y: room.Bounds.Max.Y}, height), grid)
 	}
 	for y := room.Bounds.Min.Y + 2; y < room.Bounds.Max.Y; y += 2 {
-		rl.DrawLine3D(worldPosition(protocol.Vec2{X: room.Bounds.Min.X, Y: y}, .015), worldPosition(protocol.Vec2{X: room.Bounds.Max.X, Y: y}, .015), grid)
+		rl.DrawLine3D(worldPosition(protocol.Vec2{X: room.Bounds.Min.X, Y: y}, height), worldPosition(protocol.Vec2{X: room.Bounds.Max.X, Y: y}, height), grid)
 	}
 }
 func (r *Renderer) drawVoxelProps() {

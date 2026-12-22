@@ -16,6 +16,8 @@ import (
 func main() {
 	n := flag.Int("count", 10000, "seed count")
 	mode := flag.String("map", "generated", "generated or maze")
+	first := flag.Int64("seed", 1, "first seed")
+	var totals mazeTotals
 	flag.Parse()
 	generate := dungeon.Generate
 	if *mode == "maze" {
@@ -35,10 +37,10 @@ func main() {
 	reasons := map[string]int{}
 	for i := range elapsed {
 		start := time.Now()
-		g, err := generate(int64(i + 1))
+		g, err := generate(*first + int64(i))
 		elapsed[i] = time.Since(start)
 		if err != nil {
-			log.Printf("seed=%d %v", i+1, err)
+			log.Printf("seed=%d %v", *first+int64(i), err)
 			failures++
 			continue
 		}
@@ -49,7 +51,7 @@ func main() {
 		if *mode == "maze" {
 			s, err := dungeon.CheckMaze(g.Layout)
 			if err != nil {
-				log.Printf("seed=%d %v", i+1, err)
+				log.Printf("seed=%d %v", *first+int64(i), err)
 				failures++
 				continue
 			}
@@ -60,6 +62,7 @@ func main() {
 				ranges[k][1] = max(v, ranges[k][1])
 			}
 			d := (*dungeon.Dungeon)(&g.Layout)
+			totals.add(d, *n == 1)
 			schemes[topology(d)] = true
 			raw, err := json.Marshal(d.Public())
 			if err != nil {
@@ -68,7 +71,7 @@ func main() {
 			maxBytes = max(maxBytes, len(raw))
 		}
 		for j, why := range g.Rejections {
-			fmt.Printf("seed=%d attempt=%d rejection=%s\n", i+1, j, why)
+			fmt.Printf("seed=%d attempt=%d rejection=%s\n", *first+int64(i), j, why)
 			reasons[why]++
 		}
 		// Include private encounter plans and collision geometry, omit cosmetic rotation.
@@ -84,6 +87,7 @@ func main() {
 		unique[sha256.Sum256(data)] = true
 	}
 	if *mode == "maze" {
+		fmt.Printf("combats=%d high=%d springs=%d altarEdges=%s extraEdges=%s\n", totals.combats, totals.high, totals.springs, summary(totals.distance), summary(totals.extra))
 		fmt.Printf("topologies=%d rooms=%v edges=%v fountains=%v shortestEdges=%v pathFountains=%v maxMapBytes=%d\n", len(schemes), ranges[0], ranges[1], ranges[2], ranges[3], ranges[4], maxBytes)
 	}
 	slices.Sort(elapsed)

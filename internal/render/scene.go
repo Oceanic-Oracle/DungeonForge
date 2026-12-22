@@ -30,7 +30,9 @@ type Renderer struct {
 	effects         skillFrame
 	scenes          map[dungeon.Rect]battleScene
 	remains         [2][3]rl.Mesh
+	altar           altarWindow
 	chest           chestArt
+	awakening       awakeningArt
 	rats            ratChorus
 	chart           chartCamera
 	Run             protocol.Welcome
@@ -79,6 +81,7 @@ func New(options ...Options) *Renderer {
 	r.remains = [2][3]rl.Mesh{makeRemains(true), makeRemains(false)}
 	r.flames.init()
 	r.chest = makeChest()
+	r.awakening = makeAwakening()
 	r.gates = gateSet{arch: gateArch(), leaf: gateLeaf(), motion: make(map[string]gateMotion)}
 	r.camera = rl.NewCamera3D(rl.Vector3{X: 10, Y: 17, Z: 14}, rl.Vector3{}, rl.Vector3{Y: 1}, 48, rl.CameraPerspective)
 	if mode == ModeStylized {
@@ -97,6 +100,7 @@ func (r *Renderer) Close() {
 	r.outline.close()
 	r.flames.close()
 	r.chest.close()
+	r.awakening.close()
 	r.rats.close()
 	r.backdrop.close()
 	if r.parked3D != nil {
@@ -130,6 +134,7 @@ func (r *Renderer) AddSnapshot(snapshot protocol.Snapshot) {
 func (r *Renderer) InstallMap(run uint64, d *dungeon.Dungeon) {
 	r.dungeon = d
 	r.scenes = make(map[dungeon.Rect]battleScene)
+	r.CloseAltar()
 	r.runID = run
 	r.exploration = nil
 	for _, room := range d.Rooms {
@@ -395,6 +400,7 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	}
 	r.lightScene(snapshot)
 	r.drawDungeon(snapshot)
+	r.drawAwakening(local.Position)
 	r.drawRemains(snapshot, local.Position)
 	r.drawChests(snapshot, local)
 	accent := float32(0)

@@ -362,6 +362,8 @@ func main() {
 		}
 		training := snapshot.Training.Epoch != 0 && snapshot.WaitingHost == 0
 		if epoch != snapshot.Training.Epoch {
+			renderer.CloseAltar()
+			ui.ResetTrainingPassive()
 			if epoch != 0 {
 				ui.TrainingOpen = false
 			}
@@ -387,21 +389,24 @@ func main() {
 		if !gameRender.DealOpen(snapshot, local, dealToken) {
 			dealToken = 0
 		}
-		chestOpen := renderer.ChestOpen(snapshot, local)
-		mapBlocked := practiceUI || chestOpen || !hasLocal || menu || choosing || dealToken != 0 || snapshot.WaitingHost != 0 || snapshot.Defeat || snapshot.Victory
+		altarOpen := renderer.AltarOpen(snapshot, local)
+		choiceOpen := renderer.ChestOpen(snapshot, local) || altarOpen
+		mapBlocked := practiceUI || choiceOpen || !hasLocal || menu || choosing || dealToken != 0 || snapshot.WaitingHost != 0 || snapshot.Defeat || snapshot.Victory
 		mapInput := renderer.MapInput(mapBlocked)
 		if practiceUI {
 			dealToken = 0
+			renderer.CloseAltar()
 			renderer.CloseChest()
-			chestOpen = false
-		} else if chestOpen && rl.IsKeyPressed(rl.KeyEscape) && !renderer.AwaitingChest() {
+			choiceOpen = false
+		} else if choiceOpen && rl.IsKeyPressed(rl.KeyEscape) && !renderer.AwaitingChest() {
+			renderer.CloseAltar()
 			renderer.CloseChest()
-			chestOpen = false
+			choiceOpen = false
 			practiceUI = true
 		} else if !mapInput && dealToken != 0 && rl.IsKeyPressed(rl.KeyEscape) {
 			dealToken = 0
 			practiceUI = true
-		} else if !chestOpen && !mapInput && rl.IsKeyPressed(rl.KeyEscape) && (menu || !choosing || !renderer.CancelReward(local)) {
+		} else if !choiceOpen && !mapInput && rl.IsKeyPressed(rl.KeyEscape) && (menu || !choosing || !renderer.CancelReward(local)) {
 			menu = !menu
 			ui.ResetSkillSelection()
 			ui.CancelRelicSelection()
@@ -412,11 +417,11 @@ func main() {
 		}
 		aim := renderer.MouseGround()
 		move := protocol.Vec2{}
-		if !practiceUI && !chestOpen && !mapInput && !menu && !choosing && dealToken == 0 {
+		if !practiceUI && !choiceOpen && !mapInput && !menu && !choosing && dealToken == 0 {
 			move = renderer.Movement()
 		}
 		aimDirection := protocol.Vec2{Y: 1}
-		if practiceUI || chestOpen || choosing || menu || mapInput || dealToken != 0 {
+		if practiceUI || choiceOpen || choosing || menu || mapInput || dealToken != 0 {
 			aimDirection = local.Aim
 			aim = local.Position.Add(local.Aim)
 		} else {
@@ -448,7 +453,7 @@ func main() {
 		if interaction != protocol.ActionFountain || now.Sub(fountainRequested) > 2*time.Second {
 			fountainRequested = time.Time{}
 		}
-		if fountainRequested.IsZero() && !practiceUI && !chestOpen && !mapInput && !menu && snapshot.WaitingHost == 0 && !snapshot.Defeat && !snapshot.Victory && !local.Dead {
+		if fountainRequested.IsZero() && !practiceUI && !choiceOpen && !mapInput && !menu && snapshot.WaitingHost == 0 && !snapshot.Defeat && !snapshot.Victory && !local.Dead {
 			if dealToken != 0 {
 				choice := gameRender.DealInput()
 				if choice == 3 {
@@ -462,8 +467,11 @@ func main() {
 				}
 			} else if rl.IsKeyPressed(rl.KeyF) && interaction != "" {
 				switch interaction {
+				case protocol.ActionAwaken:
+					renderer.OpenAltar(local)
+					altarOpen, choiceOpen = true, true
 				case protocol.ActionClaim:
-					chestOpen = renderer.OpenChest(local)
+					choiceOpen = renderer.OpenChest(local)
 				case protocol.ActionDeal:
 					dealToken = local.Deal.Token
 				case protocol.ActionFountain:
@@ -499,7 +507,9 @@ func main() {
 			overlay = renderer.MapOverlay(snapshot, localID)
 		} else {
 			renderer.UpdateCamera(snapshot, localID, rl.GetFrameTime())
-			if chestOpen && renderer.LidRaised() {
+			if altarOpen && choiceOpen {
+				overlay = func() { renderer.DrawAltar(sendAction) }
+			} else if choiceOpen && renderer.LidRaised() {
 				overlay = func() { renderer.DrawChest(local, sendAction) }
 			} else if dealToken != 0 {
 				renderer.DrawDealScene(snapshot, localID, nil)
@@ -516,7 +526,7 @@ func main() {
 		for i, n := range notices {
 			texts[i] = n.text
 		}
-		renderer.HideInteraction = !fountainRequested.IsZero() || menu || mapInput || practiceUI || chestOpen || dealToken != 0
+		renderer.HideInteraction = !fountainRequested.IsZero() || menu || mapInput || practiceUI || choiceOpen || dealToken != 0
 		renderer.Draw(snapshot, localID, aim, texts, overlay, status)
 	}
 }

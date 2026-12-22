@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 32
+	Version       = 35
 	TickRate      = 30
 	SnapshotEvery = 2
 )
@@ -121,6 +121,7 @@ type Input struct {
 type ActionKind string
 
 const (
+	ActionAwaken       ActionKind = "awaken"
 	ActionClaim        ActionKind = "claim_chest"
 	ActionImproveRelic ActionKind = "improve_relic"
 	ActionEquip        ActionKind = "equip_relic"
@@ -139,6 +140,8 @@ const TrainingSeed int64 = 260026
 const ActionTraining ActionKind = "training"
 
 type Action struct {
+	Passive Passive
+	Awakening     AwakeningChoice
 	Epoch         uint64
 	Command       string
 	Upgrade       Upgrade
@@ -207,6 +210,7 @@ func (r Resources) AfterDeal() (float32, float32) {
 }
 
 type PlayerState struct {
+	Awakening                             *Awakening
 	IgnitedUntil                          uint64 `json:",omitempty"`
 	HolyFireUntil                         uint64 `json:",omitempty"`
 	AvatarStart                           uint64 `json:",omitempty"`

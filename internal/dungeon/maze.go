@@ -8,7 +8,7 @@ import (
 	"slices"
 )
 
-const MazeVersion = 5
+const MazeVersion = 6
 
 // Version 2 only adds gates to springs. Keep every v1 random stream.
 const mazeStreamVersion = 1
@@ -143,6 +143,12 @@ var mazeHeavy = [][]protocol.EnemyKind{{W, W, A}, {W, W, A, C}, {W, W, A, W}, {W
 var hardGroup = []protocol.EnemyKind{W, W, A, C}
 
 func mazeLayout(seed int64, attempt int, cosmetic int64) Layout {
+	l := mazeBase(seed, attempt, cosmetic)
+	l.addAltars(seed)
+	return l
+}
+
+func mazeBase(seed int64, attempt int, cosmetic int64) Layout {
 	rng := func(tag string) *rand.Rand { return stream(seed, attempt, mazeStreamVersion, "maze/"+tag) }
 	topology := rng("grid")
 	cells, edges, end := mazeGrid(topology)

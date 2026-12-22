@@ -135,6 +135,19 @@ func partyTestClock(t *testing.T, s *Server, auto bool) (*Server, context.Contex
 		if err != nil || hash != c.Run.MapHash || c.Run.Mode != "maze" || c.Run.Generator != dungeon.MazeVersion || (!auto && len(c.Map.Rooms) != 70) {
 			t.Fatal("install", err)
 		}
+		altars := 0
+		for _, room := range c.Map.Rooms {
+			if room.Role == dungeon.RoleAltar {
+				altars++
+				neighbors := c.Map.Neighbors(room.ID)
+				if len(neighbors) != 1 || c.Map.Room(neighbors[0].To).Role != dungeon.RoleCombat {
+					t.Fatal("altar link after install", room.ID)
+				}
+			}
+		}
+		if altars != 3 {
+			t.Fatal("missing altars", altars)
+		}
 		t.Log("map bytes", len(raw))
 		return c
 	}

@@ -25,8 +25,9 @@ func (w *World) swing(p *Player, damage float32) {
 	if p.Upgrades.Basic("Rare") && advance(&p.BasicProgress.Rare, config.SwordCritEvery) {
 		damage *= config.SwordCrit
 	}
+	bonus := w.swingBonus(p, len(targets))
 	for _, e := range targets {
-		w.damageEnemy(e, basicDamage(e, damage, p.bonus(protocol.Feather), p.bonus(protocol.Fang), p.bonus(protocol.HunterTip)), p.ID)
+		w.damageEnemy(e, basicDamage(e, damage, p.bonus(protocol.Feather)+bonus, p.bonus(protocol.Fang), p.bonus(protocol.HunterTip)), p.ID)
 		if e.Dead && p.AvatarUntil > w.Time && p.AvatarExtensions < config.AvatarExtensionLimit && p.Upgrades[protocol.Upgrade{Ability: protocol.Avatar, Rarity: "Legendary"}] {
 			p.AvatarUntil++
 			p.AvatarExtensions++

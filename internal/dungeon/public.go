@@ -12,7 +12,7 @@ import (
 	"dungeonforge/internal/protocol"
 )
 
-const SchemaVersion = 1
+const SchemaVersion = 2
 const MaxTorches = 96
 
 // Four cardinal neighbors per room, two endpoints per edge and at most

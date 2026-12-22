@@ -83,6 +83,9 @@ func CheckMaze(l Layout) (MazeStats, error) {
 		return s, err
 	}
 	start := d.Room(d.FindRoom(d.Start))
+	if err := checkAltars(d); err != nil {
+		return s, err
+	}
 	if d.MazeCurse(1) == nil {
 		return s, fmt.Errorf("missing optional combat leaf")
 	}

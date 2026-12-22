@@ -1,0 +1,83 @@
+package render
+
+import (
+	p "dungeonforge/internal/protocol"
+	"fmt"
+	rl "github.com/gen2brain/raylib-go/raylib"
+)
+
+type altarWindow struct {
+	state    p.Awakening
+	selected int
+}
+
+func altarText(en, ru string) string {
+	if russian {
+		return ru
+	}
+	return en
+}
+func passiveTitle(v p.Passive) string {
+	if v.ID == "" {
+		return altarText("None", "Нет")
+	}
+	return passiveName(v.ID) + "   " + [...]string{"", "I", "II", "III"}[v.Level]
+}
+
+func (r *Renderer) OpenAltar(h p.PlayerState) { r.altar = altarWindow{state: *h.Awakening} }
+func (r *Renderer) CloseAltar()               { r.altar = altarWindow{} }
+func (r *Renderer) AltarOpen(s p.Snapshot, h p.PlayerState) bool {
+	if r.altar.state.Offer.Room == "" || r.runID != s.RunID || r.Interaction(s, h) != p.ActionAwaken || *h.Awakening != r.altar.state {
+		r.CloseAltar()
+		return false
+	}
+	return true
+}
+func (r *Renderer) DrawAltar(send func(p.Action)) {
+	a := &r.altar
+	x, y := int32(rl.GetScreenWidth()/2), int32(rl.GetScreenHeight()/2)-202
+	panel(x-374, y, 748, 404, gold)
+	centerText(altarText("AWAKENING ALTAR", "АЛТАРЬ ПРОБУЖДЕНИЯ"), x, y+14, 26, gold)
+	current := a.state.Current
+	centerText(altarText("Current", "Сейчас")+"   /   "+passiveTitle(current), x, y+52, 19, white)
+	if current.ID != "" {
+		fitDescription(passiveDescription(current), x, y+78, 700, 16, 42)
+	} else {
+		centerText(altarText("One personal choice per altar", "Один личный выбор у каждого алтаря"), x, y+86, 17, mist)
+	}
+	for i, v := range a.state.Options {
+		left := x - 357 + int32(i)*242
+		hot := over(left, y+130, 230, 106)
+		if rl.IsKeyPressed(rl.KeyOne+int32(i)) || hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft) {
+			a.selected = i
+		}
+		tint := uiBronze
+		if hot {
+			tint = mist
+		}
+		if i == a.selected {
+			tint = gold
+		}
+		panel(left, y+130, 230, 106, tint)
+		action := altarText("Choose", "Выбрать")
+		if current.ID == v.ID {
+			action = altarText("Upgrade", "Улучшить")
+		} else if current.ID != "" {
+			action = altarText("Replace", "Заменить")
+		}
+		centerText(fmt.Sprintf("%d   /   %s", i+1, action), left+115, y+148, 17, tint)
+		rewardLine(passiveTitle(v), left+115, y+189, 216, 20, white)
+	}
+	selected := a.state.Options[a.selected]
+	fitDescription(passiveDescription(selected), x, y+260, 690, 20, 74)
+	if button(x-228, y+342, 205, 42, altarText("Esc   Close", "Esc   Закрыть"), false) {
+		r.CloseAltar()
+		return
+	}
+	if button(x+23, y+342, 205, 42, altarText("Enter   Confirm", "Enter   Принять"), true) || rl.IsKeyPressed(rl.KeyEnter) {
+		c := a.state.Offer
+		c.ID = selected.ID
+		r.CloseAltar()
+		send(p.Action{Kind: p.ActionAwaken, Awakening: c})
+	}
+}

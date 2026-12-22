@@ -546,6 +546,7 @@ func personalSnapshot(s protocol.Snapshot, id protocol.EntityID) protocol.Snapsh
 			s.Players[i].Used = nil
 			s.Players[i].RewardHistory = nil
 			s.Players[i].Relics = nil
+			s.Players[i].Awakening = nil
 		}
 	}
 	return s

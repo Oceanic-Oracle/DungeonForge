@@ -84,6 +84,7 @@ func (w *World) rewardCombat(room *d.Room) {
 		w.combatClears++
 	}
 	for hero := range w.participants {
+		hero.passive = passiveCombat{}
 		hero.sealUsed = false
 		hero.spursUntil = 0
 	}

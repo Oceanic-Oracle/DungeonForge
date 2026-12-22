@@ -17,6 +17,7 @@ const (
 	RoleStart  RoomRole = "start"
 	RoleCombat RoomRole = "combat"
 	RoleRest   RoomRole = "rest"
+	RoleAltar  RoomRole = "altar"
 	RoleFinal  RoomRole = "final"
 )
 
@@ -55,7 +56,7 @@ func (d *Dungeon) validateGraph(public bool) error {
 				return fmt.Errorf("multiple final rooms")
 			}
 			final = r
-		case RoleRest, RoleCombat:
+		case RoleRest, RoleCombat, RoleAltar:
 		default:
 			return fmt.Errorf("room %q: unknown role %q", r.ID, r.Role)
 		}

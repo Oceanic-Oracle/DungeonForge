@@ -18,7 +18,7 @@ const (
 
 // Irregular chamfered flagstones. The dark bed under them remains visible
 // in the joints; all the stones in a room share one GPU mesh.
-func paving(bounds dungeon.Rect, variant int) rl.Mesh {
+func paving(bounds dungeon.Rect, variant int, seal bool) rl.Mesh {
 	var b sculpture
 	rng := rand.New(rand.NewSource(int64(variant + 41)))
 	width, depth := bounds.Max.X-bounds.Min.X, bounds.Max.Y-bounds.Min.Y
@@ -69,7 +69,7 @@ func paving(bounds dungeon.Rect, variant int) rl.Mesh {
 			left = right
 		}
 	}
-	if width > 6 {
+	if seal && width > 6 {
 		// Inlaid chapter seals, with a different number of rays in each hall.
 		radius := min(width, depth) * .222
 		for _, r := range []float32{radius, radius - .095, radius - .33, radius * .57} {

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"dungeonforge/internal/dungeon"
 	p "dungeonforge/internal/protocol"
 )
 
@@ -51,7 +52,7 @@ func TestMazeStudyRepeat(t *testing.T) {
 				t.Fatal("not adjacent", id)
 			}
 		}
-		if i == 3 && (len(j.choices) != 12 || j.fights != len(m.edges)-14) {
+		if i == 3 && (len(j.choices) != 12 || j.fights != len(m.edges)-17 || !slices.Contains(j.path, "altar1") || !slices.Contains(j.path, "altar2") || !slices.Contains(j.path, "altar3")) {
 			t.Fatal("incomplete tour", j)
 		}
 	}
@@ -120,7 +121,7 @@ func TestMazeStudyRemaining(t *testing.T) {
 		visited[v] = true
 		if m.springs[v] != "" {
 			choices++
-		} else if choices >= x.third {
+		} else if choices >= x.third && (*dungeon.Dungeon)(&m.layout).Room(v).Combat() {
 			left++
 		}
 	}

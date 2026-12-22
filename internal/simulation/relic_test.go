@@ -435,6 +435,68 @@ func TestRelicCombatBonuses(t *testing.T) {
 	}
 }
 
+func TestSealEnemyHit(t *testing.T) {
+	for _, tc := range []struct {
+		name                      string
+		temporaryHP, damage, loss float32
+	}{
+		{"invulnerable", 0, 10, 0},
+		{"fully absorbed", 10, 10, 0},
+		{"partially absorbed", 10, 20, 6},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, h := newTestWorld(t, p.Guardian)
+			w.participants = map[*Player]bool{h: true}
+			h.Relics.Slots[0] = p.StoneSeal
+			h.Relics.Best[p.StoneSeal] = 3
+			if tc.temporaryHP > 0 {
+				h.AvatarUntil = w.Time + 1
+				h.TemporaryHP = tc.temporaryHP
+			} else {
+				h.InvulnerableUntil = w.Time + 1
+			}
+
+			const attacker p.EntityID = 42
+			var losses []float32
+			w.onEnemyHit = func(source, target p.EntityID, loss float32) {
+				if source != attacker || target != h.ID {
+					t.Errorf("hit from %d to %d, want %d to %d", source, target, attacker, h.ID)
+				}
+				losses = append(losses, loss)
+			}
+			hit := func(damage, wantLoss float32) {
+				t.Helper()
+				losses = nil
+				before := h.Resources.HP
+				w.enemyHit(attacker, h, damage)
+				if loss := before - h.Resources.HP; loss != wantLoss {
+					t.Errorf("lost %g HP, want %g", loss, wantLoss)
+				}
+				var want []float32
+				if wantLoss > 0 {
+					want = []float32{wantLoss}
+				}
+				if !slices.Equal(losses, want) {
+					t.Errorf("onEnemyHit losses %v, want %v", losses, want)
+				}
+			}
+
+			hit(tc.damage, tc.loss)
+			if h.TemporaryHP != 0 || h.sealUsed != (tc.loss > 0) {
+				t.Errorf("temporary HP %g, sealUsed %t", h.TemporaryHP, h.sealUsed)
+			}
+			w.Time++
+			if tc.loss == 0 {
+				hit(10, 6)
+			}
+			if !h.sealUsed {
+				t.Error("seal unused after HP loss")
+			}
+			hit(10, 10)
+		})
+	}
+}
+
 func TestSealKingPhases(t *testing.T) {
 	w := kingArena(t, p.Guardian)
 	h := w.Players[1]

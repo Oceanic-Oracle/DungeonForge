@@ -12,6 +12,8 @@ import (
 
 type trainingSession struct {
 	p.TrainingState
+	altarUsed bool
+	altarRevision int
 	curse  string
 	before *Player
 	fallen bool
@@ -28,6 +30,7 @@ func (w *World) EnableTraining(curse string) {
 
 func trainingCopy(hero *Player) *Player {
 	q := &Player{
+		awakening: p.Awakening{Current:hero.awakening.Current},
 		BasicProgress: hero.BasicProgress, EmpoweredArrow: hero.EmpoweredArrow,
 		Name: hero.Name, Class: hero.Class, Level: hero.Level,
 		Position: hero.Position, Aim: hero.Aim, RoomID: hero.RoomID, Resources: hero.Resources,
@@ -50,6 +53,8 @@ func (w *World) resetTraining(hero *Player, cmd string, class p.ClassID) error {
 	next.EnableTraining(t.curse)
 	next.practice.TrainingState = t.TrainingState
 	next.practice.Epoch++
+	next.practice.altarRevision = t.altarRevision+1
+	next.practice.altarUsed = t.altarUsed && cmd != "center"
 	if cmd == "reset" || cmd == "class" {
 		if cmd == "reset" {
 			class = hero.Class
@@ -120,6 +125,17 @@ func (w *World) trainingAction(hero *Player, a p.Action) error {
 	skills := config.UpgradeableSkills[hero.Class]
 	all := append([]p.SkillID{p.BasicAttack, p.Dash}, skills...)
 	switch a.Command {
+	case "passive", "unpassive":
+		v:=a.Passive
+		if hero.Resources.HP<=0 || w.Defeat || w.Victory || hero.Offer.Token!=0 || w.Dungeon.FindRoom(hero.Position)!="hub" {
+			return invalid
+		}
+		if a.Command=="passive" {
+			if v.Level<1 || v.Level>3 || !slices.Contains(config.Passives[hero.Class],v.ID) {return invalid}
+		} else if v!=(p.Passive{}) {return invalid}
+		hero.awakening.Current=v
+		hero.passive=passiveCombat{}
+		t.altarRevision++
 	case "class":
 		return w.resetTraining(hero, "class", a.Class)
 	case "boss":
@@ -218,6 +234,7 @@ func (w *World) addTrainee(hero *Player, pos p.Vec2, dead bool) {
 	q.ID = id
 	q.Name = fmt.Sprintf("Ally %d", id)
 	q.Class = class
+	q.awakening=p.Awakening{}
 	q.Position = pos
 	q.Dead = dead
 	q.Resources = p.Resources{MaxHP: 100, HP: float32(20 + len(w.practice.allies)*20)}
@@ -274,6 +291,7 @@ func (w *World) leaveYard() {
 		}
 		if hero.RoomID != "yard" {
 			if len(t.allies) > 0 && w.Dungeon.Room("yard").Visited {
+				hero.passive=passiveCombat{}
 				w.Dungeon.Room("yard").Visited = false
 			}
 			for key, e := range w.Enemies {

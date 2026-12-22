@@ -50,6 +50,7 @@ func (w *World) releaseShot(p *Player, damage float32) {
 	}
 	primary := func(kind protocol.ProjectileKind, dmg float32) *Projectile {
 		shot := shoot(kind, aim, dmg)
+		shot.directBasic = true
 		shot.tip = p.bonus(protocol.HunterTip)
 		shot.feather, shot.fang = p.bonus(protocol.Feather), p.bonus(protocol.Fang)
 		return shot

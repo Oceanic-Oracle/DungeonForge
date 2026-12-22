@@ -73,6 +73,7 @@ func roomName(s string) string {
 }
 
 var englishRooms = map[string]string{
+	"Алтарь пробуждения":      "Awakening Altar",
 	"Центр":                   "Hub",
 	"Моргрейв":                "Morgrave",
 	"Фонтан":                  "Fountain",

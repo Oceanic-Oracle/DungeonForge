@@ -165,6 +165,9 @@ func (r *Renderer) drawRemains(s p.Snapshot, eye p.Vec2) {
 			mask.set(segments)
 		}
 		for _, part := range r.scenes[room.Bounds].parts {
+			if room.Role == d.RoleAltar && part.at.Distance(room.Bounds.Center()) < altarRadius+.8 {
+				continue
+			}
 			if part.at.Distance(eye) > 22 {
 				continue
 			}

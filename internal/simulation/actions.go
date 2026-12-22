@@ -43,6 +43,8 @@ func (w *World) ApplyAction(id protocol.EntityID, action protocol.Action) error 
 	}
 	var err error
 	switch action.Kind {
+	case protocol.ActionAwaken:
+		err = w.awaken(p, action.Awakening)
 	case protocol.ActionClaim:
 		err = w.claim(p, action)
 	case protocol.ActionImproveRelic:
@@ -127,6 +129,7 @@ func (w *World) dash(p *Player) error {
 		p.SlowUntil, p.RootedUntil = 0, 0
 	}
 	w.applyDash(p, path)
+	w.passiveDash(p)
 	p.Position = path[len(path)-1]
 	w.DashEffects = append(w.DashEffects, protocol.DashEffect{EntityID: p.ID, From: path[0], To: p.Position, StartTick: w.Tick, Teleport: cleanse && p.Class == protocol.Cleric})
 	p.RoomID = w.Dungeon.FindRoom(p.Position)
@@ -190,13 +193,16 @@ func (w *World) cast(p *Player, a protocol.Action) error {
 		if target == nil {
 			return fmt.Errorf("no injured ally in range")
 		}
-		target.Resources.HP = min(target.Resources.MaxHP, target.Resources.HP+ability.Healing)
+		restored := w.healSpell(p, target, ability.Healing)
 		if ability.Cleanse {
 			target.RootedUntil, target.SlowUntil = 0, 0
 		}
 		if ability.Legendary && second != nil {
-			second.Resources.HP = min(second.Resources.MaxHP, second.Resources.HP+ability.Healing/2)
+			restored = max(restored, w.healSpell(p, second, ability.Healing/2))
 			w.applySkillStats(p, skill, dir, second.Position, ability)
+		}
+		if restored >= 1 && w.passive(p, config.Blessing) > 0 {
+			p.passive.until = w.Time + config.BlessingWindow
 		}
 		point = target.Position
 	}
