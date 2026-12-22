@@ -89,7 +89,7 @@ func (w *World) claim(hero *Player, a p.Action) error {
 		return fmt.Errorf("expired chest offer")
 	}
 	if r.Best[drop.Kind] == 0 {
-		if a.Choice < 0 || a.Choice >= len(r.Slots) {
+		if a.Choice < 0 || a.Choice >= len(r.Slots) || r.Slots[a.Choice] != 0 && slices.Contains(r.Slots[:], 0) {
 			return fmt.Errorf("invalid relic slot")
 		}
 	} else if a.Choice != -1 {

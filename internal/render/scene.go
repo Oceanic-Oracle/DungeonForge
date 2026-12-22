@@ -23,28 +23,30 @@ var (
 )
 
 type Renderer struct {
-	outline         wardOutline
-	flames          flameBatch
-	HideInteraction bool
-	dealVisible     bool
-	effects         skillFrame
-	scenes          map[dungeon.Rect]battleScene
-	remains         [2][3]rl.Mesh
-	altar           altarWindow
-	chest           chestArt
-	awakening       awakeningArt
-	rats            ratChorus
-	chart           chartCamera
-	Run             protocol.Welcome
-	runID           uint64
-	exploration     *exploration
-	ghost           bool
-	reward          rewardSelection
-	backdrop        rewardBackdrop
-	gates           gateSet
-	traps           [2]rl.Mesh
-	geometry        *PrimitiveGeometry
-	stylized        *StylizedScene
+	outline            wardOutline
+	flames             flameBatch
+	HideInteraction    bool
+	HideRunDialogs     bool
+	WaitingWithoutCopy bool
+	dealVisible        bool
+	effects            skillFrame
+	scenes             map[dungeon.Rect]battleScene
+	remains            [2][3]rl.Mesh
+	altar              altarWindow
+	chest              chestArt
+	awakening          awakeningArt
+	rats               ratChorus
+	chart              chartCamera
+	Run                protocol.Welcome
+	runID              uint64
+	exploration        *exploration
+	ghost              bool
+	reward             rewardSelection
+	backdrop           rewardBackdrop
+	gates              gateSet
+	traps              [2]rl.Mesh
+	geometry           *PrimitiveGeometry
+	stylized           *StylizedScene
 	// Retain the GPU resources across quality switches. Only the active
 	// scene is exposed through stylized to the drawing code.
 	parked3D            *StylizedScene
@@ -150,17 +152,24 @@ func (r *Renderer) InstallMap(run uint64, d *dungeon.Dungeon) {
 		}
 	}
 }
+func (r *Renderer) OverHotbar() bool {
+	return rl.CheckCollisionPointRec(rl.GetMousePosition(), abilityPanel())
+}
+func (r *Renderer) ResetRunWindows() {
+	r.CloseAltar()
+	r.chest = chestArt{base: r.chest.base, lid: r.chest.lid}
+	r.chart = chartCamera{}
+	r.reward = rewardSelection{}
+}
 func (r *Renderer) ResetSession() {
 	r.effects = skillFrame{}
 	r.flames.items = r.flames.items[:0]
 	r.flames.releaseTrails()
-	r.chest = chestArt{base: r.chest.base, lid: r.chest.lid}
+	r.ResetRunWindows()
 	r.rats.stop()
 	if r.geometry != nil {
 		r.geometry.poses = nil
 	}
-	r.chart = chartCamera{}
-	r.reward = rewardSelection{}
 	r.interpolation = view.NewInterpolator()
 	r.cameraInitialized = false
 	r.altarShift = rl.Vector3{}
@@ -251,6 +260,7 @@ func (r *Renderer) UpdateCamera(snapshot protocol.Snapshot, localID protocol.Ent
 	if !ok {
 		return
 	}
+	local = spectator(snapshot, local)
 	target := worldPosition(local.Position, 0)
 	if !r.cameraInitialized {
 		r.cameraTarget = target
@@ -433,7 +443,7 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 		r.stylized.DrawHitAccents(snapshot)
 		r.stylized.DrawParticles()
 	}
-	if !modal && r.chest.room == "" {
+	if !modal && r.chest.room == "" && !local.Dead && !snapshot.Victory && !snapshot.Defeat {
 		r.drawAim(aim)
 	}
 	rl.EndMode3D()
@@ -443,7 +453,7 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	if modal {
 		r.backdrop.end()
 	}
-	if choosing {
+	if choosing && !r.HideRunDialogs {
 		r.drawUpgrade(local)
 	} else if !modal {
 		r.drawHealthBars(snapshot)

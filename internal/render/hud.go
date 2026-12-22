@@ -6,8 +6,8 @@ import (
 
 	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
-	"dungeonforge/internal/render/view"
 	rl "github.com/gen2brain/raylib-go/raylib"
+	"strings"
 )
 
 func bar(x, y, width, height int32, value, maximum float32, tint color.RGBA) {
@@ -119,61 +119,82 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 		return
 	}
 	resources := local.Resources
-	panel(15, 15, 300, 88, uiBronze)
-	drawText(fmt.Sprintf(Text("%s  %s  Level %d"), local.Name, Text(config.Classes[local.Class].Name), local.Level), 25, 21, 18, gold)
-	bar(25, 48, 270, 20, resources.HP, resources.MaxHP, color.RGBA{R: 190, G: 50, B: 50, A: 255})
+	choicePanel(15, 15, 300, 88, uiBronze)
+	rewardLine(fmt.Sprintf(Text("%s  %s  Level %d"), local.Name, Text(config.Classes[local.Class].Name), local.Level), 165, 22, 276, 18, gold)
+	hpWidth := int32(270)
+	if local.TemporaryHP > 0 {
+		hpWidth = 190
+	}
+	bar(25, 48, hpWidth, 20, resources.HP, resources.MaxHP, color.RGBA{R: 190, G: 50, B: 50, A: 255})
 	drawText(fmt.Sprintf(Text("HP %.0f / %.0f"), resources.HP, resources.MaxHP), 30, 50, 16, white)
 	if resources.MaxMana > 0 {
-		bar(25, 76, 270, 18, resources.Mana, resources.MaxMana, color.RGBA{R: 55, G: 105, B: 220, A: 255})
+		manaWidth := int32(270)
+		if resources.MaxOrdinary > 0 {
+			manaWidth = 132
+		}
+		bar(25, 76, manaWidth, 18, resources.Mana, resources.MaxMana, color.RGBA{R: 55, G: 105, B: 220, A: 255})
 		drawText(fmt.Sprintf(Text("Mana %.0f / %.0f"), resources.Mana, resources.MaxMana), 30, 77, 15, white)
-	} else {
-		drawText(Text("Ability cells are shown in the hotbar"), 25, 78, 16, white)
+	}
+	if resources.MaxOrdinary > 0 {
+		mid, width := int32(160), int32(265)
+		if resources.MaxMana > 0 {
+			mid, width = 229, 134
+		}
+		rewardLine(fmt.Sprintf(altarText("Cells %d/%d   Heavy %d/%d", "Ячейки %d/%d   Тяжёлые %d/%d"), resources.Ordinary, resources.MaxOrdinary, resources.Heavy, resources.MaxHeavy), mid, 76, width, 16, white)
 	}
 	if local.TemporaryHP > 0 {
-		drawText(fmt.Sprintf("+%.0f HP", local.TemporaryHP), 325, 48, 18, gold)
+		panel(218, 47, 78, 22, gold)
+		rewardLine(fmt.Sprintf("+%.0f HP", local.TemporaryHP), 257, 49, 72, 16, gold)
 	}
-	partyY := 120
-	if r.Run.Mode == "generated" || r.Run.Mode == "maze" {
-		label := fmt.Sprintf("Seed %d", r.Run.Seed)
-		if r.Run.Fallback && r.Run.Mode == "maze" {
-			label += " (Maze fallback)"
-		} else if r.Run.Fallback {
-			label += " (Standard fallback)"
-		}
-		drawText(label, 22, 110, 15, gold)
+	partyY := 112
+	if label := runSeed(r.Run, snapshot.WaitingHost != 0 && !r.WaitingWithoutCopy); label != "" {
+		rewardLine(label, 165, 108, 296, 15, gold)
 		partyY += 20
 	}
 	for _, player := range snapshot.Players {
 		if player.ID == localID {
 			continue
 		}
-		drawText(fmt.Sprintf("%s (%s)", player.Name, Text(config.Classes[player.Class].Name)), 22, int32(partyY), 17, classColor(player.Class))
+		rewardLine(fmt.Sprintf("%s (%s)", player.Name, Text(config.Classes[player.Class].Name)), 132, int32(partyY), 220, 17, white)
 		bar(22, int32(partyY+22), 220, 13, player.Resources.HP, player.Resources.MaxHP, color.RGBA{R: 65, G: 170, B: 75, A: 255})
 		if player.Dead {
 			drawText(Text("DEAD"), 250, int32(partyY+18), 15, color.RGBA{R: 230, G: 70, B: 60, A: 255})
 		}
-		partyY += 50
+		partyY += 42
 	}
 	if snapshot.WaitingHost == 0 {
-		if !snapshot.Victory {
-			r.drawAbilities(local)
+		if !snapshot.Victory && !snapshot.Defeat && !local.Dead {
+			r.drawAbilities(local, frameTime(snapshot))
+			drawConditions(local, frameTime(snapshot))
 		}
 		if !snapshot.Defeat && !snapshot.Victory {
 			hint := Text("M - Map")
 			drawText(hint, int32(rl.GetScreenWidth())-34-textWidth(hint, 17), 64, 17, mist)
 		}
 	}
-	messageY := int32(rl.GetScreenHeight()) - 230
-	for index := len(messages) - 1; index >= 0 && index >= len(messages)-5; index-- {
-		drawText(eventText(messages[index]), 20, messageY, 18, white)
-		messageY -= 22
+	messageY := int32(abilityPanel().Y) - 26
+	if !local.Dead && !snapshot.Defeat && !snapshot.Victory && snapshot.WaitingHost == 0 {
+		for index := len(messages) - 1; index >= 0 && index >= len(messages)-3; index-- {
+			width := min(436, int32(rl.GetScreenWidth()/2)-165)
+			msg := runNotice(messages[index])
+			height := int32(22)
+			if textWidth(msg, 13) > width-10 {
+				height = 36
+			}
+			if messageY-height < 290 {
+				break
+			}
+			panel(12, messageY+20-height, width, height, uiBronze)
+			fitDescription(msg, 12+width/2, messageY+22-height, width-10, 15, height-2)
+			messageY -= height + 2
+		}
 	}
 	if status != "" {
 		centerText(Text(status), int32(rl.GetScreenWidth()/2), 110, 16, gold)
 	}
-	if text := visitedRoomLabel(snapshot, local.RoomID); snapshot.King != nil {
+	if text := visitedRoomLabel(snapshot, spectator(snapshot, local).RoomID); snapshot.King != nil {
 		kingBar(snapshot)
-		r.ritualHUD(snapshot, local)
+		r.ritualHUD(snapshot, spectator(snapshot, local))
 	} else if text != "" {
 		w := textWidth(text, 18) + 36
 		x := int32(rl.GetScreenWidth()) - w - 16
@@ -181,24 +202,36 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 		centerText(text, x+w/2, 28, 18, gold)
 	}
 	if snapshot.WaitingForReward && !local.Dead {
-		centerText(Text("Waiting for a teammate to choose a reward before combat."), int32(rl.GetScreenWidth()/2), 158, 18, gold)
+		rewardLine(Text("Waiting for a teammate to choose a reward before combat."), int32(rl.GetScreenWidth()/2)+125, 158, int32(rl.GetScreenWidth())-300, 18, gold)
 	} else if local.Offer.Token != 0 && !local.Dead && !snapshot.Victory && !snapshot.Defeat {
 		centerText(Text("Reward saved until combat ends."), int32(rl.GetScreenWidth()/2), 130, 18, gold)
 	}
-	cx, cy := int32(rl.GetScreenWidth()/2), int32(rl.GetScreenHeight()/2)
+	cx := int32(rl.GetScreenWidth() / 2)
+	if r.HideRunDialogs {
+		return
+	}
 	if snapshot.Defeat {
-		panel(cx-280, cy-65, 560, 130, gold)
-		centerText(Text("RUN OVER"), cx, cy-39, 32, gold)
-		centerText(Text("Esc - leave and start a new run"), cx, cy+12, 20, white)
-	} else if local.Dead {
-		rl.DrawRectangle(0, 0, int32(rl.GetScreenWidth()), int32(rl.GetScreenHeight()), color.RGBA{A: 100})
-		centerText(Text("YOU DIED"), cx, cy-50, 48, color.RGBA{R: 220, G: 60, B: 55, A: 255})
-		centerText(Text("Wait for the first visit to a fountain."), cx, cy+15, 20, white)
+		drawOutcome(false)
+	} else if local.Dead && !snapshot.Victory {
+		y := int32(rl.GetScreenHeight()) - 90
+		choicePanel(cx-340, y, 680, 76, uiBronze)
+		target := spectator(snapshot, local)
+		title := Text("YOU DIED")
+		if !target.Dead {
+			title += altarText("    /    Watching ", "    /    Наблюдение за игроком ") + target.Name
+		}
+		rewardLine(title, cx, y+11, 650, 21, gold)
+		rewardLine(Text("Wait for the first visit to a fountain."), cx, y+40, 650, 18, white)
 	}
 	if v := local.Relics; v != nil && len(v.History) > 0 && snapshot.Tick < v.LastTick+4*protocol.TickRate && !snapshot.Defeat && !snapshot.Victory {
 		toastX := max(cx, 496)
 		panel(toastX-172, 85, 344, 40, gold)
-		rewardLine(relicResult(v.History[len(v.History)-1]), toastX, 95, 330, 19, gold)
+		d := v.History[len(v.History)-1]
+		relicIcon(d.Kind, toastX-150, 105, .8)
+		if d.ShardDelta != 0 {
+			relicIcon(shardIcon, toastX+150, 105, .65)
+		}
+		rewardLine(relicResult(d), toastX, 95, 262, 19, gold)
 	}
 	if snapshot.Victory {
 		for _, e := range snapshot.Enemies {
@@ -207,104 +240,90 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 				return
 			}
 		}
-		panel(cx-330, cy-80, 660, 160, gold)
-		centerText(Text("DUNGEON COMPLETED"), cx, cy-44, 38, clericColor)
-		centerText(Text("The group is victorious. Esc opens the exit menu."), cx, cy+22, 20, white)
+		drawOutcome(true)
 	}
 }
-func (r *Renderer) drawAbilities(local protocol.PlayerState) {
+func runNotice(msg string) string {
+	text := eventText(msg)
+	if strings.HasSuffix(msg, " gained a level") {
+		return text + altarText("   /   I   Build", "   /   I   Сборка")
+	}
+	if strings.HasSuffix(msg, " revived at the fountain") {
+		return text + altarText("   /   M   Map", "   /   M   Карта")
+	}
+	return text
+}
 
-	slots := []protocol.AbilitySlot{protocol.SlotQ, protocol.SlotE, protocol.SlotR}
-	cx := int32(rl.GetScreenWidth() / 2)
-	y := int32(rl.GetScreenHeight()) - 114
-	rect := abilityPanel()
-	panel(int32(rect.X), int32(rect.Y), int32(rect.Width), int32(rect.Height), uiBronze)
-
-	for index := -1; index < 4; index++ {
-		x := cx - 176 + int32(index)*120
-		isDash := index == len(slots)
-		key, label := "SPACE", Text("Dash")
-		icon := 3
-		var cost string
-		cooldown := local.DashCooldown
-		var lines []string
-		if index < 0 {
-			key, label, icon, cooldown = Text("LMB"), Text("Attack"), 5, local.AttackCooldown
-			cost, lines = basicTooltip(local)
-		} else if isDash {
-			cost, lines = dashTooltip(local)
-		} else {
-			slot := slots[index]
-			a := view.Assigned(local, slot)
-			key, label = string(slot), Text(a.Name)
-			cost = skillCost(a)
-			icon = skillIcon[local.Skills[slot]]
-			lines = skillTooltip(local, local.Skills[slot], a)
-			if a.Name == "" {
-				icon = -1
-				label = Text("Empty")
-				lines = []string{Text("Find a skill at a fountain.")}
-				cost = ""
-			}
-			if a.Ordinary > 0 || a.Heavy > 0 {
-				cells, maximum := local.Resources.Ordinary, local.Resources.MaxOrdinary
-				if a.Heavy > 0 {
-					cells, maximum = local.Resources.Heavy, local.Resources.MaxHeavy
-				}
-				cost = fmt.Sprintf(Text("Cells %d/%d"), cells, maximum)
-			}
-			cooldown = local.Cooldowns[slot]
-
-		}
-		hot := over(x, y, 112, 90)
-		edge := uiBronze
-		if hot {
-			edge = gold
-		}
-		panel(x, y, 112, 90, edge)
-		tint := classColor(local.Class)
-		if isDash {
-			tint = mist
-		}
-		if icon < 0 {
-			tint = uiBronze
-		}
-		iconX := x + 56
-		if isDash {
-			iconX += 12
-		}
-		rl.DrawCircle(iconX, y+26, 23, ink)
-		if icon >= 0 {
-			spellIcon(iconX, y+26, local.Class, icon, tint)
-		}
-		if cooldown > 0 {
-			rl.DrawRectangle(x+1, y+1, 110, 49, color.RGBA{5, 9, 16, 198})
-			centerText(fmt.Sprintf("%.1f", cooldown), iconX, y+15, 22, gold)
-		}
-		drawText(key, x+6, y+5, 12, gold)
-		fontSize := int32(16)
-		for fontSize > 9 && textWidth(label, fontSize) > 106 {
-			fontSize--
-		}
-		centerText(label, x+56, y+52, fontSize, white)
-		centerText(cost, x+56, y+72, 14, mist)
-		if hot {
-			width := int32(rl.GetScreenWidth()) - 40
-			size := int32(16)
-			var widest int32
-			for _, line := range lines {
-				for size > 10 && textWidth(line, size) > width-30 {
-					size--
-				}
-				widest = max(widest, textWidth(line, size))
-			}
-			width = min(width, widest+30)
-			height := int32(len(lines))*22 + 20
-			top := y - height - 22
-			panel(cx-width/2, top, width, height, gold)
-			for j, line := range lines {
-				centerText(line, cx, top+13+int32(j)*22, size, white)
+func spectator(s protocol.Snapshot, h protocol.PlayerState) protocol.PlayerState {
+	if h.Dead && !s.Defeat && !s.Victory {
+		for _, ally := range s.Players {
+			if !ally.Dead {
+				return ally
 			}
 		}
 	}
+	return h
+}
+
+func runSeed(run protocol.Welcome, copying bool) string {
+	if copying || run.Mode != "generated" && run.Mode != "maze" {
+		return ""
+	}
+	label := fmt.Sprintf("%s %d", Text("Seed"), run.Seed)
+	if run.Fallback {
+		if run.Mode == "maze" {
+			label += altarText("  /  Backup maze", "  /  Запасной лабиринт")
+		} else {
+			label += altarText("  /  Standard map", "  /  Стандартная карта")
+		}
+	}
+	return label
+}
+func drawConditions(h protocol.PlayerState, now float32) {
+	var danger, buffs []string
+	for _, v := range []struct {
+		end    float32
+		en, ru string
+		bad    bool
+	}{
+		{h.StunnedUntil, "Stun", "Оглушение", true}, {h.RootedUntil, "Root", "Сеть", true}, {h.SlowUntil, "Slow", "Замедление", true},
+		{h.ShieldUntil, "Shield", "Щит", false}, {h.HasteUntil, "Haste", "Ускорение", false}, {h.AvatarUntil, "Avatar", "Аватар", false}, {h.InvulnerableUntil, "Invulnerable", "Неуязвимость", false}, {h.ControlImmuneUntil, "Immune", "Иммунитет", false},
+	} {
+		if v.end <= now {
+			continue
+		}
+		label := fmt.Sprintf("%s %.1f", altarText(v.en, v.ru), v.end-now)
+		if v.bad {
+			danger = append(danger, label)
+		} else {
+			buffs = append(buffs, label)
+		}
+	}
+	for i, set := range [][]string{danger, buffs} {
+		if len(set) == 0 {
+			continue
+		}
+		tint := rgb(0xff9d83)
+		if i == 1 {
+			tint = rgb(0x7edbff)
+		}
+		label := strings.Join(set, "    ")
+		width := min(int32(rl.GetScreenWidth()/2)-165, textWidth(label, 16)+24)
+		x, y := int32(rl.GetScreenWidth())-width-14, int32(abilityPanel().Y)-29-int32(i)*28
+		panel(x, y, width, 25, tint)
+		rewardLine(label, x+width/2, y+4, width-10, 16, tint)
+	}
+}
+func drawOutcome(win bool) {
+	x, y := int32(rl.GetScreenWidth()/2), int32(rl.GetScreenHeight()/2)
+	title, hint, edge := Text("RUN OVER"), altarText("Esc opens the exit menu. Leave to start another run.", "Esc откроет меню выхода. Выйдите, чтобы начать новый забег."), rgb(0xf4977a)
+	if win {
+		title, hint, edge = Text("DUNGEON COMPLETED"), Text("The group is victorious. Esc opens the exit menu."), gold
+	}
+	choicePanel(x-327, y-94, 654, 188, edge)
+	rl.DrawRectangle(x-154, y-50, 308, 1, uiBronze)
+	rl.DrawPoly(rl.NewVector2(float32(x), float32(y-50)), 4, 12, 0, edge)
+	rl.DrawPoly(rl.NewVector2(float32(x), float32(y-50)), 4, 7, 0, ink)
+	rewardLine(title, x, y-24, 618, 36, edge)
+	rewardLine(hint, x, y+34, 610, 20, white)
 }

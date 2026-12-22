@@ -15,8 +15,6 @@ func RelicBonus(r *p.Relics, kind p.Relic) float32 {
 const (
 	SpursDuration     = 2
 	RelicUpgradeCost  = 3
-	RelicGoldLimit    = 5
-	RelicSilverLimit  = 12
 	FangHealthPercent = 30
 )
 

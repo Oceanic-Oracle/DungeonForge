@@ -1,0 +1,208 @@
+package render
+
+import (
+	"dungeonforge/internal/config"
+	p "dungeonforge/internal/protocol"
+	"fmt"
+	rl "github.com/gen2brain/raylib-go/raylib"
+	"image/color"
+	"strings"
+)
+
+var bone = rgb(0xf5e9d1)
+
+func caption(label string, x, y, width, size int32, c color.RGBA) {
+	r := []rune(strings.Join(strings.Fields(label), " "))
+	if len(r) > 128 {
+		r = append(r[:125], '.', '.', '.')
+	}
+	for size > 15 && textWidth(string(r), size) > width {
+		size--
+	}
+	if textWidth(string(r), size) > width {
+		for len(r) > 0 && textWidth(string(r)+"...", size) > width {
+			r = r[:len(r)-1]
+		}
+		r = append(r, '.', '.', '.')
+	}
+	centerText(string(r), x, y, size, c)
+}
+func ornament(x, y, half int32) {
+	rl.DrawRectangle(x-half, y, half*2, 1, uiBronze)
+	rl.DrawPoly(rl.Vector2{X: float32(x), Y: float32(y)}, 4, 8, 0, gold)
+	rl.DrawPoly(rl.Vector2{X: float32(x), Y: float32(y)}, 4, 4, 0, ink)
+}
+func heading(title string, x, y int32) {
+	centerText(title, x, y, 30, bone)
+	ornament(x, y+39, 144)
+}
+func action(x, y, w, h int32, label string, active, enabled bool) bool {
+	hot := enabled && over(x, y, w, h)
+	bg, fg := rgb(0x202934), bone
+	if active {
+		bg, fg = gold, ink
+	}
+	if hot {
+		bg, fg = rgb(0xffdf98), ink
+	}
+	if hot && rl.IsMouseButtonDown(rl.MouseButtonLeft) {
+		bg = uiBronze
+	}
+	if !enabled {
+		bg, fg = rgb(0x151b24), mist
+	}
+	rl.DrawRectangle(x, y, w, h, bg)
+	if active && enabled {
+		rl.DrawPoly(rl.Vector2{X: float32(x + 16), Y: float32(y + h/2)}, 4, 5, 0, fg)
+	}
+	caption(label, x+w/2, y+h/2-10, w-44, 20, fg)
+	return hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft)
+}
+
+// Heraldic busts share a helm and different crests, hoods and visors.
+func heroEmblem(x, y int32, id p.ClassID) {
+	c := classColor(id)
+	rl.DrawCircle(x, y, 35, ink)
+	rl.DrawCircleLines(x, y, 35, uiBronze)
+	rl.DrawEllipse(x, y+17, 30, 12, c)
+	rl.DrawPoly(rl.Vector2{X: float32(x), Y: float32(y)}, 6, 24, 30, c)
+	rl.DrawEllipse(x, y+3, 15, 18, ink)
+	switch id {
+	case p.Guardian:
+		rl.DrawRectangle(x-18, y-13, 36, 12, uiBronze)
+		rl.DrawRectangle(x-3, y-22, 6, 40, gold)
+		for i := int32(-2); i <= 2; i++ {
+			rl.DrawRectangle(x+i*5-1, y+7, 3, 10, c)
+		}
+	case p.Ranger:
+		rl.DrawPoly(rl.Vector2{X: float32(x), Y: float32(y - 15)}, 4, 14, 0, c)
+		rl.DrawRectangle(x-14, y+6, 28, 10, c)
+	case p.Cleric:
+		rl.DrawRectangle(x-2, y-29, 4, 23, gold)
+		rl.DrawRectangle(x-10, y-21, 20, 4, gold)
+	}
+	for _, dx := range []int32{-8, 8} {
+		rl.DrawRectangle(x+dx-3, y+1, 6, 2, gold)
+	}
+}
+
+func (m *Menu) ResetOverlay() {
+	m.inventory, m.direct, m.confirm, m.options, m.drag, m.Resume = false, false, false, false, false, false
+	m.ResetSkillSelection()
+	m.CancelRelicSelection()
+}
+func (m *Menu) OpenInventory(direct bool) { m.inventory = true; m.direct = direct }
+func (m *Menu) Back() {
+	switch {
+	case m.confirm:
+		m.confirm = false
+	case m.options:
+		m.options = false
+		m.drag = false
+	case m.previewRelic != 0 || m.selectedRelic != 0:
+		m.CancelRelicSelection()
+	case m.skillSelection != (slotSelection{}):
+		m.ResetSkillSelection()
+	case m.inventory && !m.direct:
+		m.inventory = false
+	default:
+		m.ResetOverlay()
+		m.Resume = true
+	}
+}
+func (m *Menu) InventoryVisible() bool { return m.inventory }
+func (m *Menu) InventoryKey() {
+	if m.options || m.confirm || m.InventoryBlocked && !m.inventory {
+		return
+	}
+	if m.inventory {
+		m.Back()
+	} else {
+		m.OpenInventory(false)
+	}
+}
+
+func (m *Menu) Overlay(hero p.PlayerState, send func(p.Action)) {
+	w, h := int32(rl.GetScreenWidth()), int32(rl.GetScreenHeight())
+	x, y := w/2, h/2
+	rl.DrawRectangle(0, 0, w, h, rl.Fade(ink, .88))
+	switch {
+	case m.options:
+		m.controls(true, x, y, 540)
+	case m.inventory:
+		width := min(960, w-40)
+		left := x - width/2
+		rl.DrawRectangle(left, y-242, width, 484, rgb(0x141c26))
+		drawText(altarText("Inventory", "Инвентарь"), left+20, y-233, 28, bone)
+		if action(left+width-180, y-236, 168, 38, "Esc  ·  "+Text("Back"), false, true) {
+			m.Back()
+			return
+		}
+		m.drawSkillPanel(hero, left, y-192, width, send)
+	case m.confirm:
+		heading(altarText("Leave lobby?", "Покинуть лобби?"), x, y-100)
+		if action(x-213, y, 207, 48, Text("Cancel"), true, true) {
+			m.confirm = false
+		}
+		if action(x+6, y, 207, 48, Text("Leave lobby"), false, true) {
+			m.Leave = true
+		}
+	default:
+		heading("DungeonForge", x, y-211)
+		for i, label := range []string{Text("Resume"), altarText("Inventory", "Инвентарь") + "   ·   I", Text("Settings"), Text("Leave lobby")} {
+			if i == 1 && m.InventoryBlocked {
+				reason := altarText("Inventory unavailable", "Инвентарь недоступен")
+				if hero.Dead {
+					reason = altarText("Unavailable while dead", "Недоступно после смерти")
+				}
+				if m.RunEnded {
+					reason = altarText("Run ended", "Забег завершён")
+				}
+				label = reason
+			}
+			if action(x-165, y-149+int32(i)*54, 330, 46, label, i == 0, i != 1 || !m.InventoryBlocked) {
+				switch i {
+				case 0:
+					m.Resume = true
+				case 1:
+					m.OpenInventory(false)
+				case 2:
+					m.options = true
+				case 3:
+					m.confirm = true
+				}
+				return
+			}
+		}
+		m.copySeed(x, y+86)
+		caption(Text("Online game  /  The world keeps moving"), x, y+149, 700, 19, gold)
+	}
+}
+
+func heroSummary(hero p.PlayerState, x, y, width int32) {
+	mid := x + width/2
+	heroEmblem(mid, y+56, hero.Class)
+	caption(Text(config.Classes[hero.Class].Name), mid, y+101, width, 23, bone)
+	caption(hero.Name, mid, y+131, width-16, 16, mist)
+	r := hero.Resources
+	centerText(fmt.Sprintf("HP  %.0f / %.0f", r.HP, r.MaxHP), mid, y+163, 17, bone)
+	centerText(fmt.Sprintf("%s  %.0f / %.0f", altarText("Mana", "Мана"), r.Mana, r.MaxMana), mid, y+185, 17, bone)
+	if r.MaxOrdinary > 0 {
+		caption(fmt.Sprintf("%s  %d/%d  ·  %d/%d", altarText("Charges", "Заряды"), r.Ordinary, r.MaxOrdinary, r.Heavy, r.MaxHeavy), mid, y+207, width-8, 16, bone)
+	}
+	ornament(mid, y+243, width/2-24)
+	title := altarText("Passive", "Пассивка")
+	desc := altarText("No passive yet", "Пассивка ещё не выбрана")
+	if a := hero.Awakening; a != nil && a.Current.ID != "" {
+		title = passiveTitle(a.Current)
+		desc = passiveDescription(a.Current)
+		if warning := passiveWarning(a.Current, hero.Skills); warning != "" {
+			desc = warning + ". " + desc
+		}
+	}
+	caption(title, mid, y+264, width-14, 18, gold)
+	fitDescription(desc, mid, y+295, width-22, 16, 104)
+}
+func CanOpenInventory(s p.Snapshot, hero p.PlayerState, present, choosing, deal bool) bool {
+	return present && !choosing && !deal && !hero.Dead && !s.Defeat && !s.Victory && s.WaitingHost == 0
+}

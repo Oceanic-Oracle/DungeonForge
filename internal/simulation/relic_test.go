@@ -10,8 +10,8 @@ import (
 )
 
 // Historical immediate-collection policy for balance reports only.
-func grantRelic(r *p.Relics, seed int64, id p.RoomID, prior int) {
-	receiveRelic(r, rollRelic(seed, id, prior), slices.Index(r.Slots[:], 0))
+func grantRelic(r *p.Relics, seed int64, id p.RoomID) {
+	receiveRelic(r, rollRelic(seed, id), slices.Index(r.Slots[:], 0))
 }
 
 func TestRelicRoute(t *testing.T) {
@@ -32,7 +32,7 @@ func TestRelicRoute(t *testing.T) {
 		t.Fatal(h.Relics)
 	}
 	r = h.Relics
-	if r.Slots != [3]p.Relic{p.Fang, p.Feather, p.AmberVessel} || r.Best[p.WindSpurs] != 2 {
+	if r.Slots != [3]p.Relic{p.Fang, p.Feather, p.AmberVessel} || r.Best[p.WindSpurs] != 1 {
 		t.Fatal(r)
 	}
 	if err := w.ApplyAction(1, p.Action{Kind: p.ActionEquip, Sequence: 1, Relic: p.WindSpurs, Choice: 1, RelicRevision: r.Revision}); err != nil {
@@ -44,22 +44,34 @@ func TestRelicRoute(t *testing.T) {
 }
 
 func TestRelicRanks(t *testing.T) {
-	for prior, want := range map[int]uint8{0: 3, 4: 3, 5: 2, 11: 2, 12: 1} {
-		var r p.Relics
-		grantRelic(&r, 15, "m01", prior)
-		if r.Best[p.Fang] != want || r.Slots[0] != p.Fang {
-			t.Fatal(prior, r)
-		}
-	}
 	var r p.Relics
-	for _, n := range []int{12, 5, 5, 12} {
-		grantRelic(&r, 15, "m01", n)
-	}
-	if r.Shards != 2 || r.History[1].ShardDelta != 0 || r.History[2].ShardDelta != 1 || r.History[3].ShardDelta != 1 {
-		t.Fatal(r)
-	}
-	if r.Slots != [3]p.Relic{p.Fang} || r.Best[p.Fang] != 2 || r.History[1].Previous != 1 || r.History[2].Previous != 2 || r.History[3].Previous != 2 {
-		t.Fatal(r)
+	for rank := uint8(1); rank <= 3; rank++ {
+		if rank == 1 {
+			grantRelic(&r, 15, "m01")
+		} else if !improveRelic(&r, p.Fang, config.RelicUpgradeCost) {
+			t.Fatal(r)
+		}
+		check := func(shards int, delta int) {
+			d := r.History[len(r.History)-1]
+			if len(r.History) != int(rank-1)*4+1+shards || d.Kind != p.Fang || d.ShardDelta != delta || r.Shards != shards || r.Best[p.Fang] != rank || r.Slots != [3]p.Relic{p.Fang} || config.RelicBonus(&r, p.Fang) != []float32{0, .08, .14, .20}[rank] {
+				t.Fatal(r)
+			}
+		}
+		delta := 0
+		if rank > 1 {
+			delta = -3
+		}
+		check(0, delta)
+		if d := r.History[len(r.History)-1]; d.Rank != rank || d.Previous != rank-1 || d.Equipped != (rank == 1) {
+			t.Fatal(d)
+		}
+		for i := 1; i <= 3; i++ {
+			grantRelic(&r, 15, "m01")
+			check(i, 1)
+			if d := r.History[len(r.History)-1]; d.Rank != 1 || d.Previous != rank {
+				t.Fatal(d)
+			}
+		}
 	}
 }
 
@@ -227,7 +239,7 @@ func TestRelicParticipants(t *testing.T) {
 	}
 	w.discoverFountain(w.Dungeon.Room("m02"))
 	collectNow(t, w, h)
-	if h.sealUsed || h.Relics.Shards != 2 || h.Dead || h.bonus(p.Fang) != .2 || w.combatClears != 1 {
+	if h.sealUsed || h.Relics.Shards != 2 || h.Dead || h.bonus(p.Fang) != .08 || w.combatClears != 1 {
 		t.Fatal("revive")
 	}
 	for _, room := range w.Dungeon.Rooms {
@@ -361,14 +373,14 @@ func TestRelicUpgrade(t *testing.T) {
 	}
 	a.RelicRevision = r.Revision
 	reject()
-	grantRelic(r, 15, "m01", 12)
+	grantRelic(r, 15, "m01")
 	if r.Shards != 5 || r.History[2].ShardDelta != 1 {
 		t.Fatal(r)
 	}
 	for k := p.StoneSeal; k < p.RelicCount; k++ {
 		r.Best[k] = 3
 	}
-	grantRelic(r, 15, "m01", 12)
+	grantRelic(r, 15, "m01")
 	if !r.Complete() || r.Shards != 5 || r.Revision != 5 || len(r.History) != 4 || r.History[3].ShardDelta != 0 {
 		t.Fatal(r)
 	}
@@ -524,4 +536,23 @@ func TestHunterTipPerTarget(t *testing.T) {
 	w.swing(h, 10)
 	checkValue(t, a.HP, 986)
 	checkValue(t, b.HP, 989)
+}
+
+func TestRelicRepeatsByLocation(t *testing.T) {
+	for k := p.Feather; k < p.RelicCount; k++ {
+		for rank := uint8(1); rank <= 3; rank++ {
+			for _, equipped := range []bool{false, true} {
+				var r p.Relics
+				r.Best[k] = rank
+				if equipped {
+					r.Slots[0] = k
+				}
+				before := r
+				receiveRelic(&r, p.RelicDrop{Kind: k, Rank: 1}, -1)
+				if r.Slots != before.Slots || r.Best != before.Best || r.Shards != 1 || r.Revision != 1 || len(r.History) != 1 || r.History[0].Previous != rank || r.History[0].ShardDelta != 1 {
+					t.Fatal(k, rank, equipped, r)
+				}
+			}
+		}
+	}
 }

@@ -320,7 +320,12 @@ func mazeRoutes(t *testing.T, class protocol.ClassID) {
 				expectedDrops++
 			}
 		}
-		if len(p.pending) != expectedDrops || expectedDrops == 0 || p.pending[0].Room != direct[0].ID || p.pending[0].Rank != 3 {
+		for _, drop := range p.pending {
+			if drop.Rank != 1 {
+				t.Fatal(drop)
+			}
+		}
+		if len(p.pending) != expectedDrops || expectedDrops == 0 || p.pending[0].Room != direct[0].ID {
 			t.Fatal("route rewards including returns and final", expectedDrops, p.Relics)
 		}
 		if branch.Visited != long {

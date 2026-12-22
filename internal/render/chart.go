@@ -79,7 +79,7 @@ func (r *Renderer) drawChart(c view.Chart) {
 	floor := color.RGBA{32, 66, 74, 255}
 	dark := color.RGBA{11, 20, 31, 255}
 	rl.DrawRectangle(0, 0, w, h, color.RGBA{5, 10, 16, 210})
-	panel(16, 16, w-32, h-32, uiBronze)
+	choicePanel(16, 16, w-32, h-32, uiBronze)
 	tr := func(en, ru string) string {
 		if russian {
 			return ru
@@ -116,7 +116,7 @@ func (r *Renderer) drawChart(c view.Chart) {
 		}
 	}
 	for _, l := range c.Links {
-		m.drawRect(l, mist, mist, 1)
+		m.drawRect(l, rgb(0x926b41), gold, 1)
 	}
 	for _, e := range c.Exits {
 		a, b := point(e.From), point(e.Tip)
@@ -150,6 +150,12 @@ func (r *Renderer) drawChart(c view.Chart) {
 			centerText("?", x, y-11, 21, gold)
 		case 5:
 			rl.DrawRectangle(x-8, y-2, 16, 4, red)
+		case 9:
+			rl.DrawRectangle(x-8, y-6, 16, 12, gold)
+			rl.DrawRectangle(x-8, y-2, 16, 2, ink)
+			rl.DrawRectangle(x-2, y-2, 4, 5, ink)
+		case 8:
+			rl.DrawRectangle(x-9, y-2, 18, 4, gold)
 		case 6, 7:
 			col := teal
 			if kind == 7 {
@@ -170,6 +176,18 @@ func (r *Renderer) drawChart(c view.Chart) {
 	party := []rl.Vector2{hero}
 	for _, pos := range c.Allies {
 		party = append(party, point(pos))
+	}
+	for _, pos := range c.Chests {
+		b := point(pos)
+		for _, q := range party {
+			if rl.Vector2Distance(b, q) < 18 {
+				offset := rl.Vector2Add(b, rl.Vector2{X: -16, Y: -16})
+				line(b, offset, 1, gold)
+				b = offset
+				break
+			}
+		}
+		mark(int32(b.X), int32(b.Y), 9)
 	}
 	for _, f := range c.Springs {
 		p := point(f.Position)
@@ -203,15 +221,15 @@ func (r *Renderer) drawChart(c view.Chart) {
 		mark(int32(hero.X), int32(hero.Y), 0)
 	}
 	rl.EndScissorMode()
-	labels := []string{tr("You", "Вы"), tr("Ally", "Союзник"), tr("Safe", "Безопасно"), tr("Combat", "Бой"), tr("Unexplored", "Неизвестно"), tr("Locked", "Закрыто"), tr("Unclaimed", "Есть выбор"), tr("Claimed", "Получено")}
-	drawText(tr("Party", "Отряд"), right+20, 77, 20, gold)
+	labels := []string{tr("You", "Вы"), tr("Ally", "Союзник"), tr("Safe", "Безопасно"), tr("Combat", "Бой"), tr("Unexplored", "Неизвестно"), tr("Locked", "Закрыто"), tr("Path", "Путь"), tr("Fountain", "Фонтан"), tr("Claimed", "Получено"), tr("Chest", "Сундук")}
+	drawText(tr("Legend", "Легенда"), right+20, 73, 20, gold)
 	for i, label := range labels {
-		y := int32(119 + i*36)
-		if i >= 6 {
-			y += 44
+		y := int32(112 + i*33)
+		if i >= 7 {
+			y += 35
 		}
-		mark(right+28, y, i)
+		mark(right+28, y, [...]int{0, 1, 2, 3, 4, 5, 8, 6, 7, 9}[i])
 		drawText(label, right+46, y-10, 18, rl.RayWhite)
 	}
-	drawText(tr("Fountain", "Фонтан"), right+20, 337, 20, gold)
+	drawText(tr("Rewards", "Награды"), right+20, 335, 20, gold)
 }

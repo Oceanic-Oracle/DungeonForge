@@ -16,8 +16,8 @@ func controlRelics() (r p.Relics) {
 	}
 	return
 }
-func grantControl(r *p.Relics, seed int64, id roomID, prior int) {
-	receiveRelic(r, rollRelicTypes(seed, id, prior, 4), slices.Index(r.Slots[:], 0))
+func grantControl(r *p.Relics, seed int64, id roomID) {
+	receiveRelic(r, rollRelicTypes(seed, id, 4), slices.Index(r.Slots[:], 0))
 }
 func TestRelicReport(t *testing.T) {
 	if os.Getenv("DF_RELICS") == "" {
@@ -51,7 +51,7 @@ func TestRelicReport(t *testing.T) {
 						}
 						seen[id] = true
 						if m.hints[id].Bones == 3 {
-							grantControl(&r, m.seed, id, prior)
+							grantControl(&r, m.seed, id)
 							drop := r.History[len(r.History)-1]
 							if out.first == 0 {
 								out.first = prior + 1
@@ -71,7 +71,7 @@ func TestRelicReport(t *testing.T) {
 							}
 						}
 						for i, cost := range []int{0, 2, 3, 4} {
-							out.plans[i].step(m.seed, id, prior, m.hints[id].Bones == 3, cost)
+							out.plans[i].step(m.seed, id, m.hints[id].Bones == 3, cost)
 						}
 						prior++
 					}
@@ -151,7 +151,7 @@ func (v *shardRun) power() int {
 	return n
 }
 
-func (v *shardRun) step(seed int64, id roomID, prior int, high bool, cost int) {
+func (v *shardRun) step(seed int64, id roomID, high bool, cost int) {
 	v.fights++
 	r := &v.r
 	if high {
@@ -159,9 +159,9 @@ func (v *shardRun) step(seed int64, id roomID, prior int, high bool, cost int) {
 			v.waste++
 		}
 		if v.count == 0 {
-			grantControl(r, seed, id, prior)
+			grantControl(r, seed, id)
 		} else {
-			drop := rollRelicTypes(seed, id, prior, v.count)
+			drop := rollRelicTypes(seed, id, v.count)
 			slot := -1
 			v.offers++
 			if r.Best[drop.Kind] == 0 {
@@ -240,7 +240,7 @@ func TestRelicComparison(t *testing.T) {
 								continue
 							}
 							seen[id] = true
-							v.step(m.seed, id, v.fights, m.hints[id].Bones == 3, 3)
+							v.step(m.seed, id, m.hints[id].Bones == 3, 3)
 						}
 					}
 				}

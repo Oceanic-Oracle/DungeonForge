@@ -85,7 +85,7 @@ func TestGraphicsRoundTrip(t *testing.T) {
 			DrawDeal(local)
 			rl.DrawRenderBatchActive()
 		}
-		im := rl.LoadImageFromScreen()
+		im := captureFramebuffer()
 		if dir := os.Getenv("DUNGEONFORGE_SCREENSHOTS"); dir != "" {
 			if err := os.MkdirAll(dir, 0755); err != nil {
 				t.Error(err)

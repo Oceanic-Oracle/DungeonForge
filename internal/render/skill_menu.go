@@ -2,6 +2,8 @@ package render
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
 	"dungeonforge/internal/protocol"
 	"dungeonforge/internal/render/view"
@@ -51,9 +53,12 @@ const (
 
 func (m *Menu) ResetRewardHistory() {
 	m.historyPage = 0
+	m.upgrades = false
 	m.showRelics = false
 	m.relicPage = 0
-	m.reserveKind = 0
+	m.focusRelic = 0
+	m.relicPending = false
+	m.relicError = ""
 	m.CancelRelicSelection()
 }
 
@@ -78,24 +83,25 @@ func historyHover(first, end int, x, y, width int32, mouse rl.Vector2) int {
 }
 
 func (m *Menu) drawSkillPanel(p protocol.PlayerState, x, y, width int32, send func(protocol.Action)) {
-	panel(x, y, width, 408, uiBronze)
 	cx := x + width/2
-	if p.Relics != nil {
-		if button(x+10, y+9, (width-24)/2, 34, Text("Skills"), !m.showRelics) {
-			m.showRelics = false
-			m.CancelRelicSelection()
-		}
-		if button(cx+2, y+9, (width-24)/2, 34, Text("Relics"), m.showRelics) {
-			m.showRelics = true
-			m.ResetSkillSelection()
-		}
-		if m.showRelics {
-			m.drawRelics(p.Relics, x, y, width, send)
-			return
-		}
-	} else {
-		centerText(Text("Skills"), cx, y+16, 26, gold)
+	if action(x+10, y+6, (width-24)/2, 36, altarText("Hero & skills", "Герой и навыки"), !m.showRelics, true) {
+		m.showRelics = false
+		m.CancelRelicSelection()
 	}
+	if action(cx+2, y+6, (width-24)/2, 36, Text("Relics"), m.showRelics, true) {
+		m.showRelics = true
+		m.ResetSkillSelection()
+	}
+	if m.showRelics {
+		m.drawRelics(p, x, y, width, send)
+		return
+	}
+	side := width / 3
+	heroSummary(p, x, y+30, side)
+	x += side
+	width -= side
+	cx = x + width/2
+	rl.DrawRectangle(x, y+60, 1, 341, uiBronze)
 	rewardLine(Text("Drag a skill or click two slots"), cx, y+50, width-20, 16, mist)
 	w := (width - 40) / 3
 	var hot protocol.AbilitySlot
@@ -130,37 +136,63 @@ func (m *Menu) drawSkillPanel(p protocol.PlayerState, x, y, width int32, send fu
 		rewardLine(name, mid, y+151, w-6, 16, white)
 	}
 	rl.DrawRectangle(x+12, y+192, width-24, 1, uiBronze)
-	drawText(Text("Reward history"), x+14, y+205, 19, gold)
+	history := p.RewardHistory
+	if button(x+12, y+196, 168, 28, Text("Reward history"), !m.upgrades) {
+		m.upgrades = false
+		m.historyPage = 0
+	}
+	if button(x+184, y+196, 149, 28, altarText("Upgrades", "Улучшения"), m.upgrades) {
+		m.upgrades = true
+		m.historyPage = 0
+	}
+	if m.upgrades {
+		history = nil
+		for u, owned := range p.Upgrades {
+			if owned {
+				history = append(history, protocol.Reward{Upgrade: u})
+			}
+		}
+		slices.SortFunc(history, func(a, b protocol.Reward) int {
+			if a.Upgrade.Ability != b.Upgrade.Ability {
+				return strings.Compare(string(a.Upgrade.Ability), string(b.Upgrade.Ability))
+			}
+			return strings.Compare(a.Upgrade.Rarity, b.Upgrade.Rarity)
+		})
+	}
 	level := fmt.Sprintf(Text("Level %d"), p.Level)
 	drawText(level, x+width-14-textWidth(level, 18), y+205, 18, white)
-	if p.Deal.Resolved() {
+	if p.Deal.Chains {
+		rewardLine(Text("Martyr's Chains"), cx, y+228, width-20, 16, rgb(0xd0a6e2))
+	} else if p.Deal.Declined && p.Deal.Upgrade.Ability == "" {
+		rewardLine(Text("Declined"), cx, y+228, width-20, 16, rgb(0xd0a6e2))
+	} else if p.Deal.Resolved() {
 		title, _, _, _ := rewardInfo(p, protocol.Reward{Upgrade: p.Deal.Upgrade}, false)
 		label := Text("Declined")
 		if p.Deal.Accepted {
 			label = Text("-20 max HP")
 		}
-		rewardLine(label+" / "+title+" / "+Text("Epic"), cx, y+228, width-20, 16, rl.Violet)
+		rewardLine(label+" / "+title+" / "+Text("Epic"), cx, y+228, width-20, 16, rgb(0xd0a6e2))
 	}
-	if len(p.RewardHistory) == 0 {
+	if len(history) == 0 {
 		centerText(Text("No rewards yet"), cx, y+277, 17, mist)
 	}
-	first, end, pages := m.historyRange(len(p.RewardHistory), 0)
+	first, end, pages := m.historyRange(len(history), 0)
 	if pages > 1 {
 		move := 0
 		if first > 0 && button(x+12, y+historyNav, 94, 28, Text("Back"), false) {
 			move = -1
 		}
-		if end < len(p.RewardHistory) && button(x+width-106, y+historyNav, 94, 28, Text("Next"), false) {
+		if end < len(history) && button(x+width-106, y+historyNav, 94, 28, Text("Next"), false) {
 			move = 1
 		}
 		if move != 0 {
-			first, end, pages = m.historyRange(len(p.RewardHistory), move)
+			first, end, pages = m.historyRange(len(history), move)
 		}
 		centerText(fmt.Sprintf("%d / %d", m.historyPage+1, pages), cx, y+historyNav+5, 18, gold)
 	}
 	hover := historyHover(first, end, x, y, width, rl.GetMousePosition())
 	for i := first; i < end; i++ {
-		reward := p.RewardHistory[i]
+		reward := history[i]
 		title, desc, rarity, _ := rewardInfo(p, reward, false)
 		row := historyRowY(y, i-first)
 		drawText(fmt.Sprint(i+1), x+15, row, 16, mist)

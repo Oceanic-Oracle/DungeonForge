@@ -35,13 +35,18 @@ func (w *World) ApplyAction(id protocol.EntityID, action protocol.Action) error 
 		}
 		return nil
 	}
-	if w.Defeat || w.Victory || p.Dead {
-		return fmt.Errorf("dead players cannot act")
-	}
-	if p.StunnedUntil > w.Time {
-		return fmt.Errorf("you are stunned")
-	}
 	var err error
+	if w.Defeat || w.Victory || p.Dead {
+		err = fmt.Errorf("dead players cannot act")
+	} else if p.StunnedUntil > w.Time {
+		err = fmt.Errorf("you are stunned")
+	}
+	if err != nil {
+		if action.Kind == protocol.ActionClaim || action.Kind == protocol.ActionEquip || action.Kind == protocol.ActionImproveRelic {
+			w.reject(id, err)
+		}
+		return err
+	}
 	switch action.Kind {
 	case protocol.ActionAwaken:
 		err = w.awaken(p, action.Awakening)
@@ -50,6 +55,8 @@ func (w *World) ApplyAction(id protocol.EntityID, action protocol.Action) error 
 	case protocol.ActionImproveRelic:
 		if w.inCombat() || action.RelicRevision != p.Relics.Revision || !improveRelic(&p.Relics, action.Relic, config.RelicUpgradeCost) {
 			err = fmt.Errorf("invalid relic upgrade")
+		} else {
+			p.Relics.LastTick = w.Tick
 		}
 	case protocol.ActionEquip:
 		err = w.equip(p, action)

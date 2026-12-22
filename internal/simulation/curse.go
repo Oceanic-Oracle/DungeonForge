@@ -54,7 +54,7 @@ func (w *World) resolveRunes() {
 // Re-evaluate eligibility if a normal fountain changed the loadout.
 // Bind confirmation to the actual skill so an old preview cannot buy a new one.
 func (w *World) dealFor(p *Player) protocol.Deal {
-	if p.deal.Resolved() || !w.curse.Open || p.Dead || p.Resources.MaxHP <= protocol.CurseCost {
+	if p.deal.Resolved() || !w.curse.Open || p.Dead {
 		return p.deal
 	}
 	pool := []protocol.SkillID{}
@@ -66,11 +66,12 @@ func (w *World) dealFor(p *Player) protocol.Deal {
 			pool = append(pool, id)
 		}
 	}
-	if len(pool) == 0 {
-		return protocol.Deal{}
-	}
 	hash := fnv.New64a()
 	fmt.Fprintf(hash, "curse/%d/%q/%q", w.seed, p.Name, p.Class)
+	if len(pool) == 0 || p.Resources.MaxHP <= protocol.CurseCost {
+		fmt.Fprintf(hash, "/chains/%t", p.Resources.MaxHP <= protocol.CurseCost)
+		return protocol.Deal{Token: hash.Sum64() | 1}
+	}
 	id := pool[hash.Sum64()%uint64(len(pool))]
 	fmt.Fprintf(hash, "/%q", id)
 	return protocol.Deal{Token: hash.Sum64() | 1, Upgrade: protocol.Upgrade{Ability: id, Rarity: "Epic"}}
@@ -79,7 +80,7 @@ func (w *World) dealFor(p *Player) protocol.Deal {
 func (w *World) chooseDeal(p *Player, a protocol.Action) error {
 	d := w.dealFor(p)
 	if !w.curse.Open || w.inCombat() || p.Offer.Token != 0 || p.RoomID != w.curse.Room || w.Dungeon.FindRoom(p.Position) != w.curse.Room || p.Position.Distance(w.curse.Position) > config.InteractionRange ||
-		d.Token == 0 || a.OfferToken != d.Token || a.Slot != "" || a.TargetSlot != "" || (a.Choice != 1 && a.Choice != 2) {
+		d.Token == 0 || a.OfferToken != d.Token || a.Slot != "" || a.TargetSlot != "" || a.Choice < 1 || a.Choice > 3 || (a.Choice == 1 && d.Upgrade.Ability == "") {
 		return fmt.Errorf("invalid cursed fountain choice")
 	}
 	d.Token = 0
@@ -87,6 +88,8 @@ func (w *World) chooseDeal(p *Player, a protocol.Action) error {
 		p.Resources.HP, p.Resources.MaxHP = p.Resources.AfterDeal()
 		p.Upgrades[d.Upgrade] = true
 		d.Accepted = true
+	} else if a.Choice == 3 {
+		d = protocol.Deal{Chains: true}
 	} else {
 		d.Declined = true
 	}

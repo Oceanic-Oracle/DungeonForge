@@ -35,9 +35,11 @@ func (w *World) awakeningFor(h *Player) *p.Awakening {
 		return state
 	}
 	rev := slices.Index(a.Used[:], p.RoomID(""))
-	if t:=w.practice;t!=nil {
-		if t.altarUsed || t.allies[h.ID] {return state}
-		rev=t.altarRevision
+	if t := w.practice; t != nil {
+		if t.altarUsed || t.allies[h.ID] {
+			return state
+		}
+		rev = t.altarRevision
 	}
 	if rev < 0 {
 		return state
@@ -53,7 +55,7 @@ func (w *World) awakeningFor(h *Player) *p.Awakening {
 	fmt.Fprintf(hash, "%q/%s/%s/%d", h.Name, h.Class, room.ID, rev)
 	rng := rand.New(rand.NewPCG(uint64(w.seed), hash.Sum64()))
 	rng.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
-	if a.Current.ID!="" && (w.practice==nil || a.Current.Level<3) {
+	if a.Current.ID != "" && (w.practice == nil || a.Current.Level < 3) {
 		pool = append([]p.PassiveID{a.Current.ID}, pool...)
 	}
 	if len(pool) < 3 {
@@ -76,8 +78,8 @@ func (w *World) awaken(h *Player, c p.AwakeningChoice) error {
 			if c == expected {
 				h.passive = passiveCombat{}
 				h.awakening.Current = option
-				if t:=w.practice;t!=nil {
-					t.altarUsed=true
+				if t := w.practice; t != nil {
+					t.altarUsed = true
 				} else {
 					h.awakening.Used[c.Revision] = c.Room
 				}

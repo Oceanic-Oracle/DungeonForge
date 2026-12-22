@@ -12,7 +12,7 @@ type passiveCombat struct {
 }
 
 func (w *World) passiveActive(h *Player) bool {
-	return h!=nil && !h.Dead && (w.participants[h] || w.practice!=nil && h.RoomID=="yard" && !w.practice.allies[h.ID])
+	return h != nil && !h.Dead && (w.participants[h] || w.practice != nil && h.RoomID == "yard" && !w.practice.allies[h.ID])
 }
 
 func (w *World) passive(h *Player, id p.PassiveID) float32 {

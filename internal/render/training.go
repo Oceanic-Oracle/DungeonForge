@@ -17,7 +17,22 @@ func (m *Menu) TrainingPanel(s p.Snapshot, hero p.PlayerState, send func(p.Actio
 	} else {
 		y += 140
 	}
-	panel(x, y, 736, h, gold)
+	if m.trainingReset {
+		y = int32(rl.GetScreenHeight()/2) - 88
+		choicePanel(x+36, y+10, 664, 156, gold)
+		rewardLine(altarText("Reset build?", "Сбросить сборку?"), x+368, y+22, 620, 23, gold)
+		fitDescription(altarText("Your level, skills, upgrades, passive, relics and shards will be lost. Your class stays the same.", "Вы потеряете уровень, навыки, улучшения, пассивку, реликвии и осколки. Класс сохранится."), x+368, y+54, 610, 18, 50)
+		if choiceButton(x+60, y+110, 300, 40, altarText("Esc   Back", "Esc   Назад"), false, true) {
+			m.trainingReset = false
+		}
+		if choiceButton(x+376, y+110, 300, 40, altarText("Enter   Reset", "Enter   Сбросить"), true, true) || rl.IsKeyPressed(rl.KeyEnter) {
+			send(p.Action{Kind: p.ActionTraining, Command: "reset"})
+			m.trainingReset = false
+			m.TrainingOpen = false
+		}
+		return
+	}
+	choicePanel(x, y, 736, h, uiBronze)
 	title := Text("Training   ·   T")
 	if s.Defeat {
 		title += Text("   /   Defeat")
@@ -31,7 +46,11 @@ func (m *Menu) TrainingPanel(s p.Snapshot, hero p.PlayerState, send func(p.Actio
 	act := func(a p.Action) { a.Kind = p.ActionTraining; send(a) }
 	for i, v := range []struct{ name, cmd string }{{Text("Retry"), "repeat"}, {Text("To hub"), "center"}, {Text("Restore resources"), "restore"}, {Text("Reset build"), "reset"}} {
 		widths := []int32{148, 126, 230, 190}
-		if button(x+[]int32{14, 168, 300, 536}[i], y+48, widths[i], 40, v.name, false) {
+		if choiceButton(x+[]int32{14, 168, 300, 536}[i], y+48, widths[i], 40, v.name, false, true) {
+			if v.cmd == "reset" {
+				m.trainingReset = true
+				return
+			}
 			act(p.Action{Command: v.cmd})
 			m.TrainingOpen = false
 		}
@@ -50,18 +69,18 @@ func (m *Menu) TrainingPanel(s p.Snapshot, hero p.PlayerState, send func(p.Actio
 		drawText(altarText("Return to the hub to edit your build or boss phase.", "Вернитесь в центр для настройки сборки и фазы Моргрейва."), x+18, y+145, 16, mist)
 		return
 	}
-	if m.trainingClass!=hero.Class {
+	if m.trainingClass != hero.Class {
 		m.ResetTrainingPassive()
-		m.trainingClass=hero.Class
+		m.trainingClass = hero.Class
 	}
-	for i, label := range []string{Text("Hero and boss"), Text("Skills"), Text("Relics"),altarText("Passives","Пассивки")} {
-		if button(x+[]int32{234,394,502,614}[i], y+96, []int32{154,102,106,112}[i], 36, label, m.trainingPage == i) {
+	for i, label := range []string{Text("Hero and boss"), Text("Skills"), Text("Relics"), altarText("Passives", "Пассивки")} {
+		if button(x+[]int32{234, 394, 502, 614}[i], y+96, []int32{154, 102, 106, 112}[i], 36, label, m.trainingPage == i) {
 			m.trainingPage = i
 		}
 	}
 	switch m.trainingPage {
 	case 3:
-		m.trainingPassives(x,y,hero,act)
+		m.trainingPassives(x, y, hero, act)
 	case 0:
 		for i, c := range []p.ClassID{p.Guardian, p.Ranger, p.Cleric} {
 			if button(x+16+int32(i)*236, y+155, 228, 40, Text(config.Classes[c].Name), c == hero.Class) {
@@ -132,7 +151,8 @@ func (m *Menu) TrainingPanel(s p.Snapshot, hero p.PlayerState, send func(p.Actio
 			for j := 0; j < 3; j++ {
 				k := p.Relic(i + 1)
 				rank := uint8(j + 1)
-				if button(x+16+int32(j)*236, y+186+int32(i)*29, 228, 27, relicName(k, rank), t.Drop == k && t.Rank == rank) {
+				relicIcon(k, x+29+int32(j)*236, y+199+int32(i)*29, .55)
+				if button(x+43+int32(j)*236, y+186+int32(i)*29, 201, 27, relicName(k, rank), t.Drop == k && t.Rank == rank) {
 					act(p.Action{Command: "drop", Relic: k, Choice: j + 1})
 				}
 			}
@@ -149,27 +169,46 @@ func (m *Menu) TrainingPanel(s p.Snapshot, hero p.PlayerState, send func(p.Actio
 	}
 }
 
-func (m *Menu) ResetTrainingPassive() {m.trainingPassive=p.Passive{}}
+func (m *Menu) ToggleTraining(escape bool) {
+	if !escape || !m.trainingReset {
+		m.TrainingOpen = !m.TrainingOpen
+	}
+	m.trainingReset = false
+}
+func (m *Menu) ResetTrainingPassive() { m.trainingReset = false; m.trainingPassive = p.Passive{} }
 
-func (m *Menu) trainingPassives(x,y int32,hero p.PlayerState,act func(p.Action)){
+func (m *Menu) trainingPassives(x, y int32, hero p.PlayerState, act func(p.Action)) {
 	var current p.Passive
-	if hero.Awakening!=nil {current=hero.Awakening.Current}
-	centerText(altarText("Current","Сейчас")+"   /   "+passiveTitle(current),x+368,y+153,20,gold)
-	ids:=config.Passives[hero.Class]
-	v:=&m.trainingPassive
-	if v.ID=="" {
-		*v=current
-		if v.ID=="" {*v=p.Passive{ID:ids[0],Level:1}}
+	if hero.Awakening != nil {
+		current = hero.Awakening.Current
 	}
-	for i,id:=range ids {
-		if button(x+16+int32(i%2)*355,y+188+int32(i/2)*45,348,39,passiveName(id),id==v.ID){v.ID=id}
+	centerText(altarText("Current", "Сейчас")+"   /   "+passiveTitle(current), x+368, y+153, 20, gold)
+	ids := config.Passives[hero.Class]
+	v := &m.trainingPassive
+	if v.ID == "" {
+		*v = current
+		if v.ID == "" {
+			*v = p.Passive{ID: ids[0], Level: 1}
+		}
 	}
-	for i,label:=range []string{"I","II","III"} {
-		if button(x+16+int32(i)*237,y+287,230,36,label,v.Level==i+1){v.Level=i+1}
+	for i, id := range ids {
+		if button(x+16+int32(i%2)*355, y+188+int32(i/2)*45, 348, 39, passiveName(id), id == v.ID) {
+			v.ID = id
+		}
 	}
-	fitDescription(passiveDescription(*v),x+368,y+345,678,19,76)
-	if button(x+16,y+431,348,42,altarText("Remove","Снять"),false) {act(p.Action{Command:"unpassive"})}
-	if button(x+371,y+431,348,42,altarText("Apply","Применить"),true){act(p.Action{Command:"passive",Passive:*v})}
+	for i, label := range []string{"I", "II", "III"} {
+		if button(x+16+int32(i)*237, y+287, 230, 36, label, v.Level == i+1) {
+			v.Level = i + 1
+		}
+	}
+	fitDescription(passiveDescription(*v), x+368, y+329, 678, 18, 74)
+	rewardLine(passiveWarning(*v, hero.Skills), x+368, y+404, 668, 17, gold)
+	if button(x+16, y+431, 348, 42, altarText("Remove", "Снять"), false) {
+		act(p.Action{Command: "unpassive"})
+	}
+	if button(x+371, y+431, 348, 42, altarText("Apply", "Применить"), true) {
+		act(p.Action{Command: "passive", Passive: *v})
+	}
 }
 
 func (r *Renderer) trainingHints(s p.Snapshot, hero p.PlayerState) {
@@ -200,10 +239,10 @@ func (r *Renderer) trainingHints(s p.Snapshot, hero p.PlayerState) {
 			pos := rl.GetWorldToScreen(worldPosition(g.Position, 2.4), r.camera)
 			name := roomName(room.Name)
 			if room.ID == "spring1" && edge.From == "hub" {
-				name = altarText("Fountains, skills & altar","Фонтаны, навыки и алтарь")
+				name = altarText("Fountains, skills & altar", "Фонтаны, навыки и алтарь")
 			}
-			if room.ID=="spring2" && edge.From=="spring1" {
-				name=altarText("Fountain & altar","Фонтан и алтарь")
+			if room.ID == "spring2" && edge.From == "spring1" {
+				name = altarText("Fountain & altar", "Фонтан и алтарь")
 			}
 			if room.ID == "king" {
 				name += "  ·  T"
@@ -217,25 +256,31 @@ func (r *Renderer) trainingHints(s p.Snapshot, hero p.PlayerState) {
 	}
 }
 
+// Group the legend by gallery, independently of graph order.
+var trainingRooms = [...]p.RoomID{
+	"hub", "spring1", "spring2", "yard",
+	"warrior", "archer", "cleric", "rat", "skull",
+	"horde", "chest", "curse", "trail", "thunder", "command", "heal",
+	"king", "altar",
+}
+
 func (r *Renderer) trainingMap(hero p.PlayerState) {
 	w, h := int32(rl.GetScreenWidth()), int32(rl.GetScreenHeight())
-	panel(8, 8, w-16, h-16, uiBronze)
+	choicePanel(8, 8, w-16, h-16, uiBronze)
 	m := r.trainingProjection(float32(w), float32(h))
 	for _, c := range r.dungeon.Corridors {
 		m.drawRect(c, uiBronze, uiBronze, 1)
 	}
 	drawText(Text("Training   /   M"), 26, 23, 22, gold)
 	for _, room := range r.dungeon.Rooms {
-		m.drawRect(room.Bounds, uiBronze, uiBronze, 1)
+		edge := mist
+		if room.ID == hero.RoomID {
+			edge = gold
+		}
+		m.drawRect(room.Bounds, rgb(0x203345), edge, 2)
 	}
-	// Public maps are sent in graph order. Group the legend by gallery.
-	order := [...]p.RoomID{
-		"hub", "spring1", "spring2", "yard",
-		"warrior", "archer", "cleric", "rat", "skull",
-		"horde", "chest", "curse", "trail", "thunder", "command", "heal",
-		"king","altar",
-	}
-	for i, id := range order {
+
+	for i, id := range trainingRooms {
 		room := r.dungeon.Room(id)
 		if room == nil {
 			continue
@@ -248,11 +293,13 @@ func (r *Renderer) trainingMap(hero p.PlayerState) {
 		} else {
 			centerText(fmt.Sprint(n), int32(pos.X), int32(pos.Y)-8, 16, white)
 		}
-		top := 34 + int32(i)*(h-66)/int32(len(order))
+		top := 34 + int32(i)*(h-66)/int32(len(trainingRooms))
 		if i == 1 || i == 4 || i == 9 || i == 16 {
 			rl.DrawRectangle(w-278, top-5, 246, 1, uiBronze)
 		}
 		drawText(fmt.Sprintf("%2d   %s", n, roomName(room.Name)), w-278, top, 17, tint)
 	}
-	rl.DrawCircleV(m.point(hero.Position), 6, gold)
+	rl.DrawCircleV(m.point(hero.Position), 8, ink)
+	rl.DrawCircleV(m.point(hero.Position), 5, gold)
+	drawText(altarText("M / Esc   Close", "M / Esc   Закрыть"), 26, 51, 17, mist)
 }

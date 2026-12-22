@@ -19,20 +19,14 @@ func basicDamage(e *Enemy, base, feather, fang, tip float32) float32 {
 	return base * (1 + feather)
 }
 
-func rollRelic(seed int64, id p.RoomID, prior int) p.RelicDrop {
-	return rollRelicTypes(seed, id, prior, p.RelicCount-1)
+func rollRelic(seed int64, id p.RoomID) p.RelicDrop {
+	return rollRelicTypes(seed, id, p.RelicCount-1)
 }
 
-func rollRelicTypes(seed int64, id p.RoomID, prior int, count p.Relic) p.RelicDrop {
+func rollRelicTypes(seed int64, id p.RoomID, count p.Relic) p.RelicDrop {
 	h := sha256.Sum256([]byte(fmt.Sprintf("relic/%d/%s", seed, id)))
 	kind := 1 + p.Relic(h[0])%count
-	rank := uint8(1)
-	if prior < config.RelicGoldLimit {
-		rank = 3
-	} else if prior < config.RelicSilverLimit {
-		rank = 2
-	}
-	return p.RelicDrop{Room: id, Kind: kind, Rank: rank}
+	return p.RelicDrop{Room: id, Kind: kind, Rank: 1}
 }
 
 func receiveRelic(r *p.Relics, drop p.RelicDrop, slot int) {
@@ -75,7 +69,7 @@ func (w *World) rewardCombat(room *d.Room) {
 	}
 	if w.Dungeon.IsMaze() && room.Role == d.RoleCombat {
 		if z, err := room.InitialDanger(); err == nil && z.Band == d.High {
-			drop := rollRelic(w.seed, room.ID, w.combatClears)
+			drop := rollRelic(w.seed, room.ID)
 			w.chests = append(w.chests, p.Chest{Room: room.ID, Position: w.chestPosition(room)})
 			for hero := range w.participants {
 				hero.pending = append(hero.pending, drop)

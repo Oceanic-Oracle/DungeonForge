@@ -10,7 +10,8 @@ func (m *Menu) browser(x, y int32) {
 	const rows = 5
 	last := max(0, (len(m.Lobbies)-1)/rows)
 	m.page = min(m.page, last)
-	drawText(Text("Lobby list"), x-264, y-130, 22, gold)
+	drawText(altarText("LOBBY", "ЛОББИ"), x-252, y-130, 16, gold)
+	centerText(altarText("PLAYERS", "ИГРОКИ"), x+78, y-130, 16, gold)
 	if last > 0 {
 		if button(x+136, y-139, 36, 32, "<", false) {
 			m.page = max(0, m.page-1)
@@ -21,11 +22,21 @@ func (m *Menu) browser(x, y int32) {
 		}
 	}
 	if len(m.Lobbies) == 0 {
-		centerText(Text("No open lobbies"), x, y+24, 19, mist)
+		if m.Server.Mode == "" {
+			centerText(Text("Connecting to server"), x, y, 19, mist)
+		} else {
+			centerText(Text("No open lobbies"), x, y-24, 21, bone)
+			if action(x-132, y+20, 264, 44, Text("Create lobby"), true, true) {
+				m.screen = createScreen
+				if m.seed.value == "" {
+					m.seed.random()
+				}
+			}
+		}
 	}
 	for i, room := range m.Lobbies[m.page*rows : min(len(m.Lobbies), (m.page+1)*rows)] {
 		top := y - 96 + int32(i)*46
-		panel(x-268, top, 536, 40, uiBronze)
+		rl.DrawRectangle(x-268, top, 536, 40, uiSlate)
 		label := fmt.Sprintf("#%d   %s", room.ID, room.Host)
 		if room.Started {
 			label = fmt.Sprintf("#%d   %s", room.ID, Text("Resume run"))
@@ -33,11 +44,7 @@ func (m *Menu) browser(x, y int32) {
 		if room.Training {
 			label = fmt.Sprintf("#%d   %s", room.ID, Text("Training"))
 		}
-		size := int32(18)
-		for size > 12 && textWidth(label, size) > 285 {
-			size--
-		}
-		drawText(label, x-252, top+10, size, white)
+		caption(label, x-116, top+10, 284, 18, bone)
 		centerText(fmt.Sprintf("%d / %d", room.Count, room.Limit), x+78, top+10, 18, mist)
 		if room.Count >= room.Limit {
 			centerText(Text("Full"), x+193, top+10, 17, mist)
@@ -51,14 +58,22 @@ func (m *Menu) browser(x, y int32) {
 
 func StartPanel(s protocol.Snapshot, local protocol.EntityID, start func()) {
 	x, y := int32(rl.GetScreenWidth()/2), int32(rl.GetScreenHeight())-114
+	rl.DrawRectangle(x-268, y-128, 536, 214, ink)
+	names := ""
+	for _, member := range s.Players {
+		if names != "" {
+			names += "   ·   "
+		}
+		names += member.Name
+	}
+	caption(names, x, y-85, 508, 17, bone)
+	caption(fmt.Sprintf(Text("Players  %d / %d"), len(s.Players), s.LobbyLimit), x, y-115, 480, 19, gold)
 	if local == s.WaitingHost {
-		if button(x-167, y, 334, 76, "", true) {
+		if action(x-167, y, 334, 56, Text("START"), true, true) {
 			start()
 		}
-		centerText(Text("START"), x, y+10, 32, gold)
-		centerText(fmt.Sprintf(Text("Players  %d / %d"), len(s.Players), s.LobbyLimit), x, y+49, 16, white)
 	} else {
-		panel(x-167, y, 334, 76, uiBronze)
-		centerText(Text("Waiting for the host"), x, y+24, 22, gold)
+		centerText(Text("Waiting for the host"), x, y+17, 22, gold)
 	}
+
 }

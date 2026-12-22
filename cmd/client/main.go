@@ -31,6 +31,15 @@ type notice struct {
 	expires time.Time
 }
 
+// A snapshot can dismiss a window before the click on it is processed.
+type clickGuard struct{ captured bool }
+
+func (g *clickGuard) update(captured bool) bool {
+	allowed := !captured && !g.captured
+	g.captured = captured
+	return allowed
+}
+
 func main() {
 	address := flag.String("server", "127.0.0.1:7777", "server address host:UDP-port (overrides client.json server)")
 	name := flag.String("name", fmt.Sprintf("Player%d", os.Getpid()), "player name")
@@ -139,22 +148,38 @@ func main() {
 	var epoch uint64
 	dirty := false
 	var inputSequence, actionSequence uint32
+	var attackGuard clickGuard
 	lastInput := time.Now()
 	notices := make([]notice, 0, 8)
 	retry := func(reason string) {
+		attackGuard.captured = true
 		ui.Party = protocol.LobbyInfo{}
 		ui.Request = ""
 		ui.Selected = ""
 		ui.Lobbies = nil
+		ui.Server = protocol.LobbySettings{}
 		status = reason
 		reconnectAt = time.Now().Add(3 * time.Second)
 		dealToken = 0
 		fountainRequested = time.Time{}
 		menu = false
+		ui.ResetOverlay()
+		ui.ResetTrainingPassive()
+		ui.TrainingOpen = false
 		notices = notices[:0]
 	}
 	for !rl.WindowShouldClose() && !ui.Quit {
 		now := time.Now()
+		if ui.Retry && client == nil && results == nil {
+			ui.Retry = false
+			if lobby != nil {
+				lobby.Close()
+				lobby = nil
+			}
+			ui.Server = protocol.LobbySettings{}
+			ui.LobbyError = ""
+			reconnectAt = now
+		}
 		if ui.Leave && client != nil {
 			client.Close()
 			client = nil
@@ -296,6 +321,9 @@ func main() {
 				lobby = result.lobby
 				ui.Server = result.reply.Settings
 				ui.Party = result.reply.Lobby
+				if result.kind == protocol.MessageLeave && ui.AtHome() {
+					ui.Home()
+				}
 				ui.Lobbies = result.reply.Lobbies
 				refreshAt = now.Add(time.Second)
 				if result.kind != protocol.MessageList {
@@ -315,7 +343,15 @@ func main() {
 				case event := <-client.Events():
 					if event.Kind == protocol.EventRejected && event.PlayerID == client.PlayerID() {
 						fountainRequested = time.Time{}
-						renderer.RejectChest()
+						switch event.Text {
+						case "invalid relic upgrade", "invalid relic swap":
+							ui.RejectRelic()
+						case "expired chest offer", "invalid relic slot", "duplicate needs no slot":
+							renderer.RefreshChest()
+						case "you are stunned", "dead players cannot act":
+							ui.RejectRelic()
+							renderer.RejectChest()
+						}
 					}
 					notices = append(notices, notice{text: event.Text, expires: now.Add(7 * time.Second)})
 				case <-client.Errors():
@@ -339,7 +375,12 @@ func main() {
 			if !ui.NeedsServer() && rejoin == 0 {
 				loading = ""
 			}
+			ui.RetryAvailable = now.Before(reconnectAt)
 			ui.Front(loading)
+			if ui.AtHome() && rejoin != 0 {
+				rejoin = 0
+				selected = ""
+			}
 			continue
 		}
 		if !renderer.Ready() {
@@ -356,13 +397,11 @@ func main() {
 		localID := client.PlayerID()
 		snapshot := renderer.Current(localID)
 		local, hasLocal := gameRender.LocalPlayer(snapshot, localID)
-		if ui.InSettings() {
-			ui.Front("")
-			continue
-		}
 		training := snapshot.Training.Epoch != 0 && snapshot.WaitingHost == 0
 		if epoch != snapshot.Training.Epoch {
-			renderer.CloseAltar()
+			renderer.ResetRunWindows()
+			attackGuard.captured = true
+			fountainRequested = time.Time{}
 			ui.ResetTrainingPassive()
 			if epoch != 0 {
 				ui.TrainingOpen = false
@@ -376,9 +415,16 @@ func main() {
 		}
 		choosing := snapshot.RewardOpen(local)
 		captured := false
-		if training && !menu && !renderer.AwaitingChest() {
+		ui.RunEnded = snapshot.Victory || snapshot.Defeat
+		ui.InventoryBlocked = !gameRender.CanOpenInventory(snapshot, local, hasLocal, choosing, dealToken != 0)
+		if menu && (snapshot.Defeat || snapshot.Victory || local.Dead) && ui.InventoryVisible() {
+			ui.ResetOverlay()
+			menu = false
+			captured = true
+		}
+		if training && !menu && !renderer.AwaitingChest() && (!choosing || ui.TrainingOpen) {
 			if rl.IsKeyPressed(rl.KeyT) || ui.TrainingOpen && rl.IsKeyPressed(rl.KeyEscape) {
-				ui.TrainingOpen = !ui.TrainingOpen
+				ui.ToggleTraining(rl.IsKeyPressed(rl.KeyEscape))
 				captured = true
 			}
 			if snapshot.Defeat || snapshot.Victory {
@@ -406,10 +452,25 @@ func main() {
 		} else if !mapInput && dealToken != 0 && rl.IsKeyPressed(rl.KeyEscape) {
 			dealToken = 0
 			practiceUI = true
-		} else if !choiceOpen && !mapInput && rl.IsKeyPressed(rl.KeyEscape) && (menu || !choosing || !renderer.CancelReward(local)) {
-			menu = !menu
-			ui.ResetSkillSelection()
-			ui.CancelRelicSelection()
+		} else if !choiceOpen && !mapInput {
+			esc, keyI := rl.IsKeyPressed(rl.KeyEscape), rl.IsKeyPressed(rl.KeyI)
+			switch {
+			case menu && esc:
+				ui.Back()
+			case menu && keyI:
+				ui.InventoryKey()
+			case esc:
+				if !choosing || !renderer.CancelReward(local) {
+					ui.ResetOverlay()
+					menu = true
+				} else {
+					practiceUI = true
+				}
+			case keyI && !ui.InventoryBlocked:
+				ui.ResetOverlay()
+				ui.OpenInventory(true)
+				menu = true
+			}
 		}
 		if !hasLocal {
 			ui.Front(gameRender.Text("Waiting for hero"))
@@ -417,7 +478,7 @@ func main() {
 		}
 		aim := renderer.MouseGround()
 		move := protocol.Vec2{}
-		if !practiceUI && !choiceOpen && !mapInput && !menu && !choosing && dealToken == 0 {
+		if !practiceUI && !choiceOpen && !mapInput && !menu && !choosing && dealToken == 0 && !local.Dead && !snapshot.Defeat && !snapshot.Victory {
 			move = renderer.Movement()
 		}
 		aimDirection := protocol.Vec2{Y: 1}
@@ -440,6 +501,9 @@ func main() {
 			action.Epoch = epoch
 			action.Sequence = actionSequence
 			if err := client.SendAction(action); err != nil {
+				if action.Kind == protocol.ActionEquip || action.Kind == protocol.ActionImproveRelic {
+					ui.RejectRelic()
+				}
 				if action.Kind == protocol.ActionClaim {
 					renderer.RejectChest()
 				}
@@ -453,10 +517,12 @@ func main() {
 		if interaction != protocol.ActionFountain || now.Sub(fountainRequested) > 2*time.Second {
 			fountainRequested = time.Time{}
 		}
-		if fountainRequested.IsZero() && !practiceUI && !choiceOpen && !mapInput && !menu && snapshot.WaitingHost == 0 && !snapshot.Defeat && !snapshot.Victory && !local.Dead {
+		controls := fountainRequested.IsZero() && !practiceUI && !choiceOpen && !mapInput && !menu && snapshot.WaitingHost == 0 && !snapshot.Defeat && !snapshot.Victory && !local.Dead
+		attackAllowed := attackGuard.update(!controls || choosing || dealToken != 0)
+		if controls {
 			if dealToken != 0 {
-				choice := gameRender.DealInput()
-				if choice == 3 {
+				choice := gameRender.DealInput(local.Deal)
+				if choice == 4 {
 					dealToken = 0
 				} else if choice != 0 {
 					sendAction(protocol.Action{Kind: protocol.ActionDeal, Choice: choice, OfferToken: dealToken})
@@ -466,6 +532,7 @@ func main() {
 					send(protocol.ActionUpgrade, slot, choice)
 				}
 			} else if rl.IsKeyPressed(rl.KeyF) && interaction != "" {
+				attackGuard.captured = true
 				switch interaction {
 				case protocol.ActionAwaken:
 					renderer.OpenAltar(local)
@@ -479,7 +546,7 @@ func main() {
 					send(protocol.ActionFountain, "", 0)
 				}
 			} else {
-				if rl.IsMouseButtonPressed(rl.MouseButtonLeft) {
+				if attackAllowed && rl.IsMouseButtonPressed(rl.MouseButtonLeft) && !renderer.OverHotbar() {
 					send(protocol.ActionAttack, "", 0)
 				}
 				if rl.IsKeyPressed(rl.KeySpace) || rl.IsKeyPressed(rl.KeyLeftShift) || rl.IsKeyPressed(rl.KeyRightShift) {
@@ -509,7 +576,7 @@ func main() {
 			renderer.UpdateCamera(snapshot, localID, rl.GetFrameTime())
 			if altarOpen && choiceOpen {
 				overlay = func() { renderer.DrawAltar(sendAction) }
-			} else if choiceOpen && renderer.LidRaised() {
+			} else if choiceOpen && (renderer.LidRaised() || renderer.AwaitingChest()) {
 				overlay = func() { renderer.DrawChest(local, sendAction) }
 			} else if dealToken != 0 {
 				renderer.DrawDealScene(snapshot, localID, nil)
@@ -517,8 +584,8 @@ func main() {
 			}
 			if snapshot.WaitingHost != 0 {
 				overlay = func() {
-					ui.WaitingSeed()
 					gameRender.StartPanel(snapshot, localID, func() { send(protocol.ActionStart, "", 0) })
+					ui.WaitingSeed()
 				}
 			}
 		}
@@ -526,6 +593,8 @@ func main() {
 		for i, n := range notices {
 			texts[i] = n.text
 		}
+		renderer.WaitingWithoutCopy = !ui.CanCopySeed()
+		renderer.HideRunDialogs = menu || ui.TrainingOpen
 		renderer.HideInteraction = !fountainRequested.IsZero() || menu || mapInput || practiceUI || choiceOpen || dealToken != 0
 		renderer.Draw(snapshot, localID, aim, texts, overlay, status)
 	}

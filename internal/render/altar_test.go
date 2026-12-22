@@ -148,7 +148,7 @@ func TestAltarFrames(t *testing.T) {
 					r.UpdateCamera(s, 1, 1)
 					r.Draw(s, 1, h.Position, nil, func() {
 						if stage == "menu" {
-							m := Menu{}
+							m := Menu{inventory: true}
 							m.Settings.FPS = 60
 							m.Settings.Language = lang
 							m.Settings.Renderer = string(r.Mode())
@@ -160,7 +160,7 @@ func TestAltarFrames(t *testing.T) {
 							return
 						}
 						rl.DrawRenderBatchActive()
-						im := rl.LoadImageFromScreen()
+						im := captureFramebuffer()
 						defer rl.UnloadImage(im)
 						path := filepath.Join(dir, fmt.Sprintf("%s-%d-%s-%s.png", string(h.Class)+"-"+stage, size[0], lang, r.Mode()))
 						if im.Width != int32(size[0]) || im.Height != int32(size[1]) || !rl.ExportImage(*im, path) {

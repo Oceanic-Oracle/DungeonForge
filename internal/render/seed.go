@@ -142,16 +142,18 @@ func (m *Menu) createLobby(x, y int32) {
 		if err != "" {
 			centerText(Text(err), x, y+4, 18, gold)
 		}
-		if button(x-132, y+39, 264, 52, Text("Create lobby"), err == "") && err == "" {
-			m.Request = protocol.MessageCreate
-			m.Target = protocol.LobbyInfo{Limit: m.limit, HasSeed: true, Seed: n}
+		if action(x-132, y+39, 264, 52, Text("Create lobby"), true, err == "") {
+			m.requestRoom(m.limit, n)
 		}
+	} else {
+		centerText(Text("Connecting to server"), x, y, 18, mist)
 	}
 	m.backButton(x, y-30)
 }
 
+func (m *Menu) CanCopySeed() bool { return m.Party.HasSeed && !m.Party.Training }
 func (m *Menu) copySeed(x, y int32) {
-	if !m.Party.HasSeed || m.Party.Training {
+	if !m.CanCopySeed() {
 		return
 	}
 	v := strconv.FormatInt(m.Party.Seed, 10)

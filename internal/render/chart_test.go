@@ -140,7 +140,7 @@ func TestMapFrames(t *testing.T) {
 				r.Draw(s, 1, d.Start, nil, func() {
 					overlay()
 					rl.DrawRenderBatchActive()
-					im := rl.LoadImageFromScreen()
+					im := captureFramebuffer()
 					defer rl.UnloadImage(im)
 					if int(im.Width) != size[0] || int(im.Height) != size[1] {
 						t.Error(im.Width, im.Height)

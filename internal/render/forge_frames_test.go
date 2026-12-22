@@ -65,7 +65,7 @@ func TestForgeFrames(t *testing.T) {
 				return
 			}
 			rl.DrawRenderBatchActive()
-			im := rl.LoadImageFromScreen()
+			im := captureFramebuffer()
 			defer rl.UnloadImage(im)
 			if name != "" && !rl.ExportImage(*im, filepath.Join(dir, fmt.Sprintf("%s-%s-%d.png", name, r.Mode(), im.Width))) {
 				t.Fatal(name)
@@ -99,6 +99,7 @@ func TestForgeFrames(t *testing.T) {
 		hero.Deal = p.Deal{Token: 1, Upgrade: p.Upgrade{Ability: p.Cleave, Rarity: "Epic"}}
 		for _, width := range []int{1280, 800} {
 			rl.SetWindowSize(width, map[int]int{1280: 720, 800: 540}[width])
+			rl.PollInputEvents()
 			frame("", false, 0)
 			if os.Getenv("AVATAR_CAPTURE") != "" {
 				s.Curse = p.Curse{}

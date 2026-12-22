@@ -188,7 +188,7 @@ func TestThresholdFrames(t *testing.T) {
 						return
 					}
 					rl.DrawRenderBatchActive()
-					im := rl.LoadImageFromScreen()
+					im := captureFramebuffer()
 					defer rl.UnloadImage(im)
 					path := filepath.Join(dir, fmt.Sprintf("%s-%s-%s.png", name, stage, r.Mode()))
 					if !rl.ExportImage(*im, path) {

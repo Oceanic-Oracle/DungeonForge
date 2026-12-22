@@ -84,6 +84,9 @@ func TestRelicQUIC(t *testing.T) {
 				}
 				return r != nil && r.Nearby.Room == id && r.Revision == n && r.OfferToken != 0
 			})
+			if r.Nearby.Rank != 1 {
+				t.Fatal("unexpected drop rank", r.Nearby)
+			}
 			if id == "m22" && c == b {
 				// Esc sends nothing. Reconnect after A has claimed its copy.
 				old := *r
@@ -107,6 +110,19 @@ func TestRelicQUIC(t *testing.T) {
 			action := p.Action{Kind: p.ActionClaim, Choice: slot, Chest: id, OfferToken: r.OfferToken, RelicRevision: n, Sequence: seq}
 			for range 2 {
 				if err := c.SendAction(action); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if id == "m22" && c == b {
+				// Race a valid reserve item against the claim with the same revision.
+				seq++
+				if err := b.SendAction(p.Action{Kind: p.ActionEquip, Relic: p.WindSpurs, Choice: 1, RelicRevision: n, Sequence: seq}); err != nil {
+					t.Fatal(err)
+				}
+				seq++
+				action.Sequence = seq
+				action.RelicRevision = n + 1
+				if err := b.SendAction(action); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -203,7 +219,7 @@ func TestRelicQUIC(t *testing.T) {
 		}
 	}
 	ra, rb := inventory(a, 7), inventory(b, 7)
-	if ra.Shards != 1 || rb.Shards != 2 || ra.Slots[1] != p.WindSpurs || rb.Slots[1] != p.StoneSeal || ra.OfferToken != 0 || rb.OfferToken != 0 || !ra.History[6].Equipped || rb.History[6].ShardDelta != 1 {
+	if ra.Revision != 7 || rb.Revision != 7 || rb.Best[p.WindSpurs] != 3 || ra.Best[p.WindSpurs] != 1 || ra.Shards != 1 || rb.Shards != 2 || ra.Slots[1] != p.WindSpurs || rb.Slots[1] != p.StoneSeal || ra.OfferToken != 0 || rb.OfferToken != 0 || !ra.History[6].Equipped || rb.History[6].ShardDelta != 1 {
 		t.Fatal(ra, rb)
 	}
 	// Supply the two missing items and enough currency for one purchase.

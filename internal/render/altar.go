@@ -7,6 +7,7 @@ import (
 )
 
 type altarWindow struct {
+	skills   map[p.AbilitySlot]p.SkillID
 	state    p.Awakening
 	selected int
 }
@@ -24,8 +25,10 @@ func passiveTitle(v p.Passive) string {
 	return passiveName(v.ID) + "   " + [...]string{"", "I", "II", "III"}[v.Level]
 }
 
-func (r *Renderer) OpenAltar(h p.PlayerState) { r.altar = altarWindow{state: *h.Awakening} }
-func (r *Renderer) CloseAltar()               { r.altar = altarWindow{} }
+func (r *Renderer) OpenAltar(h p.PlayerState) {
+	r.altar = altarWindow{skills: h.Skills, state: *h.Awakening}
+}
+func (r *Renderer) CloseAltar() { r.altar = altarWindow{} }
 func (r *Renderer) AltarOpen(s p.Snapshot, h p.PlayerState) bool {
 	if r.altar.state.Offer.Room == "" || r.runID != s.RunID || r.Interaction(s, h) != p.ActionAwaken || *h.Awakening != r.altar.state {
 		r.CloseAltar()
@@ -36,7 +39,7 @@ func (r *Renderer) AltarOpen(s p.Snapshot, h p.PlayerState) bool {
 func (r *Renderer) DrawAltar(send func(p.Action)) {
 	a := &r.altar
 	x, y := int32(rl.GetScreenWidth()/2), int32(rl.GetScreenHeight()/2)-202
-	panel(x-374, y, 748, 404, gold)
+	choicePanel(x-374, y, 748, 404, gold)
 	centerText(altarText("AWAKENING ALTAR", "АЛТАРЬ ПРОБУЖДЕНИЯ"), x, y+14, 26, gold)
 	current := a.state.Current
 	centerText(altarText("Current", "Сейчас")+"   /   "+passiveTitle(current), x, y+52, 19, white)
@@ -58,7 +61,7 @@ func (r *Renderer) DrawAltar(send func(p.Action)) {
 		if i == a.selected {
 			tint = gold
 		}
-		panel(left, y+130, 230, 106, tint)
+		choicePanel(left, y+130, 230, 106, tint)
 		action := altarText("Choose", "Выбрать")
 		if current.ID == v.ID {
 			action = altarText("Upgrade", "Улучшить")
@@ -69,7 +72,12 @@ func (r *Renderer) DrawAltar(send func(p.Action)) {
 		rewardLine(passiveTitle(v), left+115, y+189, 216, 20, white)
 	}
 	selected := a.state.Options[a.selected]
-	fitDescription(passiveDescription(selected), x, y+260, 690, 20, 74)
+	fitDescription(passiveDescription(selected), x, y+241, 690, 18, 68)
+	note := altarText("Free personal choice. Esc saves the offer for later.", "Бесплатный личный выбор. Esc сохранит предложение на потом.")
+	if warning := passiveWarning(selected, a.skills); warning != "" {
+		note = warning + altarText("   /   Esc to return later", "   /   Esc — вернуться позже")
+	}
+	rewardLine(note, x, y+314, 690, 17, gold)
 	if button(x-228, y+342, 205, 42, altarText("Esc   Close", "Esc   Закрыть"), false) {
 		r.CloseAltar()
 		return

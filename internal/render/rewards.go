@@ -246,15 +246,26 @@ func (r *Renderer) drawUpgrade(p protocol.PlayerState) {
 			old := Text(view.Assigned(p, s.slot).Name)
 			width = min(width, 680)
 			rl.DrawRectangle(cx-width/2, cy-124, width, 248, rgb(0x0a101b))
-			panel(cx-width/2, cy-124, width, 248, gold)
+			choicePanel(cx-width/2, cy-124, width, 248, gold)
 			rewardLine(fmt.Sprintf(Text("Replace %s with %s on %s?"), old, next, s.slot), cx, cy-91, width-32, 24, gold)
 			rewardLine(fmt.Sprintf(Text("Upgrades stay with %s and will not transfer."), old), cx, cy-39, width-32, 19, white)
+			if p.Awakening != nil {
+				after := map[protocol.AbilitySlot]protocol.SkillID{}
+				for _, slot := range skillSlots {
+					after[slot] = p.Skills[slot]
+				}
+				after[s.slot] = p.Offer.Choices[s.choice-1].Skill
+				rewardLine(passiveWarning(p.Awakening.Current, after), cx, cy-14, width-32, 16, rl.Orange)
+			}
 			choiceButton(cx-132, cy+11, 264, 42, Text("Enter - confirm"), true, true)
 			centerText(footer, cx, cy+73, 18, footerColor)
 			return
 		}
 	}
-	choicePanel(cx-width/2, cy-188, width, 376, uiBronze)
+	choicePanel(cx-width/2, cy-188, width, 406, uiBronze)
+	if !slots {
+		rewardLine(fmt.Sprintf(altarText("Level %d → %d    /    Free personal choice    /    Esc opens menu, choice stays", "Уровень %d → %d    /    Бесплатный личный выбор    /    Esc откроет меню и сохранит выбор"), p.Level, p.Level+1), cx, cy+184, width-28, 16, gold)
+	}
 	rewardLine(header, cx, cy-179, width-32, 24, gold)
 	for i, o := range p.Offer.Choices {
 		key := fmt.Sprint(i + 1)

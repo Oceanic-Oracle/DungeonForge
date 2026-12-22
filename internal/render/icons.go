@@ -18,12 +18,22 @@ func spellIcon(x, y int32, id protocol.ClassID, index int, c color.RGBA) {
 	if index == 5 {
 		switch id {
 		case protocol.Guardian:
-			index = 4
+			stroke(-4, 6, -4, -10, 0, -17, 4, -10, 4, 6)
+			stroke(-11, 6, 11, 6)
+			stroke(0, 6, 0, 17)
 		case protocol.Ranger:
-			index = 0
+			stroke(-12, -16, 3, -10, 8, 0, 3, 10, -12, 16, -12, -16)
+			stroke(-15, 0, 17, 0)
+			stroke(11, -5, 17, 0, 11, 5)
 		case protocol.Cleric:
-			index = 1
+			ring(7)
+			stroke(-15, 12, -5, 5)
+			stroke(-8, 16, 0, 9)
+			stroke(8, -7, 15, -14)
+			stroke(0, -10, 0, -17)
+			stroke(10, 0, 17, 0)
 		}
+		return
 	}
 	if index == 4 {
 		switch id {

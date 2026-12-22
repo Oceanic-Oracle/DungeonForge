@@ -12,12 +12,12 @@ import (
 
 type trainingSession struct {
 	p.TrainingState
-	altarUsed bool
+	altarUsed     bool
 	altarRevision int
-	curse  string
-	before *Player
-	fallen bool
-	allies map[p.EntityID]bool
+	curse         string
+	before        *Player
+	fallen        bool
+	allies        map[p.EntityID]bool
 }
 
 func (w *World) EnableTraining(curse string) {
@@ -30,12 +30,13 @@ func (w *World) EnableTraining(curse string) {
 
 func trainingCopy(hero *Player) *Player {
 	q := &Player{
-		awakening: p.Awakening{Current:hero.awakening.Current},
+		awakening:     p.Awakening{Current: hero.awakening.Current},
 		BasicProgress: hero.BasicProgress, EmpoweredArrow: hero.EmpoweredArrow,
 		Name: hero.Name, Class: hero.Class, Level: hero.Level,
 		Position: hero.Position, Aim: hero.Aim, RoomID: hero.RoomID, Resources: hero.Resources,
 		Upgrades: maps.Clone(hero.Upgrades), Skills: maps.Clone(hero.Skills), Cooldowns: make(map[p.SkillID]float32), Used: map[string]bool{},
 		Relics: hero.Relics, RewardHistory: slices.Clone(hero.RewardHistory)}
+	q.deal.Chains = hero.deal.Chains
 	q.Relics.History = slices.Clone(hero.Relics.History)
 	return q
 }
@@ -53,7 +54,7 @@ func (w *World) resetTraining(hero *Player, cmd string, class p.ClassID) error {
 	next.EnableTraining(t.curse)
 	next.practice.TrainingState = t.TrainingState
 	next.practice.Epoch++
-	next.practice.altarRevision = t.altarRevision+1
+	next.practice.altarRevision = t.altarRevision + 1
 	next.practice.altarUsed = t.altarUsed && cmd != "center"
 	if cmd == "reset" || cmd == "class" {
 		if cmd == "reset" {
@@ -126,15 +127,19 @@ func (w *World) trainingAction(hero *Player, a p.Action) error {
 	all := append([]p.SkillID{p.BasicAttack, p.Dash}, skills...)
 	switch a.Command {
 	case "passive", "unpassive":
-		v:=a.Passive
-		if hero.Resources.HP<=0 || w.Defeat || w.Victory || hero.Offer.Token!=0 || w.Dungeon.FindRoom(hero.Position)!="hub" {
+		v := a.Passive
+		if hero.Resources.HP <= 0 || w.Defeat || w.Victory || hero.Offer.Token != 0 || w.Dungeon.FindRoom(hero.Position) != "hub" {
 			return invalid
 		}
-		if a.Command=="passive" {
-			if v.Level<1 || v.Level>3 || !slices.Contains(config.Passives[hero.Class],v.ID) {return invalid}
-		} else if v!=(p.Passive{}) {return invalid}
-		hero.awakening.Current=v
-		hero.passive=passiveCombat{}
+		if a.Command == "passive" {
+			if v.Level < 1 || v.Level > 3 || !slices.Contains(config.Passives[hero.Class], v.ID) {
+				return invalid
+			}
+		} else if v != (p.Passive{}) {
+			return invalid
+		}
+		hero.awakening.Current = v
+		hero.passive = passiveCombat{}
 		t.altarRevision++
 	case "class":
 		return w.resetTraining(hero, "class", a.Class)
@@ -234,7 +239,7 @@ func (w *World) addTrainee(hero *Player, pos p.Vec2, dead bool) {
 	q.ID = id
 	q.Name = fmt.Sprintf("Ally %d", id)
 	q.Class = class
-	q.awakening=p.Awakening{}
+	q.awakening = p.Awakening{}
 	q.Position = pos
 	q.Dead = dead
 	q.Resources = p.Resources{MaxHP: 100, HP: float32(20 + len(w.practice.allies)*20)}
@@ -244,6 +249,7 @@ func (w *World) addTrainee(hero *Player, pos p.Vec2, dead bool) {
 	clear(q.Skills)
 	clear(q.Upgrades)
 	q.Relics = p.Relics{}
+	q.deal = p.Deal{}
 	w.Players[id] = q
 	w.practice.allies[id] = true
 }
@@ -291,7 +297,7 @@ func (w *World) leaveYard() {
 		}
 		if hero.RoomID != "yard" {
 			if len(t.allies) > 0 && w.Dungeon.Room("yard").Visited {
-				hero.passive=passiveCombat{}
+				hero.passive = passiveCombat{}
 				w.Dungeon.Room("yard").Visited = false
 			}
 			for key, e := range w.Enemies {

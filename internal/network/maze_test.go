@@ -511,11 +511,11 @@ func checkMazeDealQUIC(t *testing.T, control func(func(*party)), host, peer *Cli
 		t.Fatal("stale offer")
 	}
 	for i, cl := range []*Client{peer, host} {
-		a := protocol.Action{Kind: protocol.ActionDeal, Sequence: 5, Choice: i + 1, OfferToken: read(cl, false).Deal.Token}
+		a := protocol.Action{Kind: protocol.ActionDeal, Sequence: 5, Choice: 3 - 2*i, OfferToken: read(cl, false).Deal.Token}
 		if err := cl.SendAction(a); err != nil {
 			t.Fatal(err)
 		}
-		if p := read(cl, true); p.Deal.Accepted != (i == 0) || p.Deal.Declined != (i == 1) {
+		if p := read(cl, true); p.Deal.Chains != (i == 0) || p.Deal.Accepted != (i == 1) {
 			t.Fatal(p.Deal)
 		}
 		a.Sequence++
@@ -524,7 +524,7 @@ func checkMazeDealQUIC(t *testing.T, control func(func(*party)), host, peer *Cli
 		}
 	}
 	reconnect()
-	if p := read(peer, true); !p.Deal.Accepted || p.Resources.MaxHP != 160 || !p.Upgrades[p.Deal.Upgrade] {
+	if p := read(peer, true); !p.Deal.Chains || p.Resources.MaxHP != 180 {
 		t.Fatal("lost purchase")
 	}
 	return peer

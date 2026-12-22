@@ -149,6 +149,7 @@ func TestRelicFrames(t *testing.T) {
 	}
 	for _, size := range [][2]int{{1280, 720}, {800, 540}} {
 		rl.SetWindowSize(size[0], size[1])
+		rl.PollInputEvents()
 		r := New()
 		r.InstallMap(1, world)
 		r.Run.Mode = "maze"
@@ -160,10 +161,10 @@ func TestRelicFrames(t *testing.T) {
 			}
 			for _, lang := range []string{"ru", "en"} {
 				SetLanguage(lang)
-				ui := Menu{Settings: config.DefaultClientSettings(), showRelics: true, selectedRelic: p.HunterTip}
+				ui := Menu{Settings: config.DefaultClientSettings(), inventory: true, showRelics: true}
 				ui.Settings.Language = lang
 				ui.Settings.Renderer = string(r.Mode())
-				for _, stage := range []string{"approach", "chest", "duplicate", "rank-up", "maxed", "compare", "drop", "shard", "reserve-first", "reserve-middle", "replace", "equipped", "shared-repeat", "preview", "complete", "locked"} {
+				for _, stage := range []string{"approach", "chest", "duplicate", "rank-up", "maxed", "compare", "chest-wait", "chest-refused", "drop", "shard", "reserve-first", "reserve-middle", "replace", "equipped", "shared-repeat", "preview", "complete", "locked", "dead", "ended", "waiting", "short", "choose-reserve", "choose-slot", "receipt", "chains-info"} {
 					s := drop
 					chest := false
 					switch stage {
@@ -194,13 +195,22 @@ func TestRelicFrames(t *testing.T) {
 					case "duplicate":
 						s = duplicate
 						chest = true
-					case "compare":
+					case "compare", "chest-wait", "chest-refused":
 						s = fullChest
 						chest = true
 					}
 					if chest {
-						r.OpenChest(s.Players[0])
+						r.CloseChest()
+						if !r.OpenChest(s.Players[0]) {
+							t.Fatal(stage)
+						}
 						r.chest.opened -= 1
+						if stage == "chest-wait" || stage == "chest-refused" {
+							r.chest.pending = true
+							if stage == "chest-refused" {
+								r.RefreshChest()
+							}
+						}
 						if stage == "compare" {
 							r.chest.slot = 1
 						}
@@ -209,27 +219,49 @@ func TestRelicFrames(t *testing.T) {
 					}
 					if stage == "shard" {
 						s = shard
-					} else if stage == "preview" || stage == "locked" {
+					} else if stage == "preview" || stage == "locked" || stage == "dead" || stage == "ended" || stage == "waiting" || stage == "short" || stage == "choose-reserve" || stage == "choose-slot" || stage == "chains-info" || stage == "receipt" {
 						s = collection
 						v := *collection.Players[0].Relics
 						v.Locked = stage == "locked"
 						s.Players = []p.PlayerState{collection.Players[0]}
 						s.Players[0].Relics = &v
 						ui.relicRevision = v.Revision
-						ui.reserveKind = p.HunterTip
-						ui.previewRelic = p.HunterTip
+						ui.focusRelic = p.HunterTip
+						ui.CancelRelicSelection()
+						ui.RunEnded = stage == "ended"
+						ui.relicPending = stage == "waiting"
+						s.Players[0].Dead = stage == "dead"
+						switch stage {
+						case "receipt":
+							v.Best[p.HunterTip] = 3
+							v.Shards = 0
+							v.History = complete.Players[0].Relics.History
+						case "short":
+							v.Shards = 1
+						case "choose-slot":
+							ui.startSwap(&v)
+						case "choose-reserve":
+							ui.focusRelic = v.Slots[0]
+							ui.startSwap(&v)
+						case "chains-info":
+							s.Players[0].Deal.Chains = true
+							ui.focusRelic = chainsIcon
+						case "preview", "locked":
+							ui.previewRelic = p.HunterTip
+						}
 					} else if stage == "complete" {
 						s = complete
 					} else if stage == "reserve-first" || stage == "reserve-middle" {
 						s = collection
-						ui.reserveKind = p.Cloak
+						ui.focusRelic = p.Cloak
 						if stage == "reserve-middle" {
-							ui.reserveKind = p.StoneSeal
+							ui.focusRelic = p.StoneSeal
 						}
 					} else if stage == "replace" {
-						ui.reserveKind = p.HunterTip
+						ui.focusRelic = p.HunterTip
 						ui.relicRevision = collection.Players[0].Relics.Revision
 						ui.selectedRelic = p.HunterTip
+						ui.relicSlot = 2
 						s = collection
 					} else if stage == "equipped" {
 						s = equipped
@@ -249,7 +281,7 @@ func TestRelicFrames(t *testing.T) {
 							return
 						}
 						rl.DrawRenderBatchActive()
-						im := rl.LoadImageFromScreen()
+						im := captureFramebuffer()
 						defer rl.UnloadImage(im)
 						path := filepath.Join(dir, fmt.Sprintf("%s-%d-%s-%s.png", stage, size[0], lang, r.Mode()))
 						if im.Width != int32(size[0]) || im.Height != int32(size[1]) || !rl.ExportImage(*im, path) {
@@ -321,13 +353,14 @@ func trainingRewards(t *testing.T, dir string) {
 		for range 2 {
 			for _, size := range [][2]int{{800, 540}, {1280, 720}} {
 				rl.SetWindowSize(size[0], size[1])
+				rl.PollInputEvents()
 				for _, lang := range []string{"ru", "en"} {
 					SetLanguage(lang)
 					r.UpdateCamera(s, 1, 1)
 					capture := func(stage string) func() {
 						return func() {
 							rl.DrawRenderBatchActive()
-							im := rl.LoadImageFromScreen()
+							im := captureFramebuffer()
 							defer rl.UnloadImage(im)
 							path := filepath.Join(dir, fmt.Sprintf("%s-%s-%d-%s-%s.png", room, stage, size[0], lang, r.Mode()))
 							if !rl.ExportImage(*im, path) {
@@ -356,36 +389,51 @@ func trainingRewards(t *testing.T, dir string) {
 	}
 }
 
-func TestReservePaging(t *testing.T) {
-	var m Menu
-	r := &p.Relics{}
-	spares := []p.Relic{p.Fang, p.StoneSeal, p.AmberVessel, p.WindSpurs, p.HunterTip}
-	for i, k := range spares {
-		delta := 1
-		if i == 0 {
-			delta = 0
+func TestRelicReplacement(t *testing.T) {
+	r := p.Relics{Slots: [3]p.Relic{p.Fang, p.Feather, p.Cloak}}
+	for k := p.Feather; k < p.RelicCount; k++ {
+		r.Best[k] = 1
+	}
+	for _, first := range []p.Relic{p.Feather, p.HunterTip} {
+		m := Menu{focusRelic: first}
+		m.startSwap(&r)
+		if first == p.Feather {
+			m.pickRelic(&r, p.HunterTip, 0)
+		} else {
+			m.pickRelic(&r, p.Feather, 2)
 		}
-		if m.reservePage(r, spares, delta) != i || m.reserveKind != k || m.previewRelic != 0 || m.selectedRelic != 0 {
-			t.Fatal(i, k)
+		if m.focusRelic != p.HunterTip || m.relicSlot != 2 || m.selectedRelic != first || r.Slots[1] != p.Feather {
+			t.Fatal(first)
 		}
-		m.previewRelic = k
-		m.selectedRelic = k
-	}
-	r.Revision++
-	if m.reservePage(r, spares[1:], 0) != 3 || m.reserveKind != p.HunterTip || m.previewRelic != 0 || m.selectedRelic != 0 {
-		t.Fatal("moved selection")
-	}
-	if m.reservePage(r, spares, 1) != 0 || m.reservePage(r, spares, -1) != 4 {
-		t.Fatal("wrap")
-	}
-	m.previewRelic = p.HunterTip
-	r.Locked = true
-	m.reservePage(r, spares, 0)
-	if m.previewRelic != 0 {
-		t.Fatal("locked")
-	}
-	m.ResetRewardHistory()
-	if m.reserveKind != 0 {
-		t.Fatal("new run")
+		m.Back()
+		if m.selectedRelic != 0 || m.relicSlot != 0 {
+			t.Fatal("cancel")
+		}
+		m.startSwap(&r)
+		r.Revision++
+		m.syncRelics(&r)
+		if m.selectedRelic != 0 || m.focusRelic != p.HunterTip {
+			t.Fatal("stale comparison")
+		}
+		m.previewRelic = m.focusRelic
+		r.Locked = true
+		m.syncRelics(&r)
+		if m.previewRelic != 0 {
+			t.Fatal("combat")
+		}
+		r.Locked = false
+		m.relicPending = true
+		m.syncRelics(&r)
+		if !m.relicPending {
+			t.Fatal("premature receipt")
+		}
+		m.RejectRelic()
+		if m.relicPending || m.relicError == "" {
+			t.Fatal("rejection")
+		}
+		m.ResetRewardHistory()
+		if m.focusRelic != 0 || m.relicError != "" {
+			t.Fatal("new run")
+		}
 	}
 }

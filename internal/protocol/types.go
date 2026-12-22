@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 35
+	Version       = 36
 	TickRate      = 30
 	SnapshotEvery = 2
 )
@@ -140,7 +140,7 @@ const TrainingSeed int64 = 260026
 const ActionTraining ActionKind = "training"
 
 type Action struct {
-	Passive Passive
+	Passive       Passive
 	Awakening     AwakeningChoice
 	Epoch         uint64
 	Command       string
@@ -198,12 +198,12 @@ type Rune struct {
 	Due      uint64
 }
 type Deal struct {
-	Token              uint64
-	Upgrade            Upgrade
-	Accepted, Declined bool
+	Token                      uint64
+	Upgrade                    Upgrade
+	Accepted, Declined, Chains bool
 }
 
-func (d Deal) Resolved() bool { return d.Accepted || d.Declined }
+func (d Deal) Resolved() bool { return d.Accepted || d.Declined || d.Chains }
 func (r Resources) AfterDeal() (float32, float32) {
 	limit := r.MaxHP - CurseCost
 	return min(r.HP, limit), limit

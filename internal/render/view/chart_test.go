@@ -119,3 +119,21 @@ func TestChartLayouts(t *testing.T) {
 		}
 	}
 }
+
+func TestPersonalChestOnChart(t *testing.T) {
+	w := simulation.NewWorld(42)
+	s := w.Snapshot()
+	s.Players = []protocol.PlayerState{{ID: 1}, {ID: 2}}
+	room := &s.Rooms[0]
+	pos := w.Dungeon.Room(room.ID).Bounds.Center()
+	s.Chests = []protocol.Chest{{Room: room.ID, Position: pos}}
+	room.Visited = false
+	if len(Discover(w.Dungeon, s, 1).Chests) != 0 {
+		t.Fatal("hidden chest")
+	}
+	room.Visited = true
+	s.Players[0].Relics = &protocol.Relics{History: []protocol.RelicDrop{{Room: room.ID}}}
+	if len(Discover(w.Dungeon, s, 1).Chests) != 0 || len(Discover(w.Dungeon, s, 2).Chests) != 1 {
+		t.Fatal("personal chest claim")
+	}
+}

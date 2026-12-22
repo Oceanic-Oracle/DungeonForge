@@ -479,7 +479,9 @@ func (w *World) updatePlayers(dt float32) {
 		regen := definition.ManaRegen
 		if w.passiveActive(p) {
 			var bonus float32
-			if w.participants[p] {bonus=p.bonus(protocol.AmberVessel)}
+			if w.participants[p] {
+				bonus = p.bonus(protocol.AmberVessel)
+			}
 			if p.Resources.Ordinary == 0 {
 				bonus += w.passive(p, config.Focus)
 			}
@@ -501,6 +503,9 @@ func (w *World) updatePlayers(dt float32) {
 			move = p.Input.Move
 		}
 		speed := config.PlayerSpeed
+		if p.deal.Chains && w.participants[p] {
+			speed *= .9
+		}
 		if p.spursUntil > w.Time && w.participants[p] {
 			speed *= 1 + p.bonus(protocol.WindSpurs)
 		}
@@ -818,7 +823,7 @@ func (w *World) Snapshot() protocol.Snapshot {
 	for _, p := range w.sortedPlayers() {
 		state := playerState(p)
 		state.Awakening = w.awakeningFor(p)
-		if w.practice != nil || len(p.Relics.History) > 0 || len(p.pending) > 0 {
+		if p.deal.Chains || w.practice != nil || len(p.Relics.History) > 0 || len(p.pending) > 0 {
 			r := p.Relics
 			r.History = slices.Clone(r.History)
 			r.Locked = w.inCombat() || p.Dead || w.Victory || w.Defeat
@@ -945,6 +950,9 @@ func (w *World) damagePlayer(p *Player, damage float32) {
 	}
 	if w.sanctified(p) {
 		damage *= .65
+	}
+	if p.deal.Chains && w.participants[p] {
+		damage *= .85
 	}
 	if p.AvatarUntil > w.Time {
 		absorb := min(p.TemporaryHP, damage)

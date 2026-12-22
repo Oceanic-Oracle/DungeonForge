@@ -138,7 +138,7 @@ func TestKingFrames(t *testing.T) {
 						return
 					}
 					rl.DrawRenderBatchActive()
-					im := rl.LoadImageFromScreen()
+					im := captureFramebuffer()
 					defer rl.UnloadImage(im)
 					path := filepath.Join(dir, fmt.Sprintf("king-%d-%s-%s.png", size[0], stage, r.Mode()))
 					if im.Width != int32(size[0]) || im.Height != int32(size[1]) || !rl.ExportImage(*im, path) {
@@ -357,7 +357,7 @@ func TestKingArmour(t *testing.T) {
 					t.Fatal(err)
 				}
 				rl.DrawRenderBatchActive()
-				img := rl.LoadImageFromScreen()
+				img := captureFramebuffer()
 				path := filepath.Join(dir, fmt.Sprintf("armour-%d-%s.png", i, r.Mode()))
 				ok := rl.ExportImage(*img, path)
 				rl.UnloadImage(img)

@@ -8,6 +8,7 @@ import (
 // Chart contains only discoveries from one snapshot. No room IDs, roles or
 // references back to the full layout cross the drawing boundary.
 type Chart struct {
+	Chests  []protocol.Vec2
 	Rooms   []ChartRoom
 	Links   []dungeon.Rect
 	Exits   []ChartExit
@@ -36,10 +37,16 @@ type ChartSpring struct {
 func Discover(d *dungeon.Dungeon, s protocol.Snapshot, local protocol.EntityID) Chart {
 	var c Chart
 	var used map[string]bool
+	claimed := map[protocol.RoomID]bool{}
 	for _, p := range s.Players {
 		if p.ID == local {
 			c.Hero = p.Position
 			used = p.Used
+			if p.Relics != nil {
+				for _, drop := range p.Relics.History {
+					claimed[drop.Room] = true
+				}
+			}
 		} else {
 			c.Allies = append(c.Allies, p.Position)
 		}
@@ -76,6 +83,11 @@ func Discover(d *dungeon.Dungeon, s protocol.Snapshot, local protocol.EntityID) 
 	for _, f := range d.Fountains {
 		if seen[d.FindRoom(f.Position)] {
 			c.Springs = append(c.Springs, ChartSpring{f.Position, used[f.ID]})
+		}
+	}
+	for _, ch := range s.Chests {
+		if seen[ch.Room] && !claimed[ch.Room] && d.FindRoom(ch.Position) == ch.Room {
+			c.Chests = append(c.Chests, ch.Position)
 		}
 	}
 	return c

@@ -7,9 +7,28 @@ import (
 	rl "github.com/gen2brain/raylib-go/raylib"
 )
 
-func abilityPanel() rl.Rectangle {
-	return rl.NewRectangle(float32(rl.GetScreenWidth()/2)-310, float32(rl.GetScreenHeight())-124, 620, 110)
+type hotbarLayout struct {
+	bounds rl.Rectangle
+	slots  [6]rl.Rectangle
 }
+
+func hotbar(w, h int) hotbarLayout {
+	const width = 642
+	x, y := float32((w-width)/2), float32(h-110)
+	l := hotbarLayout{bounds: rl.NewRectangle(x, y, width, 98)}
+	x += 10
+	for i := range l.slots {
+		if i == 2 || i == 5 {
+			x += 14
+		}
+		l.slots[i] = rl.NewRectangle(x, y+8, 94, 82)
+		x += 100
+	}
+	return l
+}
+func screenHotbar() hotbarLayout { return hotbar(rl.GetScreenWidth(), rl.GetScreenHeight()) }
+func abilityPanel() rl.Rectangle { return screenHotbar().bounds }
+
 func altarRects(p protocol.Vec2, c rl.Camera3D) (rl.Rectangle, rl.Rectangle) {
 	core := rl.GetWorldToScreen(worldPosition(p, .94), c)
 	top := rl.GetWorldToScreen(worldPosition(p, 1.66), c)

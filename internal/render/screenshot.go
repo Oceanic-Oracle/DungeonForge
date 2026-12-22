@@ -8,6 +8,19 @@ import (
 	rl "github.com/gen2brain/raylib-go/raylib"
 )
 
+// raylib 5.5 can apply monitor DPI to the readback even for a non-HiDPI
+// window. OpenGL reads from (0,0) and raylib flips the rows, so the real
+// framebuffer occupies the lower left of the returned image.
+func captureFramebuffer() *rl.Image {
+	im := rl.LoadImageFromScreen()
+	w, h := int32(rl.GetRenderWidth()), int32(rl.GetRenderHeight())
+	if im != nil && im.Data != nil && w > 0 && h > 0 &&
+		im.Width >= w && im.Height >= h && (im.Width != w || im.Height != h) {
+		rl.ImageCrop(im, rl.NewRectangle(0, float32(im.Height-h), float32(w), float32(h)))
+	}
+	return im
+}
+
 func finishFrame() {
 	if rl.IsKeyPressed(rl.KeyF10) {
 		dir := "screenshots"
@@ -22,7 +35,7 @@ func finishFrame() {
 			rl.TraceLog(rl.LogWarning, "Screenshot folder: %v", err)
 		} else {
 			rl.DrawRenderBatchActive()
-			im := rl.LoadImageFromScreen()
+			im := captureFramebuffer()
 			if !rl.ExportImage(*im, path) {
 				rl.TraceLog(rl.LogWarning, "Cannot save screenshot %s", path)
 			}

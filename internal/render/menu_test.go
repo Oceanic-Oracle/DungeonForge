@@ -66,6 +66,8 @@ func TestMenuFrames(t *testing.T) {
 		switch name {
 		case "skills-menu":
 			rl.ClearBackground(uiSlate)
+			ui.options = false
+			ui.inventory = true
 			ui.Overlay(protocol.PlayerState{
 				Class: protocol.Ranger, Level: 7,
 				Skills:        map[protocol.AbilitySlot]protocol.SkillID{"Q": protocol.Hunters, "R": protocol.Rain},
@@ -89,14 +91,14 @@ func TestMenuFrames(t *testing.T) {
 		case "abilities":
 			rl.ClearBackground(uiSlate)
 			r := Renderer{}
-			r.drawAbilities(protocol.PlayerState{Class: protocol.Ranger})
+			r.drawAbilities(protocol.PlayerState{Class: protocol.Ranger}, 0)
 		case "offers", "slots", "replace", "equipped":
 			rl.ClearBackground(ink)
 			p := protocol.PlayerState{Class: protocol.Ranger, Skills: map[protocol.AbilitySlot]protocol.SkillID{"Q": protocol.Rain, "R": protocol.PowerShot}, Offer: protocol.Offer{Token: 1, Choices: [3]protocol.Reward{{Skill: protocol.Snare}, {Skill: protocol.Hunters}, {Stat: "health"}}}}
 			r := Renderer{}
 			if name == "equipped" {
 				rl.ClearBackground(uiSlate)
-				r.drawAbilities(p)
+				r.drawAbilities(p, 0)
 				break
 			}
 			if name != "offers" {
@@ -165,8 +167,8 @@ func TestMenuFrames(t *testing.T) {
 			for _, local := range []protocol.EntityID{1, 2} {
 				rl.BeginDrawing()
 				rl.ClearBackground(uiSlate)
-				form.WaitingSeed()
 				StartPanel(protocol.Snapshot{WaitingHost: 1, LobbyLimit: 3, Players: []protocol.PlayerState{{ID: 1}, {ID: 2}}}, local, func() { t.Fatal("unexpected start") })
+				form.WaitingSeed()
 				captureMenu(t, fmt.Sprintf("waiting-%d-%s-%d", local, lang, w))
 				rl.EndDrawing()
 			}
@@ -178,6 +180,8 @@ func TestMenuFrames(t *testing.T) {
 			draw := func(label string) {
 				rl.BeginDrawing()
 				rl.ClearBackground(uiSlate)
+				ui.options = false
+				ui.inventory = true
 				ui.Overlay(p, func(protocol.Action) { t.Fatal("unexpected action") })
 				captureMenu(t, fmt.Sprintf("history-%dx%d-%s-%s", w, h, lang, label))
 				rl.EndDrawing()
@@ -189,7 +193,7 @@ func TestMenuFrames(t *testing.T) {
 			draw("last")
 			// Offset raylib's input locally without moving the system cursor.
 			mouse := rl.GetMousePosition()
-			target := rl.Vector2{X: float32(w/2 + 230), Y: float32(historyRowY(int32(h/2-204), 2) + 8)}
+			target := rl.Vector2{X: float32(w/2 + 230), Y: float32(historyRowY(int32(h/2-192), 2) + 8)}
 			offsetMouse(rl.SetMouseOffset, target.X-mouse.X, target.Y-mouse.Y)
 			draw("tooltip")
 			rl.SetMouseOffset(0, 0)
@@ -209,10 +213,21 @@ func offsetMouse[T int | int32](set func(T, T), x, y float32) { set(T(x), T(y)) 
 
 func captureMenu(t *testing.T, name string) {
 	t.Helper()
+	captureMenuSize(t, name, rl.GetRenderWidth(), rl.GetRenderHeight())
+}
+
+func captureMenuSize(t *testing.T, name string, width, height int) {
+	t.Helper()
 	rl.DrawRenderBatchActive()
-	img := rl.LoadImageFromScreen()
+	img := captureFramebuffer()
 	if img == nil || img.Data == nil {
 		t.Fatal(name)
+	}
+	defer rl.UnloadImage(img)
+	if int(img.Width) != width || int(img.Height) != height {
+		t.Fatalf("%s: expected %dx%d, got %dx%d (window %dx%d, render %dx%d, DPI %v)",
+			name, width, height, img.Width, img.Height, rl.GetScreenWidth(), rl.GetScreenHeight(),
+			rl.GetRenderWidth(), rl.GetRenderHeight(), rl.GetWindowScaleDPI())
 	}
 	if dir := os.Getenv("DUNGEONFORGE_SCREENSHOTS"); dir != "" {
 		if err := os.MkdirAll(dir, 0755); err != nil {
@@ -222,7 +237,6 @@ func captureMenu(t *testing.T, name string) {
 			t.Error(name)
 		}
 	}
-	rl.UnloadImage(img)
 }
 
 func TestRewardHistoryPages(t *testing.T) {

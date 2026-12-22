@@ -148,14 +148,14 @@ func TestDealValidation(t *testing.T) {
 	a.OfferToken = d.Token
 	for i := 0; i < 6; i++ {
 		offer := w.dealFor(p)
-		if offer.Token == 0 {
+		if offer.Upgrade.Ability == "" {
 			break
 		}
 		p.Upgrades[offer.Upgrade] = true
 		reject()
 	}
-	if w.dealFor(p).Token != 0 {
-		t.Fatal("exhausted pool")
+	if d := w.dealFor(p); d.Upgrade.Ability != "" || w.chooseDeal(p, protocol.Action{Choice: 3, OfferToken: d.Token}) != nil || !p.deal.Chains {
+		t.Fatal("chains unavailable after exhausting upgrades")
 	}
 	bOffer := w.dealFor(b)
 	w.startRoom(w.Dungeon.Route()[5])

@@ -98,10 +98,10 @@ func TestTrainingFrames(t *testing.T) {
 					}
 					drawPanel()
 					captureMenu(t, fmt.Sprintf("training-%d-%s-%s", size[0], name, r.Mode()))
-					if name != "fight" && name != "hub" && r.Mode() == ModeStylized {
+					if name != "fight" && name != "hub" {
 						SetLanguage("en")
 						drawPanel()
-						captureMenu(t, fmt.Sprintf("training-%d-%s-en", size[0], name))
+						captureMenu(t, fmt.Sprintf("training-%d-%s-en-%s", size[0], name, r.Mode()))
 						SetLanguage("ru")
 					}
 				}, "")

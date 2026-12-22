@@ -5,23 +5,24 @@ import (
 	"fmt"
 	rl "github.com/gen2brain/raylib-go/raylib"
 	"math"
+	"slices"
 )
 
 type chestArt struct {
-	base, lid       rl.Mesh
-	room            p.RoomID
-	token           uint64
-	revision        uint32
-	slot            int
-	opened          float64
-	pending         bool
-	closing         p.RoomID
-	closed          float64
-	from            float32
-	seen            map[p.RoomID]float64
-	clock           func() float64
-	impact, click   float64
-	struck, clicked bool
+	base, lid        rl.Mesh
+	room             p.RoomID
+	token            uint64
+	revision         uint32
+	slot             int
+	opened           float64
+	pending, refused bool
+	closing          p.RoomID
+	closed           float64
+	from             float32
+	seen             map[p.RoomID]float64
+	clock            func() float64
+	impact, click    float64
+	struck, clicked  bool
 }
 
 func makeChest() chestArt {
@@ -140,6 +141,7 @@ func (r *Renderer) OpenChest(hero p.PlayerState) bool {
 		start = max(start, born+.18)
 	}
 	c.room, c.token, c.revision, c.slot, c.opened = v.Nearby.Room, v.OfferToken, v.Revision, -1, start
+	c.refused = false
 	c.clicked = false
 	c.click = start + .055
 	return true
@@ -158,6 +160,13 @@ func (r *Renderer) CloseChest() {
 	c.pending = false
 }
 func (r *Renderer) AwaitingChest() bool { return r.chest.pending }
+func (r *Renderer) RefreshChest() {
+	if r.chest.pending {
+		r.chest.pending = false
+		r.chest.slot = -1
+		r.chest.refused = true
+	}
+}
 func (r *Renderer) RejectChest() {
 	if r.chest.pending {
 		r.CloseChest()
@@ -165,6 +174,12 @@ func (r *Renderer) RejectChest() {
 }
 func (r *Renderer) ChestOpen(s p.Snapshot, h p.PlayerState) bool {
 	c, v := &r.chest, h.Relics
+	if c.room != "" && (c.refused || c.pending) && v != nil && c.token == v.OfferToken && c.revision != v.Revision {
+		c.refused = true
+		c.slot = -1
+		c.pending = false
+		c.revision = v.Revision
+	}
 	if c.room == "" || s.RunID != r.runID || v == nil || v.Locked || h.Dead || h.StunnedUntil > frameTime(s) || s.Defeat || s.Victory || s.RewardOpen(h) || v.Nearby.Room != c.room || v.Revision != c.revision || v.OfferToken != c.token {
 		r.CloseChest()
 		return false
@@ -172,9 +187,15 @@ func (r *Renderer) ChestOpen(s p.Snapshot, h p.PlayerState) bool {
 	return true
 }
 
+const (
+	chainsIcon = p.RelicCount
+	shardIcon  = p.RelicCount + 1
+)
+
 func relicIcon(k p.Relic, x, y int32, scale float32) {
 	at := func(a, b float32) rl.Vector2 { return rl.Vector2{X: float32(x) + a*scale, Y: float32(y) + b*scale} }
-	line := func(a, b, c, d, w float32) { rl.DrawLineEx(at(a, b), at(c, d), scale*w, gold) }
+	metal := rgb([...]uint32{0, 0xb4dcf0, 0xd36555, 0xf5c867, 0xffedc1, 0x98aaba, 0xed8731, 0x6dd9ce, 0x86b9ed, 0xcf99eb, 0x9fe5ff}[k])
+	line := func(a, b, c, d, w float32) { rl.DrawLineEx(at(a, b), at(c, d), scale*w, metal) }
 	rl.DrawCircle(x, y, 22*scale, rgb(0x302b2a))
 	rl.DrawCircleLines(x, y, 22*scale, uiBronze)
 	switch k {
@@ -183,12 +204,17 @@ func relicIcon(k p.Relic, x, y int32, scale float32) {
 			line(i, -i, i-9, -i-1, 3)
 			line(i, -i, i+2, -i+9, 3)
 		}
+		metal = white
 		line(-13, 15, 12, -13, 2)
 	case p.Cloak:
 		for i := float32(-12); i <= 12; i += 3 {
 			line(i*.35, -9, i, 12, 3)
 		}
-		rl.DrawCircle(x, y-int32(7*scale), 5*scale, rgb(0x754133))
+		metal = rgb(0x87343b)
+		line(-2, -6, -6, 12, 3)
+		line(2, -6, 6, 12, 3)
+		rl.DrawCircle(x, y-int32(9*scale), 6*scale, metal)
+		rl.DrawCircle(x, y-int32(4*scale), 2.5*scale, gold)
 	case p.Sundial:
 		rl.DrawCircleLines(x, y, 15*scale, gold)
 		for i := 0; i < 12; i++ {
@@ -203,24 +229,54 @@ func relicIcon(k p.Relic, x, y int32, scale float32) {
 			line(12*s, -9, 9*s, 6, 3)
 			line(9*s, 6, 0, 15, 3)
 		}
+		metal = gold
 		line(0, -8, 0, 8, 3)
+		line(-5, -3, 5, -3, 2)
 	case p.AmberVessel:
-		rl.DrawCircle(x, y+int32(4*scale), 10*scale, gold)
+		rl.DrawCircle(x, y+int32(4*scale), 10*scale, metal)
 		line(-5, -12, 5, -12, 4)
 		line(0, -11, 0, 0, 6)
-	case p.WindSpurs:
-		for i := float32(-8); i <= 8; i += 8 {
-			line(-12, i+4, 10, i-4, 3)
+		metal = gold
+		line(-5, -12, 5, -12, 3)
+		rl.DrawCircle(x-int32(3*scale), y+int32(2*scale), 3*scale, rgb(0xffde87))
+	case chainsIcon:
+		for i := -1; i <= 1; i++ {
+			u := float32(i) * 9
+			line(u-6, u-2, u+2, u+6, 3)
+			line(u-2, u-6, u+6, u+2, 3)
+			line(u-6, u-2, u-2, u-6, 3)
+			line(u+6, u+2, u+2, u+6, 3)
 		}
+	case shardIcon:
+		rl.DrawTriangle(at(4, -17), at(-10, -3), at(-3, 16), metal)
+		rl.DrawTriangle(at(4, -17), at(-3, 16), at(10, 1), rgb(0x488dc9))
+		line(4, -15, -3, 14, 1.5)
+	case p.WindSpurs:
+		for i := float32(0); i < 3; i++ {
+			line(-15+i*3, -7+i*6, 5, -12+i*7, 3)
+		}
+		line(1, -9, 7, 5, 4)
+		for i := 0; i < 8; i++ {
+			u := radial(float64(i) * math.Pi / 4)
+			line(7, 6, 7+u.X*9, 6+u.Z*9, 2.5)
+		}
+		rl.DrawCircle(x+int32(7*scale), y+int32(6*scale), 4*scale, gold)
 	case p.HunterTip:
+		rl.DrawTriangle(at(11, -11), at(-5, -9), at(9, 5), rgb(0x4d83bb))
 		line(-11, 11, 11, -11, 3)
 		line(11, -11, -5, -9, 4)
 		line(11, -11, 9, 5, 4)
 	case p.Fang:
+
 		for i := float32(-8); i <= 8; i += 2 {
 			line(i, -11, i*.5, 4, 2)
 			line(i*.5, 4, -9, 15, 2)
 		}
+		rl.DrawTriangle(at(1, -10), at(-9, 15), at(9, -10), rgb(0xd4ae78))
+		metal = gold
+		line(-9, -12, 9, -12, 4)
+		metal = rgb(0x96462d)
+		line(-9, -9, 9, -9, 2)
 	}
 }
 
@@ -237,7 +293,7 @@ func chestSlotAt(cx, y int32, mouse rl.Vector2) int {
 
 func (r *Renderer) DrawChest(h p.PlayerState, send func(p.Action)) {
 	c, v := &r.chest, h.Relics
-	if c.pending || v == nil || c.room == "" {
+	if v == nil || c.room == "" {
 		return
 	}
 	drop := v.Nearby
@@ -250,7 +306,7 @@ func (r *Renderer) DrawChest(h p.PlayerState, send func(p.Action)) {
 		boxH = 358
 	}
 	if old >= drop.Rank {
-		boxH = 358
+		boxH = 390
 	} else if old > 0 {
 		boxH = 424
 	}
@@ -259,7 +315,11 @@ func (r *Renderer) DrawChest(h p.PlayerState, send func(p.Action)) {
 	relicIcon(k, cx-258, y+49, 1.4)
 	rewardLine(relicName(k, drop.Rank), cx, y+21, 440, 24, gold)
 	rewardLine(relicEffect(k, drop.Rank), cx, y+57, 455, 18, white)
+	hasFree := slices.Contains(v.Slots[:], 0)
 	hint := Text("Select slot 1, 2 or 3")
+	if hasFree {
+		hint = altarText("Choose an empty slot · 1–3", "Выберите свободное место · 1–3")
+	}
 	confirm := Text("Equip")
 	if old == 0 && c.slot >= 0 {
 		previous := Text("Empty")
@@ -269,31 +329,42 @@ func (r *Renderer) DrawChest(h p.PlayerState, send func(p.Action)) {
 		hint = fmt.Sprintf("%d   ·   %s  →  %s", c.slot+1, previous, relicName(k, drop.Rank))
 	}
 	if old > 0 {
-		hint = Text("Collection complete") + "  ·  +0"
+		location := Text("In reserve")
+		if slices.Contains(v.Slots[:], k) {
+			location = Text("Equipped")
+		}
+		hint = fmt.Sprintf(altarText("Duplicate. You own %s · %s", "Повтор. У тебя уже есть %s · %s"), relicName(k, old), location)
 		confirm = Text("Confirm")
 		if old < drop.Rank {
-			hint = relicName(k, old) + "  →  " + relicName(k, drop.Rank)
+			hint = location + " · " + relicName(k, old) + " → " + relicName(k, drop.Rank)
 			confirm = Text("Improve")
-		} else if !v.Complete() {
-			hint = fmt.Sprintf(Text("Shards after collection: %d"), v.Shards+1)
-			confirm = Text("Take 1 shard")
+		} else {
+			msg := altarText("No more upgrades. No shard awarded.", "Все улучшения куплены. Осколок не начисляется.")
+			if !v.Complete() {
+				msg = fmt.Sprintf(altarText("You get 1 shard   ·   %d → %d", "Получишь 1 осколок   ·   %d → %d"), v.Shards, v.Shards+1)
+				confirm = Text("Take +1 shard")
+			}
+			relicIcon(shardIcon, cx-245, y+301, .7)
+			rewardLine(msg, cx, y+292, 450, 17, gold)
 		}
 	}
-	if old > 0 && v.Slots[0] != k && v.Slots[1] != k && v.Slots[2] != k {
-		if old >= drop.Rank {
-			hint = relicName(k, old) + "  ·  " + hint
-		}
-		hint = Text("In reserve") + "  ·  " + hint
+	if c.refused {
+		rewardLine(altarText("Offer changed. Check your selection.", "Предложение изменилось. Проверьте выбор."), cx, y+77, 560, 15, mist)
 	}
 	rewardLine(hint, cx, y+96, 620, 18, gold)
 	hovered := chestSlotAt(cx, y, rl.GetMousePosition())
 	for i, item := range v.Slots {
 		x := cx - 321 + int32(i)*216
-		hot := old == 0 && hovered == i
-		if old == 0 && (rl.IsKeyPressed(rl.KeyOne+int32(i)) || hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft)) {
+		eligible := old == 0 && !c.pending && (item == 0 || !hasFree)
+		hot := eligible && hovered == i
+		if eligible && (rl.IsKeyPressed(rl.KeyOne+int32(i)) || hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft)) {
 			c.slot = i
+			c.refused = false
 		}
 		edge := uiBronze
+		if eligible && hasFree {
+			edge = rgb(0x82c9bf)
+		}
 		if hot || c.slot == i || item == k {
 			edge = gold
 		}
@@ -333,16 +404,21 @@ func (r *Renderer) DrawChest(h p.PlayerState, send func(p.Action)) {
 	}
 	if old == 0 && ready && current == 0 && !empty {
 		rewardLine(Text("Empty")+"  →  "+relicName(k, drop.Rank), cx, y+320, 600, 18, gold)
-	} else if old == 0 && !ready && !empty {
+	} else if old == 0 && !ready && !empty && !hasFree {
 		rewardLine(Text("Select a slot to compare"), cx, y+307, 600, 18, mist)
 		rewardLine(Text("Removed item goes to reserve"), cx, y+345, 600, 16, mist)
 	}
 	by := y + boxH - 66
+	if c.pending {
+		rewardLine(waitRelic(), cx, by+10, 600, 18, gold)
+		return
+	}
 	if choiceButton(cx+5, by, 307, 44, "[Esc] "+Text("Leave in chest"), false, true) {
 		r.CloseChest()
 		return
 	}
 	if choiceButton(cx-312, by, 307, 44, "[Enter] "+confirm, true, ready) || ready && rl.IsKeyPressed(rl.KeyEnter) {
+		c.refused = false
 		c.pending = true
 		send(p.Action{Kind: p.ActionClaim, Chest: c.room, OfferToken: c.token, RelicRevision: c.revision, Choice: c.slot})
 	}

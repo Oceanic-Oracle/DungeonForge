@@ -24,7 +24,6 @@ func TestMazeEncounterAudit(t *testing.T) {
 			fallback++
 		}
 		var bag p.Relics
-		prior := 0
 		bought := false
 		maze, err := g.Layout.NewDungeon()
 		if err != nil {
@@ -65,7 +64,7 @@ func TestMazeEncounterAudit(t *testing.T) {
 			}
 			if danger.Band == d.High {
 				chests++
-				receiveRelic(&bag, rollRelic(seed, r.ID, prior), -1)
+				receiveRelic(&bag, rollRelic(seed, r.ID), -1)
 				if bag.Shards >= config.RelicUpgradeCost {
 					for _, rank := range bag.Best {
 						if rank > 0 && rank < 3 {
@@ -74,7 +73,6 @@ func TestMazeEncounterAudit(t *testing.T) {
 					}
 				}
 			}
-			prior++
 		}
 		if bought {
 			canBuy++

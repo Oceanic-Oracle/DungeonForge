@@ -204,7 +204,7 @@ func TestAwakeningFrames(t *testing.T) {
 							return
 						}
 						rl.DrawRenderBatchActive()
-						im := rl.LoadImageFromScreen()
+						im := captureFramebuffer()
 						defer rl.UnloadImage(im)
 						path := filepath.Join(dir, fmt.Sprintf("%s-%d-%s-%s.png", frame.name, size[0], lang, r.Mode()))
 						if im.Width != int32(size[0]) || im.Height != int32(size[1]) || !rl.ExportImage(*im, path) {

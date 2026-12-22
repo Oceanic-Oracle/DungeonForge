@@ -50,12 +50,12 @@ func TestDelayedChest(t *testing.T) {
 	w := layoutWorld(t, 15, m.layout)
 	checkStudy(w.AddPlayer(1, "Mira", p.Ranger))
 	h := w.Players[1]
-	for i, id := range []p.RoomID{"m01", "m06"} {
+	for _, id := range []p.RoomID{"m01", "m06"} {
 		room := w.Dungeon.Room(id)
 		room.State = d.RoomCleared
 		room.Visited = true
 		w.chests = append(w.chests, p.Chest{Room: id, Position: w.chestPosition(room)})
-		h.pending = append(h.pending, p.RelicDrop{Room: id, Kind: p.Fang, Rank: uint8(3 - i*2)})
+		h.pending = append(h.pending, p.RelicDrop{Room: id, Kind: p.Fang, Rank: 1})
 	}
 	var seq uint32
 	apply := func(a p.Action, valid bool) {
@@ -97,7 +97,7 @@ func TestDelayedChest(t *testing.T) {
 	upgrade = visit(0, -1)
 	apply(upgrade, true)
 	apply(upgrade, false)
-	if len(h.pending) != 0 || h.Relics.Shards != 0 || h.Relics.Best[p.Fang] != 3 || h.Relics.Slots[2] != p.Fang {
+	if len(h.pending) != 0 || h.Relics.Shards != 1 || h.Relics.Best[p.Fang] != 2 || h.Relics.Slots[2] != p.Fang {
 		t.Fatal(h.Relics)
 	}
 }
@@ -124,6 +124,12 @@ func collectNow(t *testing.T, w *World, h *Player) {
 }
 
 func TestHeavyCurseBothRewards(t *testing.T) {
+	for _, choice := range []int{1, 3} {
+		checkHeavyDeal(t, choice)
+	}
+}
+func checkHeavyDeal(t *testing.T, choice int) {
+	t.Helper()
 	for seed := int64(1); seed <= 50; seed++ {
 		g, err := d.GenerateMaze(seed)
 		if err != nil {
@@ -169,10 +175,13 @@ func TestHeavyCurseBothRewards(t *testing.T) {
 			t.Fatal("claim changed deal")
 		}
 		hp := hero.Resources.MaxHP
-		if err = w.ApplyAction(1, p.Action{Kind: p.ActionDeal, Choice: 1, OfferToken: token, Sequence: 2}); err != nil {
+		if err = w.ApplyAction(1, p.Action{Kind: p.ActionDeal, Choice: choice, OfferToken: token, Sequence: 2}); err != nil {
 			t.Fatal(err)
 		}
-		if hero.Resources.MaxHP != hp-p.CurseCost || len(hero.Relics.History) != 1 {
+		if choice == 1 {
+			hp -= p.CurseCost
+		}
+		if hero.deal.Chains != (choice == 3) || hero.Resources.MaxHP != hp || len(hero.Relics.History) != 1 {
 			t.Fatal("wrong personal rewards")
 		}
 		t.Log(seed, room.ID)
