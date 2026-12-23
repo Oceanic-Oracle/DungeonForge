@@ -90,16 +90,15 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 			pulse = protocol.LightPulse{Skill: id, Owner: p.ID, Tick: w.Tick, Center: p.Position}
 			for _, ally := range w.Players {
 				if !ally.Dead && visible(ally.Position) {
-					if ally.SlowUntil > w.Time || ally.RootedUntil > w.Time {
+					if w.cleanse(ally) {
 						pulse.Allies = append(pulse.Allies, protocol.LightContact{ID: ally.ID, At: ally.Position})
 					}
-					ally.SlowUntil, ally.RootedUntil = 0, 0
 				}
 			}
 		}
 		hits := 0
 		for _, e := range w.Enemies {
-			if e.Dead || !visible(e.Position) {
+			if !e.targetable() || !visible(e.Position) {
 				continue
 			}
 			delta := e.Position.Sub(p.Position)
@@ -134,7 +133,7 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 					e.State = "stunned"
 					e.StateLeft = max(e.StateLeft, a.Stun)
 				}
-				e.Position = w.Dungeon.Move(e.Position, delta.Normalize().Mul(3), e.Radius)
+				e.Position = w.moveEnemy(e, delta.Normalize().Mul(3))
 			}
 		}
 		if id == protocol.Wave {
@@ -144,13 +143,13 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 			p.Resources.Mana = min(p.Resources.MaxMana, p.Resources.Mana+a.Refund)
 		}
 	case protocol.Aegis:
-		p.SlowUntil = 0
+		w.removeCondition(p, protocol.Slow)
 		area(p.Position, a.Radius, .6)
 		for _, ally := range w.Players {
 			if !ally.Dead && (ally == p || visible(ally.Position)) {
 				ally.ShieldUntil = max(ally.ShieldUntil, w.Time+a.Duration)
 				if a.Legendary {
-					ally.SlowUntil, ally.RootedUntil = 0, 0
+					w.cleanse(ally)
 				}
 			}
 		}
@@ -159,7 +158,7 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 		p.AvatarExtensions = 0
 		p.AvatarUntil = w.Time + a.Duration
 		p.TemporaryHP = a.TemporaryHP
-		p.SlowUntil, p.RootedUntil = 0, 0
+		w.cleanse(p)
 	case protocol.PowerShot, protocol.HolyFire:
 		origin, h := weaponMuzzle(p.Position, dir, p.Class)
 		if !w.Dungeon.LineClear(p.Position, origin) {
@@ -239,7 +238,7 @@ func (w *World) updateSkills(dt float32) {
 				if p.Dead || !w.insideArea(a.Area, p.Position) {
 					continue
 				}
-				p.SlowUntil, p.RootedUntil, p.StunnedUntil = 0, 0, 0
+				w.cleanse(p)
 				if w.Tick >= a.nextVolley {
 					pulse.Allies = append(pulse.Allies, protocol.LightContact{ID: p.ID, At: p.Position})
 					p.Resources.HP = min(p.Resources.MaxHP, p.Resources.HP+a.healing)
@@ -253,7 +252,7 @@ func (w *World) updateSkills(dt float32) {
 					damage = a.lastDamage
 				}
 				for _, e := range w.Enemies {
-					if !e.Dead && w.insideArea(a.Area, e.Position) {
+					if e.targetable() && w.insideArea(a.Area, e.Position) {
 						if a.Skill == protocol.Sanctuary {
 							pulse.Foes = append(pulse.Foes, protocol.LightContact{ID: e.ID, At: e.Position})
 						}
@@ -275,7 +274,7 @@ func (w *World) updateSkills(dt float32) {
 		}
 		if a.Skill == protocol.Dash && w.Time+.0001 >= a.next {
 			for _, e := range w.Enemies {
-				if !e.Dead && w.onDashPath(a.Path, e.Position) {
+				if e.targetable() && w.onDashPath(a.Path, e.Position) {
 					w.damageEnemy(e, config.TrailDamage, a.owner)
 				}
 			}
@@ -336,6 +335,7 @@ func (w *World) targets() []*Player {
 func (w *World) updateGhosts(dt float32) {
 	def := config.Classes[protocol.Ranger]
 	for id, g := range w.Ghosts {
+		w.expireConditions(g)
 		owner := w.Players[g.Owner]
 		if g.Dead || (owner == nil && !g.Decoy) || g.Expires <= w.Time {
 			delete(w.Ghosts, id)
@@ -348,7 +348,7 @@ func (w *World) updateGhosts(dt float32) {
 		var target, nearest *Enemy
 		best, close := float32(1e6), float32(1e6)
 		for _, e := range w.Enemies {
-			if e.Dead {
+			if !e.targetable() {
 				continue
 			}
 			dist := g.Position.Distance(e.Position)

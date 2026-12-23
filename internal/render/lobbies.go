@@ -13,11 +13,11 @@ func (m *Menu) browser(x, y int32) {
 	drawText(altarText("LOBBY", "ЛОББИ"), x-252, y-130, 16, gold)
 	centerText(altarText("PLAYERS", "ИГРОКИ"), x+78, y-130, 16, gold)
 	if last > 0 {
-		if button(x+136, y-139, 36, 32, "<", false) {
+		if button("lobbies.prev", x+136, y-139, 36, 32, "<", false) {
 			m.page = max(0, m.page-1)
 		}
 		centerText(fmt.Sprintf("%d / %d", m.page+1, last+1), x+202, y-130, 15, mist)
-		if button(x+232, y-139, 36, 32, ">", false) {
+		if button("lobbies.next", x+232, y-139, 36, 32, ">", false) {
 			m.page = min(last, m.page+1)
 		}
 	}
@@ -26,7 +26,7 @@ func (m *Menu) browser(x, y int32) {
 			centerText(Text("Connecting to server"), x, y, 19, mist)
 		} else {
 			centerText(Text("No open lobbies"), x, y-24, 21, bone)
-			if action(x-132, y+20, 264, 44, Text("Create lobby"), true, true) {
+			if action("lobbies.create", x-132, y+20, 264, 44, Text("Create lobby"), true, true) {
 				m.screen = createScreen
 				if m.seed.value == "" {
 					m.seed.random()
@@ -48,12 +48,16 @@ func (m *Menu) browser(x, y int32) {
 		centerText(fmt.Sprintf("%d / %d", room.Count, room.Limit), x+78, top+10, 18, mist)
 		if room.Count >= room.Limit {
 			centerText(Text("Full"), x+193, top+10, 17, mist)
-		} else if button(x+118, top, 150, 40, Text("Join"), false) {
+		} else if button(fmt.Sprint("join.", room.ID), x+118, top, 150, 40, Text("Join"), false) {
 			m.Request = protocol.MessageEnter
 			m.Target = protocol.LobbyInfo{ID: room.ID}
 		}
 	}
 	m.backButton(x, y)
+}
+
+func (m *Menu) WaitingPanel(s protocol.Snapshot, local protocol.EntityID, start func()) {
+	uiWindow("waiting", func() { StartPanel(s, local, start); m.WaitingSeed() })
 }
 
 func StartPanel(s protocol.Snapshot, local protocol.EntityID, start func()) {
@@ -69,7 +73,7 @@ func StartPanel(s protocol.Snapshot, local protocol.EntityID, start func()) {
 	caption(names, x, y-85, 508, 17, bone)
 	caption(fmt.Sprintf(Text("Players  %d / %d"), len(s.Players), s.LobbyLimit), x, y-115, 480, 19, gold)
 	if local == s.WaitingHost {
-		if action(x-167, y, 334, 56, Text("START"), true, true) {
+		if action("waiting.start", x-167, y, 334, 56, Text("START"), true, true) {
 			start()
 		}
 	} else {

@@ -33,6 +33,10 @@ func (r *Renderer) meleeBlade(position rl.Vector3, yaw, side, progress float32, 
 			}
 		}
 	}
+	drawVoxelBlade(hilt, direction, right, tint, motion)
+}
+
+func drawVoxelBlade(hilt, direction, right point3, tint color.RGBA, motion bladeMotion) {
 	tip := rl.Vector3Add(hilt, rl.Vector3Scale(direction, 1.25+1.1*config.AvatarReachBonus*motion.heat))
 	motion.fire(rl.Vector3Add(hilt, rl.Vector3Scale(direction, .15)), tip)
 	rl.DrawCylinderEx(hilt, tip, .075, .035, 6, tint)
@@ -41,6 +45,9 @@ func (r *Renderer) meleeBlade(position rl.Vector3, yaw, side, progress float32, 
 }
 
 func (r *Renderer) guardianAttackProgress(player protocol.PlayerState) (float32, bool) {
+	if player.AttackPending && player.AttackDuration > 0 {
+		return swordTempo(1 - player.AttackStateLeft/player.AttackDuration), true
+	}
 	if player.AttackCooldown <= 0 {
 		delete(r.playerAttackStarted, player.ID)
 		return 0, false

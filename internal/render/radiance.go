@@ -20,7 +20,7 @@ func waveGesture(s p.Snapshot, id p.EntityID) float32 {
 }
 func recoil(s p.Snapshot, id p.EntityID) point3 {
 	for _, pulse := range s.LightPulses {
-		age := frameTime(s) - float32(pulse.Tick)/p.TickRate
+		age := hitAge(s, pulse.Tick)
 		if pulse.Skill != p.Wave || age < 0 || age >= .26 {
 			continue
 		}

@@ -180,7 +180,7 @@ func (r *Renderer) ChestOpen(s p.Snapshot, h p.PlayerState) bool {
 		c.pending = false
 		c.revision = v.Revision
 	}
-	if c.room == "" || s.RunID != r.runID || v == nil || v.Locked || h.Dead || h.StunnedUntil > frameTime(s) || s.Defeat || s.Victory || s.RewardOpen(h) || v.Nearby.Room != c.room || v.Revision != c.revision || v.OfferToken != c.token {
+	if c.room == "" || s.RunID != r.runID || v == nil || v.Locked || h.Dead || h.StunnedUntil > frameTime(s) || h.Conditions.Until(p.Fear) > frameTime(s) || s.Defeat || s.Victory || s.RewardOpen(h) || v.Nearby.Room != c.room || v.Revision != c.revision || v.OfferToken != c.token {
 		r.CloseChest()
 		return false
 	}
@@ -292,6 +292,9 @@ func chestSlotAt(cx, y int32, mouse rl.Vector2) int {
 }
 
 func (r *Renderer) DrawChest(h p.PlayerState, send func(p.Action)) {
+	uiWindow("chest", func() { r.dimWorld(); r.chestContents(h, send) })
+}
+func (r *Renderer) chestContents(h p.PlayerState, send func(p.Action)) {
 	c, v := &r.chest, h.Relics
 	if v == nil || c.room == "" {
 		return
@@ -356,8 +359,9 @@ func (r *Renderer) DrawChest(h p.PlayerState, send func(p.Action)) {
 	for i, item := range v.Slots {
 		x := cx - 321 + int32(i)*216
 		eligible := old == 0 && !c.pending && (item == 0 || !hasFree)
-		hot := eligible && hovered == i
-		if eligible && (rl.IsKeyPressed(rl.KeyOne+int32(i)) || hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft)) {
+		hot := !motion.unfocused && eligible && hovered == i
+		style := buttonStyle(fmt.Sprint("chest.", c.token, ".", i), hot, false)
+		if eligible && (uiKeyPressed(rl.KeyOne+int32(i)) || hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft)) {
 			c.slot = i
 			c.refused = false
 		}
@@ -365,10 +369,12 @@ func (r *Renderer) DrawChest(h p.PlayerState, send func(p.Action)) {
 		if eligible && hasFree {
 			edge = rgb(0x82c9bf)
 		}
-		if hot || c.slot == i || item == k {
+		edge = uiMix(edge, gold, style.hover)
+		if c.slot == i || item == k {
 			edge = gold
 		}
 		panel(x, y+128, 210, 149, edge)
+		style.gleam(x, y+128, 210, 149)
 		choiceKey(x+105, y+136, fmt.Sprint(i+1), edge)
 		relicIcon(item, x+105, y+176, .84)
 		name := Text("Empty")
@@ -413,11 +419,11 @@ func (r *Renderer) DrawChest(h p.PlayerState, send func(p.Action)) {
 		rewardLine(waitRelic(), cx, by+10, 600, 18, gold)
 		return
 	}
-	if choiceButton(cx+5, by, 307, 44, "[Esc] "+Text("Leave in chest"), false, true) {
+	leave := choiceButton("chest.leave", cx+5, by, 307, 44, "[Esc] "+Text("Leave in chest"), false, true)
+	take := choiceButton("chest.take", cx-312, by, 307, 44, "[Enter] "+confirm, true, ready)
+	if leave {
 		r.CloseChest()
-		return
-	}
-	if choiceButton(cx-312, by, 307, 44, "[Enter] "+confirm, true, ready) || ready && rl.IsKeyPressed(rl.KeyEnter) {
+	} else if take || ready && uiKeyPressed(rl.KeyEnter) {
 		c.refused = false
 		c.pending = true
 		send(p.Action{Kind: p.ActionClaim, Chest: c.room, OfferToken: c.token, RelicRevision: c.revision, Choice: c.slot})

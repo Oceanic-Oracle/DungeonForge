@@ -120,6 +120,32 @@ func TestDealPersistence(t *testing.T) {
 	}
 }
 
+func TestDealIndependentChoices(t *testing.T) {
+	w, hero, ally := curseWorld(t)
+	w.checkCombatEnd()
+	first, second := w.dealFor(hero), w.dealFor(ally)
+	before, other := hero.Resources, ally.Resources
+	// Esc only closes the client panel. No action reaches the server.
+	for range 3 {
+		w.Snapshot()
+		if hero.Resources != before || w.dealFor(hero) != first {
+			t.Fatal("unconfirmed deal changed on reopen")
+		}
+	}
+	if err := w.ApplyAction(ally.ID, protocol.Action{Kind: protocol.ActionDeal, Sequence: 1, Choice: 3, OfferToken: second.Token}); err != nil {
+		t.Fatal(err)
+	}
+	if !ally.deal.Chains || ally.Resources != other || hero.Resources != before || w.dealFor(hero) != first {
+		t.Fatal("chains affected another offer or cost HP")
+	}
+	if err := w.ApplyAction(hero.ID, protocol.Action{Kind: protocol.ActionDeal, Sequence: 1, Choice: 1, OfferToken: first.Token}); err != nil {
+		t.Fatal(err)
+	}
+	if !hero.deal.Accepted || hero.Resources.MaxHP != before.MaxHP-20 || !hero.Upgrades[first.Upgrade] || ally.Resources != other || !ally.deal.Chains {
+		t.Fatal("personal upgrade or payment")
+	}
+}
+
 func TestDealValidation(t *testing.T) {
 	w, p, b := curseWorld(t)
 	w.checkCombatEnd()

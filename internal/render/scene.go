@@ -29,6 +29,7 @@ type Renderer struct {
 	HideRunDialogs     bool
 	WaitingWithoutCopy bool
 	dealVisible        bool
+	deal               dealPresentation
 	effects            skillFrame
 	scenes             map[dungeon.Rect]battleScene
 	remains            [2][3]rl.Mesh
@@ -36,17 +37,21 @@ type Renderer struct {
 	chest              chestArt
 	awakening          awakeningArt
 	rats               ratChorus
+	melee              meleeAudio
 	chart              chartCamera
 	Run                protocol.Welcome
 	runID              uint64
 	exploration        *exploration
 	ghost              bool
 	reward             rewardSelection
-	backdrop           rewardBackdrop
-	gates              gateSet
-	traps              [2]rl.Mesh
-	geometry           *PrimitiveGeometry
-	stylized           *StylizedScene
+	rewardFX           rewardEffects
+	hud                hudMotion
+	// DialogDim is the world opacity reduction behind a choice, in [0,1].
+	DialogDim float32
+	gates     gateSet
+	traps     [2]rl.Mesh
+	geometry  *PrimitiveGeometry
+	stylized  *StylizedScene
 	// Retain the GPU resources across quality switches. Only the active
 	// scene is exposed through stylized to the drawing code.
 	parked3D            *StylizedScene
@@ -62,9 +67,6 @@ type Renderer struct {
 	distance            float32
 	attackStarted       map[protocol.EntityID]time.Time
 	playerAttackStarted map[protocol.EntityID]time.Time
-	lastLocalHit        protocol.EntityID
-	shakeUntil          time.Time
-	shakeStrength       float32
 }
 
 func New(options ...Options) *Renderer {
@@ -79,7 +81,7 @@ func New(options ...Options) *Renderer {
 	if settings.AssetRoot == "" {
 		settings.AssetRoot = "assets/stylized"
 	}
-	r := &Renderer{traps: [2]rl.Mesh{runeTrap(false), runeTrap(true)}, geometry: NewPrimitiveGeometry(), mode: mode, debug: settings.Debug, dungeon: &dungeon.Dungeon{}, interpolation: view.NewInterpolator(), distance: 19, attackStarted: make(map[protocol.EntityID]time.Time), playerAttackStarted: make(map[protocol.EntityID]time.Time)}
+	r := &Renderer{DialogDim: .38, traps: [2]rl.Mesh{runeTrap(false), runeTrap(true)}, geometry: NewPrimitiveGeometry(), mode: mode, debug: settings.Debug, dungeon: &dungeon.Dungeon{}, interpolation: view.NewInterpolator(), distance: 19, attackStarted: make(map[protocol.EntityID]time.Time), playerAttackStarted: make(map[protocol.EntityID]time.Time)}
 	r.remains = [2][3]rl.Mesh{makeRemains(true), makeRemains(false)}
 	r.flames.init()
 	r.chest = makeChest()
@@ -94,6 +96,7 @@ func New(options ...Options) *Renderer {
 	return r
 }
 func (r *Renderer) Close() {
+	r.deal.close()
 	for _, kit := range r.remains {
 		for _, m := range kit {
 			releaseSculpture(m)
@@ -103,8 +106,8 @@ func (r *Renderer) Close() {
 	r.flames.close()
 	r.chest.close()
 	r.awakening.close()
+	r.melee.close()
 	r.rats.close()
-	r.backdrop.close()
 	if r.parked3D != nil {
 		r.parked3D.Close()
 	}
@@ -127,6 +130,9 @@ func (r *Renderer) AddSnapshot(snapshot protocol.Snapshot) {
 			r.ResetSession()
 			clear(r.scenes)
 			r.exploration = nil
+		}
+		if !r.interpolation.Ready() {
+			r.melee.timeline.join(snapshot)
 		}
 		r.interpolation.Add(snapshot, time.Now())
 	}
@@ -156,16 +162,22 @@ func (r *Renderer) OverHotbar() bool {
 	return rl.CheckCollisionPointRec(rl.GetMousePosition(), abilityPanel())
 }
 func (r *Renderer) ResetRunWindows() {
+	motion.reset()
+	r.deal.reset()
 	r.CloseAltar()
 	r.chest = chestArt{base: r.chest.base, lid: r.chest.lid}
 	r.chart = chartCamera{}
 	r.reward = rewardSelection{}
+	// Reinstalling the same map on reconnect preserves the seen offers.
+	r.rewardFX.resetWindow()
 }
 func (r *Renderer) ResetSession() {
+	r.hud = hudMotion{}
 	r.effects = skillFrame{}
 	r.flames.items = r.flames.items[:0]
 	r.flames.releaseTrails()
 	r.ResetRunWindows()
+	r.melee.stop()
 	r.rats.stop()
 	if r.geometry != nil {
 		r.geometry.poses = nil
@@ -174,8 +186,6 @@ func (r *Renderer) ResetSession() {
 	r.cameraInitialized = false
 	r.altarShift = rl.Vector3{}
 	r.cameraTarget = rl.Vector3{}
-	r.lastLocalHit = 0
-	r.shakeUntil = time.Time{}
 	clear(r.gates.motion)
 	clear(r.attackStarted)
 	clear(r.playerAttackStarted)
@@ -289,13 +299,6 @@ func (r *Renderer) UpdateCamera(snapshot protocol.Snapshot, localID protocol.Ent
 	r.camera.Target = r.cameraTarget
 	r.camera.Position = rl.Vector3Add(r.cameraTarget, offset)
 	r.frameAltar(snapshot, local, amount)
-	if time.Now().Before(r.shakeUntil) {
-		fade := float32(time.Until(r.shakeUntil).Seconds()) / .2
-		phase := float64(time.Now().UnixNano()) / 18000000
-		shake := rl.Vector3{X: float32(math.Sin(phase)) * r.shakeStrength * fade, Y: float32(math.Cos(phase*1.3)) * r.shakeStrength * fade}
-		r.camera.Position = rl.Vector3Add(r.camera.Position, shake)
-		r.camera.Target = rl.Vector3Add(r.camera.Target, shake)
-	}
 }
 func (r *Renderer) MouseGround() protocol.Vec2 {
 	ray := rl.GetMouseRay(rl.GetMousePosition(), r.camera)
@@ -368,7 +371,7 @@ func rewardScene(snapshot protocol.Snapshot, localID protocol.EntityID) (protoco
 	local, ok := LocalPlayer(snapshot, localID)
 	choosing := ok && snapshot.RewardOpen(local)
 	if choosing {
-		// Hide the fountain in both the shadow pass and the blurred scene.
+		// Hide the fountain in both the shadow pass and the reward scene.
 		snapshot.Fountains = nil
 	}
 	return snapshot, local, choosing
@@ -376,6 +379,16 @@ func rewardScene(snapshot protocol.Snapshot, localID protocol.EntityID) (protoco
 
 func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, aim protocol.Vec2, messages []string, overlay func(), status string) {
 	snapshot, local, choosing := rewardScene(snapshot, localID)
+	r.deal.observe(snapshot, local)
+	cards := choosing && !r.HideRunDialogs && (r.reward.token != local.Offer.Token || r.reward.choice == 0)
+	r.rewardFX.observe(snapshot, local, cards, r.dealVisible, &motion)
+	r.hud.observe(snapshot, local, &motion)
+	if r.melee.loaded {
+		offset := rl.Vector3Subtract(r.camera.Position, r.camera.Target)
+		right := protocol.Vec2{X: offset.Z, Y: -offset.X}.Normalize()
+		r.melee.timeline.observe(snapshot, local.Position, right, r.melee.play)
+	}
+	snapshot = r.effects.prepareSwords(snapshot)
 	r.effects.update(snapshot)
 	r.effects.fire = &r.flames
 	if r.stylized != nil {
@@ -383,17 +396,13 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	}
 	r.updateRoomLighting(snapshot)
 	r.prepareScenes(snapshot)
-	r.registerHitFeedback(snapshot, localID)
 	r.updateGates(snapshot.Doors, rl.GetFrameTime())
 	if r.stylized != nil {
 		r.stylized.Update(snapshot, r.camera, r.cameraTarget, rl.GetFrameTime())
 		r.stylized.RenderShadows(snapshot, r.cameraTarget, r.geometry)
 	}
 	rl.BeginDrawing()
-	modal := choosing || r.dealVisible || r.LidRaised()
-	if modal {
-		r.backdrop.begin()
-	}
+	modal := choosing || r.dealVisible || r.LidRaised() || r.AwaitingChest()
 	rl.ClearBackground(color.RGBA{R: 12, G: 15, B: 22, A: 255})
 	rl.BeginMode3D(r.camera)
 	if r.stylized == nil {
@@ -434,6 +443,7 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	r.drawTraps(snapshot, localID)
 	r.outline.reset(local.Position)
 	r.drawEntities(snapshot)
+	r.drawCurseMist(snapshot, local)
 	r.drawSkills(snapshot)
 	r.drawWards(snapshot, local.Position)
 	r.fires(snapshot)
@@ -449,9 +459,6 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	rl.EndMode3D()
 	if !modal {
 		r.outline.draw(r.camera)
-	}
-	if modal {
-		r.backdrop.end()
 	}
 	if choosing && !r.HideRunDialogs {
 		r.drawUpgrade(local)
@@ -471,11 +478,15 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 		}
 		r.drawDamageNumbers(snapshot, localID)
 		r.drawHUD(snapshot, localID, messages, status)
+		if !r.HideRunDialogs && !local.Dead && !snapshot.Victory && !snapshot.Defeat && snapshot.WaitingHost == 0 {
+			r.rewardFX.flight.draw(motion.now)
+		}
 		r.curseHUD(snapshot, local)
-		if !r.HideInteraction && r.chest.room == "" {
+		// The F prompt occupies the same row as the departing choice buttons.
+		if !r.HideInteraction && r.chest.room == "" && !UIBlocksAttack() {
 			r.interactionHint(snapshot, local)
 		}
-		r.drawHitOverlay(snapshot, localID)
+		r.drawHitOverlay(snapshot, local)
 		if snapshot.Training.Epoch != 0 && snapshot.WaitingHost == 0 {
 			r.trainingHints(snapshot, local)
 		}
@@ -603,6 +614,9 @@ func (r *Renderer) drawTelegraphs(snapshot protocol.Snapshot) {
 		rl.DrawSphere(worldPosition(pos, .34), .12, rl.Orange)
 	}
 	for _, enemy := range snapshot.Enemies {
+		if enemy.Kind == protocol.Spirit {
+			drawSpiritArea(enemy, swarmTime(snapshot))
+		}
 		if enemy.Dead {
 			continue
 		}
@@ -610,22 +624,17 @@ func (r *Renderer) drawTelegraphs(snapshot protocol.Snapshot) {
 			r.drawTrait(enemy, snapshot, r.stylized == nil)
 		}
 		origin := worldPosition(enemy.Position, .12)
-		if enemy.State == "track" || enemy.State == "fuse" || enemy.State == "dive" {
-			ring(enemy.SwarmPoint, .14, config.BlastCore, rl.Orange)
-			rl.DrawCylinder(worldPosition(enemy.SwarmPoint, .1), config.BlastCore, config.BlastCore, .01, 36, rl.Fade(rl.Red, .32))
-			if enemy.State == "fuse" {
-				rl.DrawSphere(worldPosition(enemy.Position, 1.1), .54, gold)
-			}
-		}
 		switch enemy.State {
-		case "track":
-			ring(enemy.SwarmPoint, .12, config.BlastRadius, gold)
-			rl.DrawLine3D(origin, worldPosition(enemy.SwarmPoint, .12), gold)
-		case "fuse", "dive":
-			rl.DrawLine3D(origin, worldPosition(enemy.SwarmPoint, .12), rl.Orange)
-			ring(enemy.SwarmPoint, .12, config.BlastRadius, rl.Red)
-			ring(enemy.SwarmPoint, .125, config.BlastRadius-.055, rl.Orange)
-			ring(enemy.SwarmPoint, .13, config.BlastRadius*windup(enemy, swarmTime(snapshot)), gold)
+		case "spear_lunge", "thrust", "brace", "sweep":
+			if enemy.Kind == protocol.Spearman {
+				drawSpearWarning(enemy, swarmTime(snapshot))
+			}
+		case "bite_ready", "leap":
+			drawGhoulWarning(enemy, swarmTime(snapshot))
+		case "devour":
+			skullBand(enemy.Aim, .1, .76, .07, rgb(0xa6ec67))
+		case "track", "fuse", "dive":
+			drawSkullWarning(enemy, swarmTime(snapshot))
 		case "bite", "spring", "pounce":
 			rl.DrawLine3D(origin, worldPosition(enemy.SwarmPoint, .12), rl.Orange)
 		case "place_trap":
@@ -686,6 +695,12 @@ func (r *Renderer) drawEntities(snapshot protocol.Snapshot) {
 			drawKing(r.geometry, enemy, snapshot, r.stylized)
 		} else if enemy.Kind == protocol.BoneRat || enemy.Kind == protocol.ExplodingSkull {
 			drawSwarm(r.geometry, enemy, swarmTime(snapshot), r.stylized)
+		} else if enemy.Kind == protocol.Spirit {
+			drawSpirit(r.geometry, enemy, swarmTime(snapshot), r.stylized)
+		} else if enemy.Kind == protocol.Spearman {
+			drawSpearman(r.geometry, enemy, swarmTime(snapshot), r.stylized)
+		} else if enemy.Kind == protocol.Ghoul || enemy.Kind == protocol.Zombie {
+			drawUndead(r.geometry, enemy, swarmTime(snapshot), r.stylized)
 		} else if r.stylized != nil {
 			r.stylized.DrawEnemy(enemy, snapshot)
 		} else {
@@ -715,6 +730,9 @@ func (r *Renderer) drawEntities(snapshot protocol.Snapshot) {
 		}
 	}
 	for _, player := range snapshot.Players {
+		if player.Dead && transformed(snapshot, player.ID) {
+			continue
+		}
 		var outline *wardOutline
 		if r.effects.shields[player.ID] != nil && r.dungeon.Lit(player.Position) && r.dungeon.LineClear(r.outline.viewer, player.Position) {
 			outline = &r.outline
@@ -742,6 +760,10 @@ func (r *Renderer) drawProjectile(projectile protocol.ProjectileState) {
 		pos := worldPosition(projectile.Position, projectile.Height)
 		tail := projectile.Velocity.Normalize().Mul(-min(1.35, projectile.Velocity.Length()*.085))
 		r.flames.add(flame{pos, worldPosition(tail, 0), .32, 1, float32(projectile.ID % 503), 1, boltFire})
+		return
+	}
+	if projectile.Kind == protocol.SpiritOrb {
+		drawSpiritOrb(projectile)
 		return
 	}
 	if projectile.Kind == protocol.Net {

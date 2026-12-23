@@ -111,6 +111,7 @@ func main() {
 		rl.CloseWindow()
 	}()
 	defer gameRender.LoadUIFont()()
+	defer gameRender.CloseUI()
 	gameRender.SetLanguage(settings.Language)
 	var rejoin protocol.EntityID
 	var results chan connectResult
@@ -170,6 +171,8 @@ func main() {
 	}
 	for !rl.WindowShouldClose() && !ui.Quit {
 		now := time.Now()
+		focused := rl.IsWindowFocused()
+		ui.BeginUIFrame(now, focused)
 		if ui.Retry && client == nil && results == nil {
 			ui.Retry = false
 			if lobby != nil {
@@ -277,8 +280,8 @@ func main() {
 				break
 			}
 			renderer = gameRender.New(gameRender.Options{Renderer: settings.Renderer, Debug: settings.Debug, AssetRoot: settings.Assets})
-			if !*mute {
-				renderer.EnableAudio()
+			if !*mute && settings.EffectsVolume > 0 {
+				renderer.EnableAudio(settings.EffectsVolume)
 			}
 			continue
 		}
@@ -404,6 +407,8 @@ func main() {
 			fountainRequested = time.Time{}
 			ui.ResetTrainingPassive()
 			if epoch != 0 {
+				menu = false
+				ui.ResetOverlay()
 				ui.TrainingOpen = false
 			}
 			epoch = snapshot.Training.Epoch
@@ -422,9 +427,10 @@ func main() {
 			menu = false
 			captured = true
 		}
-		if training && !menu && !renderer.AwaitingChest() && (!choosing || ui.TrainingOpen) {
-			if rl.IsKeyPressed(rl.KeyT) || ui.TrainingOpen && rl.IsKeyPressed(rl.KeyEscape) {
-				ui.ToggleTraining(rl.IsKeyPressed(rl.KeyEscape))
+		esc := focused && rl.IsKeyPressed(rl.KeyEscape)
+		if training && !menu && dealToken == 0 && !renderer.AwaitingChest() && (!choosing || ui.TrainingOpen) {
+			if focused && rl.IsKeyPressed(rl.KeyT) || ui.TrainingOpen && esc {
+				ui.ToggleTraining(esc)
 				captured = true
 			}
 			if snapshot.Defeat || snapshot.Victory {
@@ -444,16 +450,16 @@ func main() {
 			renderer.CloseAltar()
 			renderer.CloseChest()
 			choiceOpen = false
-		} else if choiceOpen && rl.IsKeyPressed(rl.KeyEscape) && !renderer.AwaitingChest() {
+		} else if choiceOpen && esc && !renderer.AwaitingChest() {
 			renderer.CloseAltar()
 			renderer.CloseChest()
 			choiceOpen = false
 			practiceUI = true
-		} else if !mapInput && dealToken != 0 && rl.IsKeyPressed(rl.KeyEscape) {
+		} else if !mapInput && dealToken != 0 && esc {
 			dealToken = 0
 			practiceUI = true
 		} else if !choiceOpen && !mapInput {
-			esc, keyI := rl.IsKeyPressed(rl.KeyEscape), rl.IsKeyPressed(rl.KeyI)
+			keyI := focused && rl.IsKeyPressed(rl.KeyI)
 			switch {
 			case menu && esc:
 				ui.Back()
@@ -478,11 +484,11 @@ func main() {
 		}
 		aim := renderer.MouseGround()
 		move := protocol.Vec2{}
-		if !practiceUI && !choiceOpen && !mapInput && !menu && !choosing && dealToken == 0 && !local.Dead && !snapshot.Defeat && !snapshot.Victory {
+		if focused && !practiceUI && !choiceOpen && !mapInput && !menu && !choosing && dealToken == 0 && !local.Dead && !snapshot.Defeat && !snapshot.Victory {
 			move = renderer.Movement()
 		}
 		aimDirection := protocol.Vec2{Y: 1}
-		if practiceUI || choiceOpen || choosing || menu || mapInput || dealToken != 0 {
+		if !focused || practiceUI || choiceOpen || choosing || menu || mapInput || dealToken != 0 {
 			aimDirection = local.Aim
 			aim = local.Position.Add(local.Aim)
 		} else {
@@ -517,11 +523,11 @@ func main() {
 		if interaction != protocol.ActionFountain || now.Sub(fountainRequested) > 2*time.Second {
 			fountainRequested = time.Time{}
 		}
-		controls := fountainRequested.IsZero() && !practiceUI && !choiceOpen && !mapInput && !menu && snapshot.WaitingHost == 0 && !snapshot.Defeat && !snapshot.Victory && !local.Dead
+		controls := focused && fountainRequested.IsZero() && !practiceUI && !choiceOpen && !mapInput && !menu && snapshot.WaitingHost == 0 && !snapshot.Defeat && !snapshot.Victory && !local.Dead
 		attackAllowed := attackGuard.update(!controls || choosing || dealToken != 0)
 		if controls {
 			if dealToken != 0 {
-				choice := gameRender.DealInput(local.Deal)
+				choice := renderer.DealInput(local)
 				if choice == 4 {
 					dealToken = 0
 				} else if choice != 0 {
@@ -541,25 +547,28 @@ func main() {
 					choiceOpen = renderer.OpenChest(local)
 				case protocol.ActionDeal:
 					dealToken = local.Deal.Token
+					renderer.OpenDeal()
 				case protocol.ActionFountain:
 					fountainRequested = now
 					send(protocol.ActionFountain, "", 0)
 				}
-			} else {
-				if attackAllowed && rl.IsMouseButtonPressed(rl.MouseButtonLeft) && !renderer.OverHotbar() {
+			} else if !local.Conditions.Active(protocol.Fear, snapshot.Tick) && !local.Conditions.Active(protocol.Stun, snapshot.Tick) {
+				if attackAllowed && !gameRender.UIBlocksAttack() && rl.IsMouseButtonPressed(rl.MouseButtonLeft) && !renderer.OverHotbar() && !gameRender.OverConditions(local, snapshot) {
 					send(protocol.ActionAttack, "", 0)
 				}
 				if rl.IsKeyPressed(rl.KeySpace) || rl.IsKeyPressed(rl.KeyLeftShift) || rl.IsKeyPressed(rl.KeyRightShift) {
 					send(protocol.ActionDash, "", 0)
 				}
-				if rl.IsKeyPressed(rl.KeyQ) {
-					send(protocol.ActionAbility, protocol.SlotQ, 0)
-				}
-				if rl.IsKeyPressed(rl.KeyE) {
-					send(protocol.ActionAbility, protocol.SlotE, 0)
-				}
-				if rl.IsKeyPressed(rl.KeyR) {
-					send(protocol.ActionAbility, protocol.SlotR, 0)
+				if !local.Conditions.Active(protocol.Silence, snapshot.Tick) {
+					if rl.IsKeyPressed(rl.KeyQ) {
+						send(protocol.ActionAbility, protocol.SlotQ, 0)
+					}
+					if rl.IsKeyPressed(rl.KeyE) {
+						send(protocol.ActionAbility, protocol.SlotE, 0)
+					}
+					if rl.IsKeyPressed(rl.KeyR) {
+						send(protocol.ActionAbility, protocol.SlotR, 0)
+					}
 				}
 
 			}
@@ -584,8 +593,7 @@ func main() {
 			}
 			if snapshot.WaitingHost != 0 {
 				overlay = func() {
-					gameRender.StartPanel(snapshot, localID, func() { send(protocol.ActionStart, "", 0) })
-					ui.WaitingSeed()
+					ui.WaitingPanel(snapshot, localID, func() { send(protocol.ActionStart, "", 0) })
 				}
 			}
 		}

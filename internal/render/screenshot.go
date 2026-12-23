@@ -22,6 +22,7 @@ func captureFramebuffer() *rl.Image {
 }
 
 func finishFrame() {
+	finishUI()
 	if rl.IsKeyPressed(rl.KeyF10) {
 		dir := "screenshots"
 		// The client is also commonly launched with bin as its working directory.

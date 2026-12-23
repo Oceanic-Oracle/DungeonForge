@@ -126,7 +126,7 @@ func TestRelicSecondaryEffects(t *testing.T) {
 			h.BasicProgress.Legendary = config.SwordWaveEvery - 1
 			basicStrike(t, w, h)
 			checkValue(t, h.Resources.HP, 50+config.SwordHeal)
-			checkValue(t, 200-target.HP, config.Classes[c].AttackDamage*1.3+config.SwordWaveDamage)
+			checkValue(t, 200-target.HP, 18*1.3+config.SwordWaveDamage)
 		case p.Ranger:
 			h.BasicProgress.Legendary = config.FanEvery - 1
 			basicStrike(t, w, h)
@@ -166,6 +166,9 @@ func TestRelicDamage(t *testing.T) {
 				target.HP = hp
 				basicStrike(t, w, h)
 				base := config.Classes[class].AttackDamage * config.BasicDamage
+				if class == p.Guardian {
+					base = 18 * config.BasicDamage
+				}
 				if class != p.Guardian {
 					for _, shot := range w.Projectiles {
 						target.Position.Y = shot.Position.Y

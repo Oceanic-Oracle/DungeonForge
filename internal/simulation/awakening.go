@@ -23,9 +23,23 @@ func (w *World) awakeningFor(h *Player) *p.Awakening {
 	var state *p.Awakening
 	if a.Current.ID != "" {
 		state = &a
+		// Copy combat progress into the snapshot only. Rush is a timed
+		// multiplier, not a consumable hit.
+		switch a.Current.ID {
+		case config.Rhythm:
+			a.ChargeLimit = config.RhythmPeriod
+			if w.passiveActive(h) {
+				a.Charges = uint8(h.passive.hits)
+			}
+		case config.Counter, config.Blessing:
+			a.ChargeLimit = 1
+			if w.passiveActive(h) && h.passive.until > w.Time {
+				a.Charges = 1
+			}
+		}
 	}
 	catalog := config.Passives[h.Class]
-	if len(catalog) < 3 || h.Dead || h.Offer.Token != 0 || w.Defeat || w.Victory || h.StunnedUntil > w.Time {
+	if len(catalog) < 3 || h.Dead || h.Offer.Token != 0 || w.Defeat || w.Victory || w.incapacitated(h) {
 		return state
 	}
 	room := w.Dungeon.Room(h.RoomID)

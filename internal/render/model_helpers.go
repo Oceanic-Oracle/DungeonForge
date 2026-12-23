@@ -47,14 +47,6 @@ func motionPhase(velocity protocol.Vec2, id protocol.EntityID) float32 {
 	seconds := float64(time.Now().UnixNano()) / float64(time.Second)
 	return view.MotionPhase(seconds, speed, uint64(id))
 }
-func (r *Renderer) drawVoxelLimb(base rl.Vector3, yaw, side, hipY, footY, phase, width float32, tint color.RGBA) {
-	hip := modelPoint(base, yaw, side, hipY, 0)
-	knee := modelPoint(base, yaw, side, (hipY+footY)*.52, phase*.12)
-	foot := modelPoint(base, yaw, side, footY, phase*.28)
-	rl.DrawCylinderEx(hip, knee, width, width, 4, tint)
-	rl.DrawCylinderEx(knee, foot, width*.85, width*.85, 4, tint)
-	r.modelCube(base, yaw, side, (hipY+footY)*.52, phase*.12, width*2.2, width*2.2, width*2.2, tint)
-}
 func (r *Renderer) drawVoxelLeg(base rl.Vector3, yaw, side, width float32, tint color.RGBA, pose view.StepPose) {
 	tint = r.modelTint(tint)
 	const hipY = float32(.7)
@@ -78,8 +70,19 @@ func (r *Renderer) drawModelLegs(base rl.Vector3, yaw float32, velocity protocol
 	r.drawVoxelLeg(base, yaw, -.16, width, tint, left)
 	r.drawVoxelLeg(base, yaw, .16, width, tint, right)
 }
-func (r *Renderer) drawSkeletonArms(base rl.Vector3, yaw float32, velocity protocol.Vec2, id protocol.EntityID) {
+func (r *Renderer) drawSkeletonArms(base rl.Vector3, yaw float32, velocity protocol.Vec2, id protocol.EntityID, reaction bodyReaction) {
 	left, right := view.GaitOffsets(motionPhase(velocity, id))
-	r.drawVoxelLimb(base, yaw, -.37, 1.28, .76, right, .055, boneColor)
-	r.drawVoxelLimb(base, yaw, .37, 1.28, .76, left, .055, boneColor)
+	const width = .055
+	shoulders := rl.Vector3Add(base, reaction.shoulders)
+	hands := rl.Vector3Add(base, reaction.weapon)
+	elbows := rl.Vector3Lerp(shoulders, hands, .5)
+	for i, phase := range []float32{right, left} {
+		side := float32(2*i-1) * .37
+		shoulder := modelPoint(shoulders, yaw, side, 1.28, 0)
+		elbow := modelPoint(elbows, yaw, side, (1.28+.76)*.52, phase*.12)
+		hand := modelPoint(hands, yaw, side, .76, phase*.28)
+		rl.DrawCylinderEx(shoulder, elbow, width, width, 4, boneColor)
+		rl.DrawCylinderEx(elbow, hand, width*.85, width*.85, 4, boneColor)
+		r.modelCube(elbows, yaw, side, (1.28+.76)*.52, phase*.12, width*2.2, width*2.2, width*2.2, boneColor)
+	}
 }

@@ -31,14 +31,7 @@ func (r *Renderer) drawSkills(s protocol.Snapshot) {
 				rl.DrawCylinderEx(worldPosition(from, .95), worldPosition(to, .95), .045, .025, 6, gold)
 				ring(to, .95, .35, white)
 			} else {
-				delta := to.Sub(from)
-				side := delta.Normalize().Perp().Mul(a.Radius)
-				t := min(float32(1), max(float32(0), 1-(a.Until-now)/.35))
-				for _, sign := range []float32{-1, 1} {
-					offset := side.Mul(sign)
-					rl.DrawLine3D(worldPosition(from.Add(offset), .25), worldPosition(to.Add(offset), .25), gold)
-					rl.DrawLine3D(worldPosition(from.Add(delta.Mul(t*t)).Add(offset), .55), worldPosition(from.Add(delta.Mul(t)), .85), white)
-				}
+				r.drawSwordWave(a, frameTime(s))
 			}
 			continue
 		case protocol.Dash:
@@ -112,7 +105,7 @@ func (r *Renderer) drawSkills(s protocol.Snapshot) {
 			r.stylized.DrawPlayer(g, s.Tick)
 		} else {
 			yaw := float32(math.Atan2(float64(g.Aim.X), float64(g.Aim.Y)))
-			r.drawRangerModel(worldPosition(g.Position, modelBob(g.Velocity, g.ID)), yaw, white, g.Velocity, g.ID)
+			r.drawRangerModel(worldPosition(g.Position, modelBob(g.Velocity, g.ID)), point3{}, yaw, white, g.Velocity, g.ID)
 		}
 	}
 	if r.stylized != nil {

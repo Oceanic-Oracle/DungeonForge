@@ -77,7 +77,8 @@ func TestBasicEffects(t *testing.T) {
 					for i := 1; i <= 5; i++ {
 						da, db := a.HP, b.HP
 						basicStrike(t, w, p)
-						want := dmg
+						// The opening miss advanced the swing, but not the upgrade counters.
+						want := dmg * [5]float32{20, 28, 18, 20, 28}[i-1] / 22
 						if i == 3 && has("Rare") {
 							want *= 1.5
 						}

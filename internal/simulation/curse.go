@@ -40,7 +40,7 @@ func (w *World) resolveRunes() {
 		}
 		p.rune = protocol.Rune{}
 		if p.Position.Distance(r.Position) <= protocol.RuneRadius {
-			w.damagePlayer(p, 6)
+			w.damagePlayerAlong(p, 6, p.Position.Sub(r.Position))
 		}
 	}
 	for _, p := range w.sortedPlayers() {

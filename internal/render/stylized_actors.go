@@ -11,6 +11,7 @@ import (
 )
 
 func (s *StylizedScene) DrawPlayer(player protocol.PlayerState, tick uint64) {
+	s.reaction = s.effects.playerReaction(player)
 	player = clericCastPose(player, tick)
 	base := worldPosition(player.Position, 0)
 	yaw := float32(math.Atan2(float64(player.Aim.X), float64(player.Aim.Y)))
@@ -83,6 +84,7 @@ func (s *StylizedScene) drawStyledGuardian(base rl.Vector3, yaw float32, tint co
 	for _, side := range []float32{-.16, .16} {
 		s.draw(styledSphere, materialMetal, modelPoint(base, yaw, side, .4, .08), rl.Vector3{X: .25, Y: .22, Z: .18}, yaw, steel)
 	}
+	base = rl.Vector3Add(base, s.reaction.shoulders)
 	s.draw(styledCylinder, materialMetal, modelPoint(base, yaw, 0, 1.04, 0), rl.Vector3{X: .9, Y: .68, Z: .62}, yaw, tint)
 	s.draw(styledSphere, materialMetal, modelPoint(base, yaw, 0, 1.14, .24), rl.Vector3{X: .72, Y: .5, Z: .26}, yaw, steel)
 	s.segment(modelPoint(base, yaw, 0, .91, .38), modelPoint(base, yaw, 0, 1.34, .32), .055, materialMetal, gold)
@@ -109,6 +111,9 @@ func (s *StylizedScene) drawStyledGuardian(base rl.Vector3, yaw float32, tint co
 	s.draw(styledShield, materialMetal, modelPoint(base, yaw, .68, 1.01, .22), rl.Vector3{X: .9, Y: .94, Z: 1}, yaw, tint)
 	s.draw(styledSphere, materialMetal, modelPoint(base, yaw, .68, 1.05, .31), rl.Vector3{X: .19, Y: .19, Z: .09}, yaw, gold)
 	progress := 1 - player.AttackCooldown/config.Classes[protocol.Guardian].AttackCooldown
+	if player.AttackPending && player.AttackDuration > 0 {
+		progress = swordTempo(1 - player.AttackStateLeft/player.AttackDuration)
+	}
 	attacking := player.AttackCooldown > 0 && progress >= 0 && progress <= 1
 	s.drawStyledSword(base, yaw, -.62, progress, attacking)
 }
@@ -120,6 +125,7 @@ func (s *StylizedScene) drawStyledRanger(base rl.Vector3, yaw float32, tint colo
 	brass := color.RGBA{R: 176, G: 137, B: 65, A: 255}
 	s.draw(styledCape, materialCloth, base, rl.Vector3{X: .95, Y: .96, Z: 1}, yaw, color.RGBA{R: 28, G: 78, B: 48, A: 255})
 	s.styledLegs(base, yaw, player.Velocity, player.ID, materialLeather, darkLeather, .1)
+	base = rl.Vector3Add(base, s.reaction.shoulders)
 	s.draw(styledCone, materialCloth, modelPoint(base, yaw, 0, .94, -.08), rl.Vector3{X: .78, Y: 1, Z: .6}, yaw, tint)
 	s.draw(styledCylinder, materialLeather, modelPoint(base, yaw, 0, 1.13, .03), rl.Vector3{X: .63, Y: .55, Z: .46}, yaw, leather)
 	s.segment(modelPoint(base, yaw, -.29, 1.36, .25), modelPoint(base, yaw, .27, .86, .26), .07, materialLeather, darkLeather)
@@ -149,6 +155,7 @@ func (s *StylizedScene) drawStyledCleric(base rl.Vector3, yaw float32, tint colo
 	s.styledLegs(base, yaw, player.Velocity, player.ID, materialLeather, styledWood, .08)
 	s.draw(styledCone, materialCloth, modelPoint(base, yaw, 0, .62, 0), rl.Vector3{X: .9, Y: 1.14, Z: .74}, yaw, ivory)
 	s.draw(styledTorus, materialCloth, modelPoint(base, yaw, 0, .15, 0), rl.Vector3{X: 1.45, Y: .65, Z: 1.3}, yaw, gold)
+	base = rl.Vector3Add(base, s.reaction.shoulders)
 	s.draw(styledCylinder, materialCloth, modelPoint(base, yaw, 0, 1.08, 0), rl.Vector3{X: .66, Y: .58, Z: .48}, yaw, ivory)
 	s.draw(styledSphere, materialCloth, modelPoint(base, yaw, 0, 1.32, -.02), rl.Vector3{X: .82, Y: .22, Z: .56}, yaw, tint)
 	for _, side := range []float32{-.2, .2} {
@@ -214,7 +221,7 @@ func (s *StylizedScene) drawStyledStaff(base rl.Vector3, yaw float32, active boo
 }
 
 func (s *StylizedScene) DrawEnemy(enemy protocol.EnemyState, snapshot protocol.Snapshot) {
-	s.kick = recoil(snapshot, enemy.ID)
+	s.reaction = enemyReaction(snapshot, enemy)
 	tick := snapshot.Tick
 	base := worldPosition(enemy.Position, summonHeight(enemy, tick))
 	yaw := float32(math.Atan2(float64(enemy.Aim.X-enemy.Position.X), float64(enemy.Aim.Y-enemy.Position.Y)))
@@ -267,15 +274,19 @@ func (s *StylizedScene) DrawEnemy(enemy protocol.EnemyState, snapshot protocol.S
 	bone := boneColor
 	s.styledLegs(base, yaw, enemy.Velocity, enemy.ID, materialBone, bone, .055)
 	s.draw(styledSphere, materialBone, modelPoint(base, yaw, 0, .72, 0), rl.Vector3{X: .4, Y: .25, Z: .3}, yaw, bone)
-	s.segment(modelPoint(base, yaw, 0, .77, 0), modelPoint(base, yaw, 0, 1.32, 0), .1, materialBone, bone)
+	shoulders := rl.Vector3Add(base, s.reaction.shoulders)
+	gear := rl.Vector3Add(base, s.reaction.weapon)
+	s.segment(modelPoint(base, yaw, 0, .77, 0), modelPoint(shoulders, yaw, 0, 1.32, 0), .1, materialBone, bone)
 	for index := 0; index < 3; index++ {
 		y := .9 + float32(index)*.15
 		width := .31 - float32(index)*.025
-		s.segment(modelPoint(base, yaw, -width, y, .02), modelPoint(base, yaw, width, y, .02), .065, materialBone, bone)
+		rib := rl.Vector3Lerp(base, shoulders, (y-.77)/.55)
+		s.segment(modelPoint(rib, yaw, -width, y, .02), modelPoint(rib, yaw, width, y, .02), .065, materialBone, bone)
 	}
 	for _, side := range []float32{-.36, .36} {
-		s.segment(modelPoint(base, yaw, side, 1.27, 0), modelPoint(base, yaw, side, .83, .12), .075, materialBone, bone)
+		s.segment(modelPoint(shoulders, yaw, side, 1.27, 0), modelPoint(gear, yaw, side, .83, .12), .075, materialBone, bone)
 	}
+	base = rl.Vector3Add(base, s.reaction.head)
 	s.draw(styledSphere, materialBone, modelPoint(base, yaw, 0, 1.58, 0), rl.Vector3{X: .49, Y: .52, Z: .47}, yaw, bone)
 	s.draw(styledCone, materialBone, modelPoint(base, yaw, 0, 1.36, .07), rl.Vector3{X: .34, Y: .22, Z: .34}, yaw, bone)
 	eyeColor := color.RGBA{R: 245, G: 85, B: 50, A: 255}
@@ -290,25 +301,25 @@ func (s *StylizedScene) DrawEnemy(enemy protocol.EnemyState, snapshot protocol.S
 	}
 	switch enemy.Kind {
 	case protocol.SkeletonArcher:
-		s.draw(styledCape, materialCloth, base, rl.Vector3{X: .75, Y: .85, Z: .8}, yaw, color.RGBA{R: 65, G: 48, B: 38, A: 255})
+		s.draw(styledCape, materialCloth, shoulders, rl.Vector3{X: .75, Y: .85, Z: .8}, yaw, color.RGBA{R: 65, G: 48, B: 38, A: 255})
 		s.draw(styledCone, materialCloth, modelPoint(base, yaw, 0, 1.82, -.08), rl.Vector3{X: .5, Y: .42, Z: .48}, yaw, color.RGBA{R: 65, G: 48, B: 38, A: 255})
-		s.drawStyledBow(base, yaw, materialWood, styledWood)
+		s.drawStyledBow(gear, yaw, materialWood, styledWood)
 	case protocol.SkeletonCleric:
-		s.draw(styledCape, materialCloth, base, rl.Vector3{X: .85, Y: .95, Z: .9}, yaw, color.RGBA{R: 28, G: 82, B: 67, A: 255})
-		s.draw(styledCone, materialCloth, modelPoint(base, yaw, 0, .74, -.04), rl.Vector3{X: .72, Y: .9, Z: .55}, yaw, color.RGBA{R: 35, G: 115, B: 90, A: 255})
-		s.drawStyledStaff(base, yaw, enemy.State == "heal")
+		s.draw(styledCape, materialCloth, shoulders, rl.Vector3{X: .85, Y: .95, Z: .9}, yaw, color.RGBA{R: 28, G: 82, B: 67, A: 255})
+		s.draw(styledCone, materialCloth, modelPoint(shoulders, yaw, 0, .74, -.04), rl.Vector3{X: .72, Y: .9, Z: .55}, yaw, color.RGBA{R: 35, G: 115, B: 90, A: 255})
+		s.drawStyledStaff(gear, yaw, enemy.State == "heal")
 	default:
 		rust := color.RGBA{R: 102, G: 72, B: 54, A: 255}
 		for _, side := range []float32{-.39, .39} {
-			s.draw(styledSphere, materialMetal, modelPoint(base, yaw, side, 1.28, 0), rl.Vector3{X: .34, Y: .24, Z: .4}, yaw, rust)
+			s.draw(styledSphere, materialMetal, modelPoint(shoulders, yaw, side, 1.28, 0), rl.Vector3{X: .34, Y: .24, Z: .4}, yaw, rust)
 		}
 		s.draw(styledCone, materialMetal, modelPoint(base, yaw, 0, 1.84, -.03), rl.Vector3{X: .52, Y: .3, Z: .5}, yaw, rust)
-		s.draw(styledShield, materialMetal, modelPoint(base, yaw, -.48, .98, .12), rl.Vector3{X: .7, Y: .78, Z: .8}, yaw, rust)
+		s.draw(styledShield, materialMetal, modelPoint(gear, yaw, -.48, .98, .12), rl.Vector3{X: .7, Y: .78, Z: .8}, yaw, rust)
 		progress := float32(0)
 		attacking := enemy.State == "attack" || enemy.State == "stun_attack" || enemy.State == "lunge"
 		if attacking {
 			progress = .5 + .5*float32(math.Sin(float64(s.time*7)))
 		}
-		s.drawStyledSword(base, yaw, .5, progress, attacking)
+		s.drawStyledSword(gear, yaw, .5, progress, attacking)
 	}
 }

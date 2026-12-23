@@ -4,6 +4,7 @@ import (
 	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
 	"math"
+	"slices"
 	"time"
 )
 
@@ -96,16 +97,30 @@ func interpolateEnemies(old, current []protocol.EnemyState, alpha float32, start
 		for _, before := range old {
 			if before.ID == result[index].ID {
 				e := &result[index]
+				if (e.Kind == protocol.Ghoul || e.Kind == protocol.Spirit) && before.Kind == e.Kind && end > start && !before.Dead {
+					sampleUndead(before, e, alpha, start, end)
+					break
+				}
 				if (e.Kind == protocol.BoneRat || e.Kind == protocol.ExplodingSkull) && before.Kind == e.Kind && end > start && !before.Dead {
 					sampleSwarm(before, e, alpha, start, end)
 					break
 				}
-				if current[index].Kind == protocol.Morgrave || current[index].ImpactTick != 0 {
+				if e.Kind == protocol.Morgrave || e.ImpactTick != 0 {
 					break
 				}
 				result[index].Position = lerp(before.Position, result[index].Position, alpha)
 				result[index].Velocity = lerp(before.Velocity, result[index].Velocity, alpha)
 				result[index].Aim = lerp(before.Aim, result[index].Aim, alpha)
+				if e.Kind == protocol.Spearman && !e.Dead && end > start {
+					now := float64(start) + float64(alpha)*float64(end-start)
+					wind, n := config.SpearTiming(before.State)
+					if e.State == "recover" && n > 0 && now < float64(before.PhaseTick)+float64(wind+n) {
+						e.State, e.PhaseTick = before.State, before.PhaseTick
+						e.Aim = e.Position.Add(before.Aim.Sub(before.Position))
+					} else if _, active := config.SpearTiming(e.State); active > 0 {
+						e.Aim = e.Position.Add(current[index].Aim.Sub(current[index].Position))
+					}
+				}
 				if current[index].LungeLeft > 0 {
 					result[index].Aim = result[index].Position.Add(current[index].Aim.Sub(current[index].Position))
 				}
@@ -113,8 +128,57 @@ func interpolateEnemies(old, current []protocol.EnemyState, alpha float32, start
 			}
 		}
 	}
+	// A completed meal removes the corpse from the next server snapshot.
+	// Retain it only while rendering the preceding ticks of that meal.
+	for _, g := range result {
+		if g.State != "devour" || g.Dead || g.HealTargetID == 0 {
+			continue
+		}
+		target := func(c protocol.EnemyState) bool { return c.ID == g.HealTargetID }
+		if !slices.ContainsFunc(result, target) {
+			if i := slices.IndexFunc(old, target); i >= 0 && old[i].Dead {
+				result = append(result, old[i])
+			}
+		}
+	}
 	return result
 }
+
+// A snapshot can span a claw impact or the last tick of a leap. Sample
+// the same timeline as the pose so the jaw and hands reach contact first.
+func sampleUndead(before protocol.EnemyState, e *protocol.EnemyState, alpha float32, start, end uint64) {
+	now := float64(start) + float64(alpha)*float64(end-start)
+	from, to := start, end
+	if before.State == "bite_ready" {
+		from = max(from, before.PhaseTick+config.GhoulWindup)
+		if e.State == "bite_ready" {
+			lock := before.PhaseTick + config.GhoulTrackTicks
+			if start < lock {
+				progress := min(1, (now-float64(start))/float64(min(lock, end)-start))
+				e.SwarmPoint = lerp(before.SwarmPoint, e.SwarmPoint, float32(progress))
+			}
+		}
+	}
+	if e.PhaseTick > start && e.PhaseTick <= end {
+		to = e.PhaseTick
+		if now < float64(to) {
+			e.State, e.PhaseTick, e.ImpactTick, e.Dead, e.SwarmPoint = before.State, before.PhaseTick, before.ImpactTick, before.Dead, before.SwarmPoint
+			e.Aim, e.Velocity = before.Aim, before.Velocity
+			e.HealTargetID = before.HealTargetID
+		}
+	}
+	if before.State == "bite_ready" && e.State == "leap" && now <= float64(from) {
+		e.State, e.Aim, e.Velocity = before.State, before.Aim, before.Velocity
+	} else if before.ImpactTick == 0 && e.ImpactTick == 0 && (e.State == "move" || e.State == "drift" || e.State == "veil") {
+		e.Aim = lerp(before.Aim, e.Aim, alpha)
+		e.Velocity = lerp(before.Velocity, e.Velocity, alpha)
+	}
+	if to > from {
+		alpha = float32(max(0, min(1, (now-float64(from))/float64(to-from))))
+	}
+	e.Position = lerp(before.Position, e.Position, alpha)
+}
+
 func interpolateProjectiles(old, current []protocol.ProjectileState, alpha float32, players []protocol.PlayerState, enemies []protocol.EnemyState) []protocol.ProjectileState {
 	result := append([]protocol.ProjectileState(nil), current...)
 	for index := range result {
@@ -208,14 +272,10 @@ func sampleSwarm(before protocol.EnemyState, e *protocol.EnemyState, alpha float
 			to = stop
 		}
 	}
-	if before.ImpactTick != 0 && (before.State == "spring" || before.State == "fuse") {
-		flight := uint64(config.RatFlightTicks)
-		if e.Kind == protocol.ExplodingSkull {
-			flight = config.SkullFlightTicks
-		}
-		if before.ImpactTick > flight {
-			from = max(from, before.ImpactTick-flight)
-		}
+	if before.State == "spring" && before.ImpactTick != 0 {
+		from = max(from, before.PhaseTick+config.RatWindupTicks)
+	} else if before.State == "fuse" && before.ImpactTick > config.SkullFlightTicks {
+		from = max(from, before.ImpactTick-config.SkullFlightTicks)
 	}
 	t := alpha
 	if to > from {

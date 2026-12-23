@@ -113,7 +113,7 @@ func TestGuardianAvatarSources(t *testing.T) {
 	wave.HP = 1
 	near := dummyTarget(w, 21, 1, 0)
 	basicStrike(t, w, p)
-	checkValue(t, near.HP, 1000-22*1.5*1.15-15)
+	checkValue(t, near.HP, 1000-18*1.5*1.15-15)
 	if !wave.Dead || p.AvatarUntil != 10 {
 		t.Fatal("wave")
 	}

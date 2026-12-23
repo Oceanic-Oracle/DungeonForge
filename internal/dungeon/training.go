@@ -72,12 +72,16 @@ func TrainingLayout(seed int64) Layout {
 				r.Spawns[0].Elite = true
 				r.Spawns[0].Trait = p.ThunderMark
 			case 5:
+				add(east, "ghoul", "Гуль и две крысы", ex, side, 9, RoleCombat, p.Ghoul, p.BoneRat, p.BoneRat)
 				r := add(south, "command", "Командир · два воина", side, d, 9, RoleCombat, c, w, w)
 				r.Spawns[0].Elite = true
 				r.Spawns[0].Trait = p.Commander
 			}
 		}
 	}
+	east = add(east, "east3", "Враги", 83, 0, 5, RoleRest)
+	add(east, "spears", "Два копейщика", 83, -17, 9, RoleCombat, p.Spearman, p.Spearman)
+	add(east, "spirits", "Два блуждающих духа", 103, 0, 9, RoleCombat, p.Spirit, p.Spirit)
 	add(south, "heal", "Клирик и раненый", 0, 99, 9, RoleCombat, c, w)
 	return l
 }

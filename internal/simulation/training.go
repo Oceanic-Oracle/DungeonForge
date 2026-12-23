@@ -98,6 +98,27 @@ func (w *World) trainingAction(hero *Player, a p.Action) error {
 	case "immortal":
 		t.Immortal = !t.Immortal
 		return nil
+	case "cleanse":
+		allowed := hero.RoomID == "spirits" || hero.RoomID == "hub" && !w.inCombat()
+		if !allowed || hero.Dead || w.Defeat || w.Victory || w.Dungeon.FindRoom(hero.Position) != hero.RoomID {
+			return invalid
+		}
+		w.cleanse(hero)
+		return nil
+	case "infect_ally":
+		room := w.Dungeon.Room("ghoul")
+		if hero.Dead || hero.RoomID != "ghoul" || room == nil || room.State != dungeon.RoomActive || len(t.allies) != 0 {
+			return invalid
+		}
+		ally := w.addTrainee(hero, hero.Position, false)
+		if !w.placeAlly(room, hero, ally) {
+			delete(w.Players, ally.ID)
+			delete(t.allies, ally.ID)
+			return invalid
+		}
+		ally.InvulnerableUntil = float32(w.Tick+8*p.TickRate+1) * config.FixedDelta
+		w.applyCondition(ally, p.Infection, 0, 8*p.TickRate)
+		return nil
 	case "restore":
 		if hero.Dead {
 			return invalid
@@ -126,6 +147,19 @@ func (w *World) trainingAction(hero *Player, a p.Action) error {
 	skills := config.UpgradeableSkills[hero.Class]
 	all := append([]p.SkillID{p.BasicAttack, p.Dash}, skills...)
 	switch a.Command {
+	case "conditions", "stun":
+		if w.Defeat || w.Victory || w.Dungeon.FindRoom(hero.Position) != "hub" {
+			return invalid
+		}
+		switch a.Command {
+		case "conditions":
+			w.applyCondition(hero, p.Fear, 0, 2*p.TickRate)
+			w.applyCondition(hero, p.Silence, 0, 5*p.TickRate)
+			w.applyCondition(hero, p.Weakness, 0, 8*p.TickRate)
+			w.applyCondition(hero, p.Infection, 0, 45*p.TickRate)
+		case "stun":
+			w.applyCondition(hero, p.Stun, 0, 23)
+		}
 	case "passive", "unpassive":
 		v := a.Passive
 		if hero.Resources.HP <= 0 || w.Defeat || w.Victory || hero.Offer.Token != 0 || w.Dungeon.FindRoom(hero.Position) != "hub" {
@@ -220,7 +254,7 @@ func (w *World) trainingAction(hero *Player, a p.Action) error {
 	return nil
 }
 
-func (w *World) addTrainee(hero *Player, pos p.Vec2, dead bool) {
+func (w *World) addTrainee(hero *Player, pos p.Vec2, dead bool) *Player {
 	id := w.newID()
 	class := p.Guardian
 	for _, c := range []p.ClassID{p.Guardian, p.Ranger, p.Cleric} {
@@ -252,6 +286,7 @@ func (w *World) addTrainee(hero *Player, pos p.Vec2, dead bool) {
 	q.deal = p.Deal{}
 	w.Players[id] = q
 	w.practice.allies[id] = true
+	return q
 }
 func (w *World) trainingRoom(hero *Player, r *dungeon.Room) {
 	t := w.practice

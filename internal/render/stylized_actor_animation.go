@@ -14,10 +14,14 @@ func (pose *actorPose) syncAttack(player protocol.PlayerState) {
 		return
 	}
 	// Consecutive attacks can arrive without an idle snapshot in between.
-	if pose.attackDuration == 0 || player.AttackStateLeft > pose.attackLeft+.001 {
+	newSwing := player.Class == protocol.Guardian && player.SwordStep != 0 && player.SwordStep != pose.guardianSwing
+	if newSwing || pose.attackDuration == 0 || player.AttackStateLeft > pose.attackLeft+.001 {
 		pose.restart = true
 		if player.Class == protocol.Guardian {
-			pose.guardianSwing = pose.guardianSwing%3 + 1
+			pose.guardianSwing = player.SwordStep
+			if pose.guardianSwing == 0 {
+				pose.guardianSwing = 1
+			}
 		}
 	}
 	pose.attackLeft, pose.attackDuration = player.AttackStateLeft, player.AttackDuration

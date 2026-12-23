@@ -15,6 +15,7 @@ const (
 	SwordWaveLength  = 6
 	SwordWaveRadius  = .6
 	SwordWaveDamage  = 15
+	BasicBeamSeconds = .35
 	ArrowSpeed       = 1.25
 	PierceDamage     = .5
 	FanEvery         = 3

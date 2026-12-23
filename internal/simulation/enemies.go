@@ -58,12 +58,18 @@ func (w *World) updateEnemies(dt float32) {
 		}
 		old := e.Position
 		switch e.Kind {
+		case protocol.Spirit:
+			w.updateSpirit(e, target, dt)
+		case protocol.Ghoul, protocol.Zombie:
+			w.updateUndead(e, target, dt)
 		case protocol.SkeletonArcher:
 			w.updateArcher(e, target, dt)
 		case protocol.SkeletonCleric:
 			w.updateCleric(e, target, dt)
 		case protocol.BoneRat, protocol.ExplodingSkull:
 			w.updateSwarm(e, target, dt)
+		case protocol.Spearman:
+			w.updateSpear(e, target, dt)
 		case protocol.SkeletonWarrior:
 			w.updateWarrior(e, target, dt)
 		}
@@ -117,6 +123,9 @@ func (w *World) selectTarget(e *Enemy) *Player {
 		distance := e.Position.Distance(p.Position)
 		visible := w.Dungeon.LineClear(e.Position, p.Position)
 		score := e.Threat[p.ID]*.08 - distance + (1-p.Resources.HP/p.Resources.MaxHP)*4
+		if e.Kind == protocol.Ghoul && p.Owner == 0 {
+			score += (1 - p.Resources.HP/p.Resources.MaxHP) * 20
+		}
 		if visible {
 			score += 8
 		} else {

@@ -77,7 +77,7 @@ func (w *World) advanceMelee(e *Enemy, dir protocol.Vec2, speed, dt float32) {
 		dir = choice
 	}
 	e.Velocity = dir.Mul(speed)
-	e.Position = w.Dungeon.Move(e.Position, e.Velocity.Mul(dt), e.Radius)
+	e.Position = w.moveEnemy(e, e.Velocity.Mul(dt))
 }
 
 func (w *World) canLunge(e *Enemy, p *Player) bool {
@@ -136,7 +136,7 @@ func (w *World) warriorStrike(e *Enemy, p *Player, dt float32) {
 				p.ignitedUntil = w.Tick + config.StrikeBurnSeconds*protocol.TickRate
 			}
 			if e.AttackStuns {
-				w.applyStunToPlayer(p, .75)
+				w.applyCondition(p, protocol.Stun, e.ID, 23)
 			}
 		}
 	}
@@ -157,11 +157,4 @@ func warriorSpeed(e *Enemy, p *Player) float32 {
 		speed *= 1.1
 	}
 	return speed
-}
-
-func (w *World) applyStunToPlayer(player *Player, duration float32) {
-	if w.immune(player) || player.StunnedUntil > w.Time {
-		return
-	}
-	player.StunnedUntil = w.Time + duration
 }

@@ -46,7 +46,7 @@ type StylizedScene struct {
 	ward                *shieldMark
 	blade               bladeMotion
 	gesture             float32
-	kick                point3
+	reaction            bodyReaction
 	scenes              map[dungeon.Rect]battleScene
 	ambientShadow       contactShadow
 	exploration         *exploration

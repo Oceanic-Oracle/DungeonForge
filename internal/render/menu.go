@@ -27,24 +27,28 @@ func panel(x, y, w, h int32, edge color.RGBA) {
 	rl.DrawRectangleLines(x, y, w, h, edge)
 }
 func over(x, y, w, h int32) bool {
+	if motion.unfocused {
+		return false
+	}
 	p := rl.GetMousePosition()
 	return p.X >= float32(x) && p.X < float32(x+w) && p.Y >= float32(y) && p.Y < float32(y+h)
 }
-func button(x, y, w, h int32, label string, active bool) bool {
+func button(id string, x, y, w, h int32, label string, active bool) bool {
 	hot := over(x, y, w, h)
-	edge, fg := uiBronze, white
-	if hot || active {
-		edge, fg = gold, gold
-	}
+	s := buttonStyle(id, hot, active)
+	u := max(s.active, s.hover)
+	edge, fg := uiMix(uiBronze, gold, u), uiMix(white, gold, u)
 	rl.DrawRectangle(x, y, w, h, rgb(0x202934))
 	rl.DrawRectangle(x, y+h-2, w, 2, edge)
-	if hot && rl.IsMouseButtonDown(rl.MouseButtonLeft) {
-		rl.DrawRectangle(x, y, w, h, uiBronze)
+	if u > 0 {
+		rl.DrawRectangle(x+1, y+1, w-2, h-2, rl.Fade(gold, .14*u))
+		rl.DrawRectangle(x, y, 3, h, rl.Fade(gold, u))
 	}
-	if hot || active {
-		rl.DrawRectangle(x+1, y+1, w-2, h-2, color.RGBA{215, 168, 88, 36})
-		rl.DrawRectangle(x, y, 3, h, gold)
+	if s.active > 0 {
+		span := int32(float32(w-6) * s.active)
+		rl.DrawRectangle(x+(w-span)/2, y+h-3, span, 3, gold)
 	}
+	s.gleam(x, y, w, h)
 	caption(label, x+w/2, y+h/2-9, w-8, 18, fg)
 	return hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft)
 }
@@ -130,6 +134,19 @@ const (
 func (m *Menu) drawFront(loading string) {
 	w, h := int32(rl.GetScreenWidth()), int32(rl.GetScreenHeight())
 	backdrop(max(w, 1), max(h, 2))
+	id := fmt.Sprint("front.", m.screen)
+	switch {
+	case m.options:
+		id = "settings"
+	case loading != "":
+		id = "loading"
+	case m.Party.ID != 0:
+		id = "classes"
+	}
+	uiWindow(id, func() { m.frontContents(loading, w, h) })
+}
+
+func (m *Menu) frontContents(loading string, w, h int32) {
 	x, y := w/2, h/2
 	if m.AtHome() && !m.options && loading == "" {
 		m.mainMenu(w/4, y)
@@ -143,9 +160,13 @@ func (m *Menu) drawFront(loading string) {
 	if loading != "" {
 		caption(loading, x, y-40, min(w-60, 680), 23, bone)
 		rl.DrawRectangle(x-180, y+20, 360, 3, uiBronze)
-		rl.DrawRectangle(x-180+int32(140*(1+math.Sin(rl.GetTime()*3))), y+19, 80, 5, gold)
+		offset := int32(0)
+		if !motion.reduced {
+			offset = int32(140 * math.Sin(rl.GetTime()*3))
+		}
+		rl.DrawRectangle(x-40+offset, y+19, 80, 5, gold)
 		if m.Party.ID == 0 && !m.AtHome() && m.Request == "" {
-			if m.RetryAvailable && action(x-120, y+66, 240, 44, altarText("Retry", "Повторить"), true, true) {
+			if m.RetryAvailable && action("loading.retry", x-120, y+66, 240, 44, altarText("Retry", "Повторить"), true, true) {
 				m.Retry = true
 			}
 			m.backButton(x, y)
@@ -159,13 +180,21 @@ func (m *Menu) drawFront(loading string) {
 		for i, id := range []protocol.ClassID{protocol.Guardian, protocol.Ranger, protocol.Cleric} {
 			bx := x - 340 + int32(i)*232
 			taken := slices.Contains(m.Party.Taken, id)
-			hot := !taken && over(bx, y+heroTop, 216, heroHeight)
-			top := y + heroTop
-			rl.DrawRectangleGradientV(bx, top, 216, heroHeight, uiSlate, ink)
+			key := "hero." + string(id)
+			lift := motion.lift(key)
+			top := y + heroTop - lift
+			hot := !taken && over(bx, top, 216, heroHeight+lift)
+			buttonStyle(key, hot, false)
+			rl.DrawRectangleGradientV(bx, top, 216, heroHeight+lift, uiSlate, ink)
 			heroEmblem(bx+108, top+42, id)
 			centerText(Text(config.Classes[id].Name), bx+108, top+80, 24, bone)
 			centerText([]string{Text("Melee  /  Shields"), Text("Ranged  /  Traps"), Text("Healing  /  Support")}[i], bx+108, top+110, 16, mist)
-			caption(fmt.Sprintf("%s  ·  %.0f", []string{altarText("Sword", "Удар мечом"), altarText("Arrow", "Выстрел"), altarText("Light bolt", "Сгусток света")}[i], config.Classes[id].AttackDamage), bx+108, top+136, 206, 17, gold)
+			damage := fmt.Sprintf("%.0f", config.Classes[id].AttackDamage)
+			if id == protocol.Guardian {
+				c := config.SwordChain
+				damage = fmt.Sprintf("%.0f / %.0f / %.0f", c[0].Damage, c[1].Damage, c[2].Damage)
+			}
+			caption([]string{altarText("Sword", "Удар мечом"), altarText("Arrow", "Выстрел"), altarText("Light bolt", "Сгусток света")}[i]+"  ·  "+damage, bx+108, top+136, 206, 17, gold)
 			for j, skill := range [][]protocol.SkillID{{protocol.Cleave, protocol.Aegis, protocol.Shout, protocol.Avatar}, {protocol.PowerShot, protocol.Snare, protocol.Rain, protocol.Hunters}, {protocol.Heal, protocol.HolyFire, protocol.Wave, protocol.Sanctuary}}[i] {
 				centerText(Text(config.Classes[id].Abilities[skill].Name), bx+108, top+163+int32(j)*19, 16, bone)
 			}
@@ -174,13 +203,13 @@ func (m *Menu) drawFront(loading string) {
 				rl.DrawRectangle(bx, top, 216, heroHeight, rl.Fade(ink, .56))
 				label = Text("Taken")
 			}
-			action(bx, top+246, 216, 40, label, hot, !taken)
+			action("class."+string(id), bx, top+246, 216, 40+lift, label, hot, !taken)
 			if hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft) {
 				m.Selected = id
 				return
 			}
 		}
-		if action(x-100, y+heroBackTop, 200, 40, Text("Back"), false, true) || rl.IsKeyPressed(rl.KeyEscape) {
+		if action("class.back", x-100, y+heroBackTop, 200, 40, Text("Back"), false, true) || uiKeyPressed(rl.KeyEscape) {
 			if m.screen == trainingScreen {
 				m.screen = homeScreen
 			}
@@ -203,7 +232,7 @@ func (m *Menu) drawFront(loading string) {
 			reason = Text(m.LobbyError)
 		}
 		caption(reason, x, y-58, 680, 20, bone)
-		if (m.Server.Mode != "" || m.LobbyError != "") && action(x-152, y+16, 304, 46, altarText("Reconnect", "Переподключиться"), true, true) {
+		if (m.Server.Mode != "" || m.LobbyError != "") && action("training.retry", x-152, y+16, 304, 46, altarText("Reconnect", "Переподключиться"), true, true) {
 			m.Retry = true
 		}
 		m.backButton(x, y)
@@ -248,34 +277,35 @@ func (m *Menu) mainMenu(x, y int32) {
 	centerText("DUNGEONFORGE", x, y-186, size, bone)
 	ornament(x, y-112, 145)
 	labels := []string{Text("Create lobby"), altarText("Find lobby", "Найти лобби"), Text("Training"), Text("Settings"), altarText("Exit", "Выйти")}
-	if rl.IsKeyPressed(rl.KeyDown) {
+	if uiKeyPressed(rl.KeyDown) {
 		m.focus = (m.focus + 1) % len(labels)
 	}
-	if rl.IsKeyPressed(rl.KeyUp) {
+	if uiKeyPressed(rl.KeyUp) {
 		m.focus = (m.focus + len(labels) - 1) % len(labels)
 	}
+	picked := -1
 	for i, label := range labels {
 		top := y - 80 + int32(i)*54
-		if action(x-148, top, 296, 46, label, i == m.focus, true) || i == m.focus && rl.IsKeyPressed(rl.KeyEnter) {
-			switch i {
-			case 0, 1, 2:
-				m.Server = protocol.LobbySettings{}
-				m.screen = []menuScreen{createScreen, lobbyListScreen, trainingScreen}[i]
-				if i == 0 && m.seed.value == "" {
-					m.seed.random()
-				}
-			case 3:
-				m.options = true
-			case 4:
-				m.Quit = true
-			}
-			return
+		if clicked := action(fmt.Sprint("home.", i), x-148, top, 296, 46, label, i == m.focus, true); picked < 0 && (clicked || i == m.focus && uiKeyPressed(rl.KeyEnter)) {
+			picked = i
 		}
+	}
+	switch picked {
+	case 0, 1, 2:
+		m.Server = protocol.LobbySettings{}
+		m.screen = []menuScreen{createScreen, lobbyListScreen, trainingScreen}[picked]
+		if picked == 0 && m.seed.value == "" {
+			m.seed.random()
+		}
+	case 3:
+		m.options = true
+	case 4:
+		m.Quit = true
 	}
 }
 
 func (m *Menu) backButton(x, y int32) {
-	if button(x-120, y+148, 240, 42, Text("Back"), false) || rl.IsKeyPressed(rl.KeyEscape) {
+	if button("front.back", x-120, y+148, 240, 42, Text("Back"), false) || uiKeyPressed(rl.KeyEscape) {
 		m.Home()
 	}
 }
@@ -285,26 +315,26 @@ func (m *Menu) controls(game bool, x, y, width int32) {
 	drawText(altarText("DISPLAY", "ЭКРАН"), x-222, y-163, 16, gold)
 	drawText(altarText("INTERFACE", "ИНТЕРФЕЙС"), x-222, y-4, 16, gold)
 	s := &m.Settings
-	pair := func(dy int32, title, a, b string, value bool) bool {
+	pair := func(id string, dy int32, title, a, b string, value bool) bool {
 		drawText(title, x-222, y+dy+10, 18, white)
-		if button(x-50, y+dy, 132, 38, a, value) {
+		if button(id+".yes", x-50, y+dy, 132, 38, a, value) {
 			return true
 		}
-		if button(x+88, y+dy, 132, 38, b, !value) {
+		if button(id+".no", x+88, y+dy, 132, 38, b, !value) {
 			return false
 		}
 		return value
 	}
-	if pair(-134, Text("Graphics"), "3D", Text("Voxel"), s.Renderer == "3d") {
+	if pair("settings.graphics", -134, Text("Graphics"), "3D", Text("Voxel"), s.Renderer == "3d") {
 		s.Renderer = "3d"
 	} else {
 		s.Renderer = "voxel"
 	}
-	s.Fullscreen = pair(-91, Text("Display"), Text("Fullscreen"), Text("Windowed"), s.Fullscreen)
-	s.Debug = pair(-48, Text("Performance"), Text("Show"), Text("Hide"), s.Debug)
+	s.Fullscreen = pair("settings.display", -91, Text("Display"), Text("Fullscreen"), Text("Windowed"), s.Fullscreen)
+	s.Debug = pair("settings.debug", -48, Text("Performance"), Text("Show"), Text("Hide"), s.Debug)
 	if uiFont.Texture.ID == 0 {
 		drawText("Cyrillic font unavailable", x-222, y+27, 18, mist)
-	} else if pair(20, Text("Language"), "Русский", "English", s.Language == "ru") {
+	} else if pair("settings.language", 20, Text("Language"), "Русский", "English", s.Language == "ru") {
 		s.Language = "ru"
 	} else {
 		s.Language = "en"
@@ -323,6 +353,7 @@ func (m *Menu) controls(game bool, x, y, width int32) {
 	rl.DrawRectangle(x-50, y+79, 270, 4, uiBronze)
 	rl.DrawRectangle(x-50, y+79, length, 4, gold)
 	rl.DrawPoly(rl.Vector2{X: float32(x - 50 + length), Y: float32(y + 81)}, 4, 10, 0, gold)
+	s.ReducedMotion = pair("settings.motion", 101, altarText("Reduce motion", "Меньше движения"), altarText("On", "Вкл."), altarText("Off", "Выкл."), s.ReducedMotion)
 	hint := Text("Changes are saved automatically")
 	if game {
 		hint = Text("Online game  /  The world keeps moving")
@@ -330,8 +361,8 @@ func (m *Menu) controls(game bool, x, y, width int32) {
 	if m.Warning != "" {
 		hint = Text(m.Warning)
 	}
-	caption(hint, x, y+117, width-16, 16, mist)
-	if action(x-132, y+154, 264, 46, Text("Back"), true, true) || !game && rl.IsKeyPressed(rl.KeyEscape) {
+	caption(hint, x, y+145, width-16, 16, mist)
+	if action("settings.back", x-132, y+168, 264, 42, Text("Back"), true, true) || !game && uiKeyPressed(rl.KeyEscape) {
 		m.Back()
 	}
 

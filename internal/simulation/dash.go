@@ -59,7 +59,7 @@ func (w *World) applyDash(p *Player, path []protocol.Vec2) {
 		}
 		if epic {
 			for _, e := range w.Enemies {
-				if e.Dead || e.anchored() || !w.onDashPath(path, e.Position) {
+				if !e.targetable() || e.anchored() || !w.onDashPath(path, e.Position) {
 					continue
 				}
 				e.interrupt(w.Tick)

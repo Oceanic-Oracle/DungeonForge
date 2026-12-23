@@ -174,7 +174,7 @@ func TestThunderControl(t *testing.T) {
 		want := float32(9)
 		switch mode {
 		case "net":
-			w.applySlowToPlayer(h, 1, true)
+			w.applyCondition(h, p.Root, 50, p.TickRate)
 			want = 0
 		case "trap":
 			w.Traps[1] = &Trap{Position: h.Position, Life: 3, Hostile: true}

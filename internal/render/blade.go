@@ -24,6 +24,7 @@ type bladeMotion struct {
 	batch *flameBatch
 
 	history                     *fireHistory
+	swordTip                    *point3
 	age, span, start, heat, now float32
 	attack                      p.Area
 }
@@ -38,7 +39,15 @@ func (f *skillFrame) motion(hero p.PlayerState) bladeMotion {
 		f.embers = fireHistory{owner: hero.ID}
 	}
 	if hero.AttackPending {
-		m.history = &f.embers
+		if m.heat > 0 {
+			m.history = &f.embers
+		} else if swing := f.swords[hero.ID]; swing != nil && hero.AttackDuration > 0 {
+			t := swordTempo(1 - hero.AttackStateLeft/hero.AttackDuration)
+			if t >= .40 && t <= .80 {
+				m.history = &swing.trail
+			}
+		}
+		m.swordTip = &f.swordTip
 	}
 	for _, a := range f.snapshot.Areas {
 		if a.Skill != p.Cleave || a.Owner != hero.ID || len(a.Path) == 0 {
@@ -139,14 +148,18 @@ func drawContacts(a p.Area, now float32) {
 	}
 }
 func (m bladeMotion) fire(root, tip point3) {
-	if m.heat <= 0 {
-		return
+	if m.swordTip != nil && m.weight() == 0 {
+		*m.swordTip = tip
 	}
 	if h := m.history; h != nil && m.weight() == 0 {
+		life, tint, opacity, inset := float32(.135), rgb(0xff6420), float32(.55), float32(.26)
+		if m.heat == 0 {
+			life, tint, opacity, inset = .065, rgb(0xc9eaff), .36, .44
+		}
 		n := 0
 		for _, sample := range h.points[:h.count] {
 			age := m.now - sample.at
-			if age >= 0 && age < .135 && rl.Vector3Distance(sample.root, root) < 2 {
+			if age >= 0 && age < life && rl.Vector3Distance(sample.root, root) < 2 {
 				h.points[n] = sample
 				n++
 			}
@@ -162,11 +175,14 @@ func (m bladeMotion) fire(root, tip point3) {
 		h.count = n
 		for i := 1; i < n; i++ {
 			a, b := h.points[i-1], h.points[i]
-			col := rl.Fade(rgb(0xff6420), .55*swingEase(1-(m.now-a.at)/.135))
-			x, y := rl.Vector3Lerp(a.root, a.tip, .26), rl.Vector3Lerp(b.root, b.tip, .26)
+			col := rl.Fade(tint, opacity*swingEase(1-(m.now-a.at)/life))
+			x, y := rl.Vector3Lerp(a.root, a.tip, inset), rl.Vector3Lerp(b.root, b.tip, inset)
 			surfaceQuad(x, a.tip, b.tip, y, col)
 			surfaceQuad(y, b.tip, a.tip, x, col)
 		}
+	}
+	if m.heat <= 0 {
+		return
 	}
 	rl.DrawCylinderEx(root, tip, .077, .022, 6, rl.Fade(rgb(0xffb335), m.heat))
 	m.batch.add(flame{root, rl.Vector3Subtract(tip, root), .36, 1, 0, m.heat, bladeFire})

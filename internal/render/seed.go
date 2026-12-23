@@ -113,7 +113,7 @@ func (m *Menu) createLobby(x, y int32) {
 	}
 	drawText(Text("Player limit"), x-246, y-104, 19, mist)
 	for i := 1; i <= protocol.MaxParty; i++ {
-		if button(x-60+int32(i-1)*104, y-115, 96, 40, strconv.Itoa(i), m.limit == i) {
+		if button("limit."+strconv.Itoa(i), x-60+int32(i-1)*104, y-115, 96, 40, strconv.Itoa(i), m.limit == i) {
 			m.limit = i
 		}
 	}
@@ -134,7 +134,7 @@ func (m *Menu) createLobby(x, y int32) {
 				label = "Fixed map"
 			}
 			centerText(Text(label), x+199, y-39, 14, mist)
-		} else if button(x+124, y-52, 132, 42, Text("Random"), false) {
+		} else if button("seed.random", x+124, y-52, 132, 42, Text("Random"), false) {
 			m.seed.random()
 			v = m.seed.value
 		}
@@ -142,7 +142,7 @@ func (m *Menu) createLobby(x, y int32) {
 		if err != "" {
 			centerText(Text(err), x, y+4, 18, gold)
 		}
-		if action(x-132, y+39, 264, 52, Text("Create lobby"), true, err == "") {
+		if action("seed.create", x-132, y+39, 264, 52, Text("Create lobby"), true, err == "") {
 			m.requestRoom(m.limit, n)
 		}
 	} else {
@@ -157,7 +157,7 @@ func (m *Menu) copySeed(x, y int32) {
 		return
 	}
 	v := strconv.FormatInt(m.Party.Seed, 10)
-	if button(x-215, y, 430, seedButtonHeight, Text("Seed")+"  "+v+"    "+Text("Copy"), false) {
+	if button("seed.copy", x-215, y, 430, seedButtonHeight, Text("Seed")+"  "+v+"    "+Text("Copy"), false) {
 		rl.SetClipboardText(v)
 	}
 }

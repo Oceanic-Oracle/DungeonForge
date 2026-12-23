@@ -36,24 +36,22 @@ func heading(title string, x, y int32) {
 	centerText(title, x, y, 30, bone)
 	ornament(x, y+39, 144)
 }
-func action(x, y, w, h int32, label string, active, enabled bool) bool {
+func action(id string, x, y, w, h int32, label string, active, enabled bool) bool {
 	hot := enabled && over(x, y, w, h)
-	bg, fg := rgb(0x202934), bone
-	if active {
-		bg, fg = gold, ink
-	}
-	if hot {
-		bg, fg = rgb(0xffdf98), ink
-	}
-	if hot && rl.IsMouseButtonDown(rl.MouseButtonLeft) {
-		bg = uiBronze
+	s := buttonStyle(id, hot, active && enabled)
+	bg := uiMix(uiMix(rgb(0x202934), gold, s.active), rgb(0xffdf98), s.hover)
+	// Interpolating both colours would make them identical mid-transition.
+	fg := bone
+	if int(bg.R)*3+int(bg.G)*6+int(bg.B) >= 1220 {
+		fg = ink
 	}
 	if !enabled {
 		bg, fg = rgb(0x151b24), mist
 	}
 	rl.DrawRectangle(x, y, w, h, bg)
-	if active && enabled {
-		rl.DrawPoly(rl.Vector2{X: float32(x + 16), Y: float32(y + h/2)}, 4, 5, 0, fg)
+	s.gleam(x, y, w, h)
+	if s.active > 0 && enabled {
+		rl.DrawPoly(rl.Vector2{X: float32(x + 16), Y: float32(y + h/2)}, 4, 5*s.active, 0, fg)
 	}
 	caption(label, x+w/2, y+h/2-10, w-44, 20, fg)
 	return hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft)
@@ -123,6 +121,18 @@ func (m *Menu) InventoryKey() {
 }
 
 func (m *Menu) Overlay(hero p.PlayerState, send func(p.Action)) {
+	id := "pause"
+	switch {
+	case m.options:
+		id = "settings"
+	case m.inventory:
+		id = "inventory"
+	case m.confirm:
+		id = "leave"
+	}
+	uiWindow(id, func() { m.overlayContents(hero, send) })
+}
+func (m *Menu) overlayContents(hero p.PlayerState, send func(p.Action)) {
 	w, h := int32(rl.GetScreenWidth()), int32(rl.GetScreenHeight())
 	x, y := w/2, h/2
 	rl.DrawRectangle(0, 0, w, h, rl.Fade(ink, .88))
@@ -134,17 +144,17 @@ func (m *Menu) Overlay(hero p.PlayerState, send func(p.Action)) {
 		left := x - width/2
 		rl.DrawRectangle(left, y-242, width, 484, rgb(0x141c26))
 		drawText(altarText("Inventory", "Инвентарь"), left+20, y-233, 28, bone)
-		if action(left+width-180, y-236, 168, 38, "Esc  ·  "+Text("Back"), false, true) {
+		back := action("inventory.back", left+width-180, y-236, 168, 38, "Esc  ·  "+Text("Back"), false, true)
+		if back {
 			m.Back()
-			return
 		}
 		m.drawSkillPanel(hero, left, y-192, width, send)
 	case m.confirm:
 		heading(altarText("Leave lobby?", "Покинуть лобби?"), x, y-100)
-		if action(x-213, y, 207, 48, Text("Cancel"), true, true) {
+		if action("exit.cancel", x-213, y, 207, 48, Text("Cancel"), true, true) {
 			m.confirm = false
 		}
-		if action(x+6, y, 207, 48, Text("Leave lobby"), false, true) {
+		if action("exit.leave", x+6, y, 207, 48, Text("Leave lobby"), false, true) {
 			m.Leave = true
 		}
 	default:
@@ -160,7 +170,7 @@ func (m *Menu) Overlay(hero p.PlayerState, send func(p.Action)) {
 				}
 				label = reason
 			}
-			if action(x-165, y-149+int32(i)*54, 330, 46, label, i == 0, i != 1 || !m.InventoryBlocked) {
+			if action(fmt.Sprint("pause.", i), x-165, y-149+int32(i)*54, 330, 46, label, i == 0, i != 1 || !m.InventoryBlocked) {
 				switch i {
 				case 0:
 					m.Resume = true
@@ -171,7 +181,6 @@ func (m *Menu) Overlay(hero p.PlayerState, send func(p.Action)) {
 				case 3:
 					m.confirm = true
 				}
-				return
 			}
 		}
 		m.copySeed(x, y+86)

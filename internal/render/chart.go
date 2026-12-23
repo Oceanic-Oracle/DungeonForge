@@ -32,6 +32,9 @@ func (m *chartCamera) capture(blocked, toggle, escape bool) bool {
 }
 func (r *Renderer) MapInput(blocked bool) bool {
 	m := &r.chart
+	if motion.unfocused {
+		return m.open
+	}
 	captured := m.capture(blocked, rl.IsKeyPressed(rl.KeyM), rl.IsKeyPressed(rl.KeyEscape))
 	if m.open {
 		delta := rl.Vector2{}
@@ -58,13 +61,13 @@ func (r *Renderer) MapOverlay(s protocol.Snapshot, id protocol.EntityID) func() 
 	}
 	if s.Training.Epoch != 0 {
 		hero, _ := LocalPlayer(s, id)
-		return func() { r.trainingMap(hero) }
+		return func() { uiWindow("training.map", func() { r.trainingMap(hero) }) }
 	}
 	c := view.Discover(r.dungeon, s, id)
 	if !r.chart.detached {
 		r.chart.center = c.Hero
 	}
-	return func() { r.drawChart(c) }
+	return func() { uiWindow("map", func() { r.drawChart(c) }) }
 }
 
 func (r *Renderer) drawChart(c view.Chart) {

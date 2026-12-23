@@ -8,7 +8,7 @@ import (
 	"slices"
 )
 
-const MazeVersion = 6
+const MazeVersion = 9
 
 // Version 2 only adds gates to springs. Keep every v1 random stream.
 const mazeStreamVersion = 1
@@ -138,7 +138,7 @@ func (d *Dungeon) MazeCurse(seed int64) *Room {
 const rat, skull = protocol.BoneRat, protocol.ExplodingSkull
 
 var mazeLight = [][]protocol.EnemyKind{{rat, rat, rat}, {rat, rat, rat, rat}, {rat, rat, rat, rat, rat}, {rat, rat, skull}, {rat, rat, rat, skull}, {skull, skull}}
-var mazeMedium = [][]protocol.EnemyKind{{rat, rat, rat, rat, skull}, {rat, rat, rat, rat, rat, skull}, {rat, rat, rat, skull, skull}, {rat, rat, rat, rat, skull, skull}}
+var mazeMedium = [][]protocol.EnemyKind{{rat, rat, rat, rat, skull}, {rat, rat, rat, rat, rat, skull}, {rat, rat, rat, skull, skull}, {rat, rat, rat, rat, skull, skull}, {protocol.Ghoul, rat, rat}, {protocol.Spirit, rat, rat}, {protocol.Spearman, protocol.Spearman}}
 var mazeHeavy = [][]protocol.EnemyKind{{W, W, A}, {W, W, A, C}, {W, W, A, W}, {W, W, A, A}, {W, W, A, C, A}}
 var hardGroup = []protocol.EnemyKind{W, W, A, C}
 

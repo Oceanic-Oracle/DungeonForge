@@ -49,8 +49,26 @@ func (l rewardLayout) card(i int) (x, y, w int32) {
 	return l.cx + (int32(i)-1)*(w+14), l.cy - 127, w
 }
 
-func overReward(x, y, w int32) bool {
-	return over(x-w/2, y, w, 268) || over(x-19, y-14, 38, 32)
+type rewardCard struct {
+	id         string
+	x, y, w, h int32
+}
+
+func (l rewardLayout) animatedCard(token uint64, slots bool, i int) rewardCard {
+	id := fmt.Sprint("reward.", token, ".", slots, ".", i)
+	x, y, w := l.card(i)
+	lift := motion.lift(id)
+	return rewardCard{id, x, y - lift, w, 268 + lift}
+}
+
+func (c rewardCard) contains(mx, my float32) bool {
+	dx, dy := mx-float32(c.x), my-float32(c.y)
+	return dx >= -float32(c.w/2) && dx < float32(c.w-c.w/2) && dy >= 0 && dy < float32(c.h) || dx >= -19 && dx < 19 && dy >= -14 && dy < 18
+}
+
+func (c rewardCard) hot() bool {
+	mouse := rl.GetMousePosition()
+	return !motion.unfocused && c.contains(mouse.X, mouse.Y)
 }
 
 func (l rewardLayout) overBack(confirm bool) bool {
@@ -85,7 +103,7 @@ func (r *Renderer) RewardInput(p protocol.PlayerState) (protocol.AbilitySlot, in
 	}
 	if s.choice == 0 {
 		for i, k := range []int32{rl.KeyOne, rl.KeyTwo, rl.KeyThree} {
-			if rl.IsKeyPressed(k) || (click && overReward(layout.card(i))) {
+			if rl.IsKeyPressed(k) || (click && layout.animatedCard(p.Offer.Token, false, i).hot()) {
 				if p.Offer.Choices[i].Skill == "" {
 					return "", i + 1
 				}
@@ -95,7 +113,7 @@ func (r *Renderer) RewardInput(p protocol.PlayerState) (protocol.AbilitySlot, in
 		}
 	} else if s.slot == "" {
 		for i, k := range []int32{rl.KeyQ, rl.KeyE, rl.KeyR} {
-			if rl.IsKeyPressed(k) || (click && overReward(layout.card(i))) {
+			if rl.IsKeyPressed(k) || (click && layout.animatedCard(p.Offer.Token, true, i).hot()) {
 				slot := skillSlots[i]
 				if p.Skills[slot] == "" {
 					return slot, s.choice
@@ -187,20 +205,21 @@ func rewardInfo(p protocol.PlayerState, o protocol.Reward, slot bool) (title, de
 	return
 }
 
-func drawRewardCard(p protocol.PlayerState, o protocol.Reward, key string, x, y, w int32, slot bool) {
+func drawRewardCard(p protocol.PlayerState, o protocol.Reward, key string, c rewardCard, slot bool, reveal rewardReveal) {
+	x, y, w := c.x, c.y, c.w
 	title, desc, rarity, details := rewardInfo(p, o, slot)
 	edge := rewardEdge(rarity)
 	left := x - w/2
-	panel(left, y, w, 268, edge)
-	if overReward(x, y, w) {
-		rl.DrawRectangle(left+1, y+1, w-2, 266, rl.Fade(edge, .18))
-		rl.DrawRectangle(left+3, y+261, w-6, 4, gold)
+	panel(left, y, w, c.h, edge)
+	s := buttonStyle(c.id, c.hot(), false)
+	if s.hover > 0 {
+		rl.DrawRectangle(left+1, y+1, w-2, c.h-2, rl.Fade(edge, .18*s.hover))
+		rl.DrawRectangle(left+3, y+c.h-7, w-6, 4, rl.Fade(gold, s.hover))
 	}
 	if rarity != "" {
-		rl.DrawRectangleLinesEx(rl.NewRectangle(float32(left), float32(y), float32(w), 268), 3, edge)
+		rl.DrawRectangleLinesEx(rl.NewRectangle(float32(left), float32(y), float32(w), float32(c.h)), 3, edge)
 		rl.DrawRectangleLines(left+6, y+6, w-12, 256, rl.Fade(edge, .4))
 	}
-	choiceKey(x, y, key, edge)
 	iy := y + 54
 	rl.DrawCircle(x, iy, 26, ink)
 	switch {
@@ -221,6 +240,10 @@ func drawRewardCard(p protocol.PlayerState, o protocol.Reward, key string, x, y,
 		rl.DrawRectangle(x-14, iy-4, 28, 8, red)
 		rl.DrawRectangle(x-4, iy-14, 8, 28, red)
 	}
+	if !slot {
+		reveal.draw(c, iy, rarity)
+	}
+	choiceKey(x, y, key, edge)
 	rewardLine(title, x, y+89, w-28, 22, gold)
 	rewardLine(details, x, y+117, w-28, 16, mist)
 	rl.DrawRectangle(x-w/4, y+144, w/2, 1, edge)
@@ -228,6 +251,16 @@ func drawRewardCard(p protocol.PlayerState, o protocol.Reward, key string, x, y,
 }
 
 func (r *Renderer) drawUpgrade(p protocol.PlayerState) {
+	id := "rewards"
+	if r.reward.token == p.Offer.Token && r.reward.choice != 0 {
+		id = "slots"
+		if r.reward.slot != "" {
+			id = "replace"
+		}
+	}
+	uiWindow(id, func() { r.dimWorld(); r.upgradeContents(p) })
+}
+func (r *Renderer) upgradeContents(p protocol.PlayerState) {
 	layout := currentRewardLayout()
 	cx, cy, width := layout.cx, layout.cy, layout.width
 	s := r.reward
@@ -257,7 +290,7 @@ func (r *Renderer) drawUpgrade(p protocol.PlayerState) {
 				after[s.slot] = p.Offer.Choices[s.choice-1].Skill
 				rewardLine(passiveWarning(p.Awakening.Current, after), cx, cy-14, width-32, 16, rl.Orange)
 			}
-			choiceButton(cx-132, cy+11, 264, 42, Text("Enter - confirm"), true, true)
+			choiceButton("reward.confirm", cx-132, cy+11, 264, 42, Text("Enter - confirm"), true, true)
 			centerText(footer, cx, cy+73, 18, footerColor)
 			return
 		}
@@ -274,8 +307,7 @@ func (r *Renderer) drawUpgrade(p protocol.PlayerState) {
 			key = string(slot)
 			o = protocol.Reward{Skill: p.Skills[slot]}
 		}
-		x, y, w := layout.card(i)
-		drawRewardCard(p, o, key, x, y, w, slots)
+		drawRewardCard(p, o, key, layout.animatedCard(p.Offer.Token, slots, i), slots, r.rewardFX.reveal)
 	}
 	rewardLine(footer, cx, cy+155, width-32, 17, footerColor)
 }
@@ -294,20 +326,17 @@ func choiceKey(x, y int32, key string, edge color.RGBA) {
 	panel(x-19, y-14, 38, 32, edge)
 	centerText(key, x, y-10, 22, gold)
 }
-func choiceButton(x, y, w, h int32, label string, primary, enabled bool) bool {
+func choiceButton(id string, x, y, w, h int32, label string, primary, enabled bool) bool {
 	hot := enabled && over(x, y, w, h)
-	edge, fg := uiBronze, white
+	s := buttonStyle(id, hot, primary && enabled)
+	u := max(s.active, s.hover)
+	edge, fg := uiMix(uiBronze, gold, u), uiMix(white, gold, u)
 	if !enabled {
 		edge = rgb(0x414956)
 		fg = rgb(0x818994)
-	} else if primary || hot {
-		edge = gold
-		fg = gold
 	}
 	panel(x, y, w, h, edge)
-	if hot {
-		rl.DrawRectangle(x+1, y+1, w-2, h-2, rl.Fade(gold, .18))
-	}
+	s.gleam(x, y, w, h)
 	rewardLine(label, x+w/2, y+h/2-10, w-14, 18, fg)
 	return hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft)
 }

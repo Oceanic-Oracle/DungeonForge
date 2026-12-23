@@ -244,7 +244,7 @@ func (w *World) moveWave(waveStart map[*Player]protocol.Vec2) {
 		start, ok := waveStart[p]
 		if ok && !k.struck[p] && crossesKingWave(v, start, p.Position) {
 			k.struck[p] = true
-			w.damagePlayer(p, config.KingWaveDamage)
+			w.damagePlayerAlong(p, config.KingWaveDamage, v.Direction)
 		}
 	}
 	v.Distance = min(v.Length, v.Distance+kingWaveStep)
@@ -260,7 +260,7 @@ func (w *World) releaseKing() {
 	if k.lastSweep {
 		for _, p := range w.targets() {
 			if kingSector(p.Position.Sub(e.Position), k.Direction) {
-				w.damagePlayer(p, config.KingSweepDamage)
+				w.damagePlayerAlong(p, config.KingSweepDamage, p.Position.Sub(e.Position))
 			}
 		}
 	} else {

@@ -36,7 +36,7 @@ func TestTrainingLayout(t *testing.T) {
 			}
 		}
 	}
-	if fights != 13 {
+	if fights != 16 {
 		t.Fatal(fights)
 	}
 }

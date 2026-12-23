@@ -1,6 +1,7 @@
 package render
 
 import (
+	"dungeonforge/internal/config"
 	"dungeonforge/internal/dungeon"
 	"dungeonforge/internal/protocol"
 	"dungeonforge/internal/render/view"
@@ -80,6 +81,29 @@ func TestSwarmFrames(t *testing.T) {
 		frame("wave")
 		fov := r.camera.Fovy
 		saved := s
+		if dir != "" {
+			center := r.dungeon.Room("start").Bounds.Center()
+			center.X = r.dungeon.Room("start").Bounds.Min.X + 2.35
+			center.Y += 1.65
+			r.cameraTarget = worldPosition(center, 0)
+			r.camera.Target = worldPosition(center, .45)
+			r.camera.Position = rl.Vector3Add(r.camera.Target, v3(2, 6, 6))
+			r.camera.Fovy = 44
+			for _, tick := range []uint64{6, 20, 25, 39, 43, 46, 52} {
+				s = skullFrame(center, tick)
+				frame("skull")
+				if tick >= 43 {
+					s.Enemies = append(s.Enemies, skullFrame(center.Add(protocol.Vec2{X: 1.55, Y: -1}), tick-9).Enemies[0])
+					second := &s.Enemies[1]
+					second.ID++
+					second.PhaseTick += 9
+					second.ImpactTick += 9
+					frame("pack")
+				}
+			}
+			s = saved
+			r.cameraTarget = v3(0, 0, 0)
+		}
 		s.Enemies = []protocol.EnemyState{s.Enemies[0], s.Enemies[6]}
 		for i := range s.Enemies {
 			e := &s.Enemies[i]
@@ -223,4 +247,34 @@ func TestSwarmFrames(t *testing.T) {
 		s = saved
 		r.ToggleMode("")
 	}
+}
+
+// Staged at the west wall, with the same nine-tick spacing as the server queue.
+func skullFrame(center protocol.Vec2, tick uint64) protocol.Snapshot {
+	const start = 10
+	const impact = start + config.SkullWindupTicks
+	dir := protocol.Vec2{X: -.32, Y: .95}.Normalize()
+	e := protocol.EnemyState{ID: 81, Kind: protocol.ExplodingSkull, State: "move", Position: center.Sub(dir.Mul(2)), Velocity: dir.Mul(5)}
+	if tick >= start {
+		e.PhaseTick, e.ImpactTick, e.SwarmPoint = start, impact, center
+		e.State = "track"
+		e.Velocity = dir.Mul(3)
+		e.Position = center.Sub(dir.Mul(2 - .1*min(float32(tick-start), config.SkullTrackTicks)))
+		if tick >= start+config.SkullTrackTicks {
+			e.State = "fuse"
+			e.Velocity = protocol.Vec2{}
+		}
+		if tick > impact-config.SkullFlightTicks {
+			e.State = "dive"
+			e.Velocity = dir.Mul(.6 * protocol.TickRate / config.SkullFlightTicks)
+			e.Position = center.Sub(dir.Mul(.6 * max(0, float32(impact)-float32(tick)) / config.SkullFlightTicks))
+		}
+		if tick >= impact {
+			e.State = "exploded"
+			e.Dead = true
+			e.Velocity = protocol.Vec2{}
+		}
+	}
+	e.Aim = e.Position.Add(dir)
+	return protocol.Snapshot{Tick: tick, Enemies: []protocol.EnemyState{e}, Players: []protocol.PlayerState{{ID: 1, Class: protocol.Guardian, Position: center.Add(protocol.Vec2{X: 1.15, Y: .4}), Aim: protocol.Vec2{X: -1}}}}
 }

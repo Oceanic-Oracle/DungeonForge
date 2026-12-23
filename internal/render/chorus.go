@@ -44,14 +44,15 @@ func ratLoop(seed uint64) []float32 {
 	}
 	return out
 }
-func (r *Renderer) EnableAudio() {
-	if r.rats[0].samples != nil {
+func (r *Renderer) EnableAudio(volume int) {
+	if volume <= 0 || r.rats[0].samples != nil {
 		return
 	}
 	rl.InitAudioDevice()
 	if !rl.IsAudioDeviceReady() {
 		return
 	}
+	rl.SetMasterVolume(float32(min(volume, 100)) / 100)
 	rl.SetAudioStreamBufferSizeDefault(blockSize)
 	for i := range r.rats {
 		stream := rl.LoadAudioStream(sampleRate, 32, 1)
@@ -70,6 +71,7 @@ func (r *Renderer) EnableAudio() {
 		}
 		r.rats[i] = ratVoice{stream: stream, samples: samples, pan: .5}
 	}
+	r.melee.load()
 	for i := range r.rats[6].samples {
 		t := float64(i) / sampleRate
 		r.rats[6].samples[i] = float32(.54 * math.Exp(-19*t) * (math.Sin(460*t) + .43*math.Sin(1220*t)))

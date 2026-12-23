@@ -93,13 +93,13 @@ func TestAllSkillEffects(t *testing.T) {
 					t.Fatal("shout")
 				}
 			case protocol.Avatar:
-				w.applyStunToPlayer(p, 1)
+				w.applyCondition(p, protocol.Stun, 50, protocol.TickRate)
 				w.damagePlayer(p, 35)
 				if p.StunnedUntil > 0 || p.TemporaryHP != 5 || p.Resources.HP != 50 || w.attack(p) != nil {
 					t.Fatal("avatar")
 				}
 				step(14)
-				if e.HP != 167 {
+				if e.HP != 173 {
 					t.Fatal("extended attack", e.HP)
 				}
 				step(286)
@@ -195,7 +195,7 @@ func TestAllSkillEffects(t *testing.T) {
 				}
 			case protocol.Sanctuary:
 				w.damagePlayer(p, 20)
-				w.applyStunToPlayer(p, 2)
+				w.applyCondition(p, protocol.Stun, 50, 2*protocol.TickRate)
 				if p.Resources.HP != 37 || p.StunnedUntil > 0 {
 					t.Fatal("protection")
 				}

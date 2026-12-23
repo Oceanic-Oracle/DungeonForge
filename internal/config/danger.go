@@ -20,6 +20,8 @@ func DangerBase(kind protocol.EnemyKind) (int, bool) {
 		return 4, true
 	case protocol.SkeletonArcher:
 		return 5, true
+	case protocol.Ghoul, protocol.Spirit, protocol.Spearman:
+		return 5, true
 	case protocol.SkeletonCleric:
 		return 4, true
 	case protocol.BoneRat:

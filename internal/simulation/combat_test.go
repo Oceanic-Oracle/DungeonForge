@@ -95,13 +95,13 @@ func TestClericHealConsumesLimitedCell(t *testing.T) {
 
 func TestNetRespectsControlImmunity(t *testing.T) {
 	w, p := newTestWorld(t, protocol.Guardian)
-	w.applySlowToPlayer(p, 1, true)
+	w.applyCondition(p, protocol.Root, 50, protocol.TickRate)
 	if p.RootedUntil == 0 {
 		t.Fatal("net did not root")
 	}
 	p.ControlImmuneUntil = w.Time + 10
 	old := p.RootedUntil
-	w.applySlowToPlayer(p, 1, true)
+	w.applyCondition(p, protocol.Root, 50, 2*protocol.TickRate)
 	if p.RootedUntil != old {
 		t.Fatal("control immunity ignored")
 	}

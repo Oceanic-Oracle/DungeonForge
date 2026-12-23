@@ -37,6 +37,9 @@ func (r *Renderer) AltarOpen(s p.Snapshot, h p.PlayerState) bool {
 	return true
 }
 func (r *Renderer) DrawAltar(send func(p.Action)) {
+	uiWindow("altar", func() { r.altarContents(send) })
+}
+func (r *Renderer) altarContents(send func(p.Action)) {
 	a := &r.altar
 	x, y := int32(rl.GetScreenWidth()/2), int32(rl.GetScreenHeight()/2)-202
 	choicePanel(x-374, y, 748, 404, gold)
@@ -50,26 +53,26 @@ func (r *Renderer) DrawAltar(send func(p.Action)) {
 	}
 	for i, v := range a.state.Options {
 		left := x - 357 + int32(i)*242
-		hot := over(left, y+130, 230, 106)
-		if rl.IsKeyPressed(rl.KeyOne+int32(i)) || hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft) {
+		id := "altar." + string(v.ID)
+		lift := motion.lift(id)
+		hot := over(left, y+130-lift, 230, 106+lift)
+		s := buttonStyle(id, hot, false)
+		if uiKeyPressed(rl.KeyOne+int32(i)) || hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft) {
 			a.selected = i
 		}
-		tint := uiBronze
-		if hot {
-			tint = mist
-		}
+		tint := uiMix(uiBronze, mist, s.hover)
 		if i == a.selected {
 			tint = gold
 		}
-		choicePanel(left, y+130, 230, 106, tint)
+		choicePanel(left, y+130-lift, 230, 106+lift, tint)
 		action := altarText("Choose", "Выбрать")
 		if current.ID == v.ID {
 			action = altarText("Upgrade", "Улучшить")
 		} else if current.ID != "" {
 			action = altarText("Replace", "Заменить")
 		}
-		centerText(fmt.Sprintf("%d   /   %s", i+1, action), left+115, y+148, 17, tint)
-		rewardLine(passiveTitle(v), left+115, y+189, 216, 20, white)
+		centerText(fmt.Sprintf("%d   /   %s", i+1, action), left+115, y+148-lift, 17, tint)
+		rewardLine(passiveTitle(v), left+115, y+189-lift, 216, 20, white)
 	}
 	selected := a.state.Options[a.selected]
 	fitDescription(passiveDescription(selected), x, y+241, 690, 18, 68)
@@ -78,11 +81,11 @@ func (r *Renderer) DrawAltar(send func(p.Action)) {
 		note = warning + altarText("   /   Esc to return later", "   /   Esc — вернуться позже")
 	}
 	rewardLine(note, x, y+314, 690, 17, gold)
-	if button(x-228, y+342, 205, 42, altarText("Esc   Close", "Esc   Закрыть"), false) {
+	leave := button("altar.close", x-228, y+342, 205, 42, altarText("Esc   Close", "Esc   Закрыть"), false)
+	take := button("altar.take", x+23, y+342, 205, 42, altarText("Enter   Confirm", "Enter   Принять"), true)
+	if leave {
 		r.CloseAltar()
-		return
-	}
-	if button(x+23, y+342, 205, 42, altarText("Enter   Confirm", "Enter   Принять"), true) || rl.IsKeyPressed(rl.KeyEnter) {
+	} else if take || uiKeyPressed(rl.KeyEnter) {
 		c := a.state.Offer
 		c.ID = selected.ID
 		r.CloseAltar()

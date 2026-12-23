@@ -9,7 +9,7 @@ import (
 func (w *World) resolveEnemyCollisions() {
 	enemies := make([]*Enemy, 0, len(w.Enemies))
 	for _, enemy := range w.Enemies {
-		if !enemy.Dead {
+		if enemy.targetable() {
 			enemies = append(enemies, enemy)
 		}
 	}
@@ -33,10 +33,10 @@ func (w *World) resolveEnemyCollisions() {
 					correction *= 2
 				}
 				if !first.immovable() {
-					first.Position = w.Dungeon.Move(first.Position, direction.Mul(-correction), first.Radius)
+					first.Position = w.moveEnemy(first, direction.Mul(-correction))
 				}
 				if !second.immovable() {
-					second.Position = w.Dungeon.Move(second.Position, direction.Mul(correction), second.Radius)
+					second.Position = w.moveEnemy(second, direction.Mul(correction))
 				}
 			}
 		}

@@ -80,19 +80,51 @@ func TestChainsFrames(t *testing.T) {
 			if scene != "chains" && !DealOpen(s, h, h.Deal.Token) {
 				t.Fatal(scene)
 			}
+			if scene == "chains" {
+				r.deal.observe(s, h)
+				s.Tick += 14
+			}
 			for range 2 {
 				for _, lang := range []string{"ru", "en"} {
 					SetLanguage(lang)
 					r.cameraInitialized = false
 					r.UpdateCamera(s, 1, config.FixedDelta)
+					if scene == "deal" && lang == "ru" {
+						pair := s
+						pair.Tick = 30
+						pair.Curse.Position.X += 1.85
+						ordinary := s.Curse.Position
+						ordinary.X -= 1.85
+						pair.Fountains = []p.FountainState{{ID: "comparison", Position: ordinary}}
+						r.Draw(pair, 1, h.Position, nil, func() {
+							captureMenuSize(t, fmt.Sprintf("fountains-%d-%s", size[0], r.Mode()), size[0], size[1])
+						}, "")
+					}
 					capture := func() {
 						captureMenuSize(t, fmt.Sprintf("%s-%s-%d-%s", scene, lang, size[0], r.Mode()), size[0], size[1])
 					}
 					if scene == "chains" {
+						if lang == "ru" {
+							r.Draw(s, 1, h.Position, nil, func() {
+								if !r.deal.burst {
+									t.Fatal("missing confirmation effect")
+								}
+								captureMenuSize(t, fmt.Sprintf("accepted-%d-%s", size[0], r.Mode()), size[0], size[1])
+							}, "")
+						}
 						ui := Menu{inventory: true, showRelics: true}
 						r.Draw(s, 1, h.Position, nil, func() { ui.Overlay(h, func(p.Action) {}); capture() }, "")
 					} else {
-						r.DrawDealScene(s, 1, capture)
+						before := r.camera
+						r.DrawDealScene(s, 1, func() {
+							if r.camera != before || r.deal.burst {
+								t.Fatal("camera changed or effect started before confirmation")
+							}
+							capture()
+						})
+						if r.camera != before || r.dealVisible {
+							t.Fatal("deal changed the camera or left the dialog open")
+						}
 					}
 				}
 				r.ToggleMode("")

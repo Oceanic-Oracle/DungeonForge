@@ -93,7 +93,11 @@ func TestThunderInput(t *testing.T) {
 					}
 				}
 				if tick == 119 && (mode == "slow" || mode == "net") {
-					w.applySlowToPlayer(h, 2, mode == "net")
+					kind := p.Slow
+					if mode == "net" {
+						kind = p.Root
+					}
+					w.applyCondition(h, kind, 50, 2*p.TickRate)
 				}
 				w.Tick = uint64(tick + 1)
 				w.Time = float32(w.Tick) * config.FixedDelta
@@ -183,7 +187,7 @@ func TestStormWalk(t *testing.T) {
 			w.Time = float32(w.Tick) * config.FixedDelta
 			w.updatePlayers(config.FixedDelta)
 			if (mode == "net" || mode == "netTurn") && tick == 141 {
-				w.applySlowToPlayer(h, 1.3, true)
+				w.applyCondition(h, p.Root, 50, 39)
 			}
 			hp := h.Resources.HP
 			w.resolveTraits()

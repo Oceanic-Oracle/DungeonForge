@@ -69,10 +69,12 @@ func TestRunUIFrames(t *testing.T) {
 					}, "")
 				}
 				frame("empty", nil)
+				captureConditions(h, frame)
+				captureIncoming(t, r, &s, frame)
 				r.SetDebug(true)
 				frame("debug", nil)
 				r.SetDebug(false)
-				frame("empty-hint", func() { drawHotbar(*h, 0, 5) })
+				frame("empty-hint", func() { r.hud.drawHotbar(*h, 0, 5) })
 				original := *h
 				for _, class := range []p.ClassID{p.Cleric, p.Ranger} {
 					world := simulation.NewWorld(42)
@@ -88,7 +90,7 @@ func TestRunUIFrames(t *testing.T) {
 						h.Awakening = &p.Awakening{Current: p.Passive{ID: config.Roll, Level: 1}}
 					}
 					frame(string(class), nil)
-					frame(string(class)+"-hint", func() { drawHotbar(*h, 0, 5) })
+					frame(string(class)+"-hint", func() { r.hud.drawHotbar(*h, 0, 5) })
 				}
 				*h = original
 				h.Skills = map[p.AbilitySlot]p.SkillID{p.SlotQ: p.Cleave, p.SlotE: p.Aegis, p.SlotR: p.Shout}
@@ -97,13 +99,14 @@ func TestRunUIFrames(t *testing.T) {
 				h.TemporaryHP = 32
 				h.Awakening = &p.Awakening{Current: p.Passive{ID: config.Counter, Level: 1}}
 				frame("hud", nil)
-				frame("passive", func() { drawHotbar(*h, 0, 5) })
-				frame("q", func() { drawHotbar(*h, 0, 2) })
+				frame("passive", func() { r.hud.drawHotbar(*h, 0, 5) })
+				frame("q", func() { r.hud.drawHotbar(*h, 0, 2) })
 				h.Awakening.Current.Level = 3
 				h.Skills[p.SlotQ], h.Skills[p.SlotE] = h.Skills[p.SlotE], h.Skills[p.SlotQ]
 				frame("swap", nil)
-				frame("swapped-q", func() { drawHotbar(*h, 0, 2) })
-				frame("passive3", func() { drawHotbar(*h, 0, 5) })
+				frame("swapped-q", func() { r.hud.drawHotbar(*h, 0, 2) })
+				frame("passive3", func() { r.hud.drawHotbar(*h, 0, 5) })
+				captureHUDMotion(t, r, h, frame)
 				r.chart = chartCamera{open: true, scale: 10}
 				frame("map", r.MapOverlay(s, 1))
 				s.Chests = []p.Chest{{Room: h.RoomID, Position: h.Position}}
@@ -297,7 +300,7 @@ func TestTrainingHallFrames(t *testing.T) {
 	r := New()
 	defer r.Close()
 	r.Run.Mode = "training"
-	if len(trainingRooms) != 18 {
+	if len(trainingRooms) != 20 {
 		t.Fatal(len(trainingRooms))
 	}
 	for i, id := range trainingRooms {

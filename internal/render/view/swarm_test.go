@@ -1,9 +1,24 @@
 package view
 
 import (
+	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
 	"testing"
 )
+
+func TestShortSpringTakeoff(t *testing.T) {
+	a := protocol.EnemyState{ID: 1, Kind: protocol.BoneRat, State: "spring", PhaseTick: 4, ImpactTick: 4 + config.RatWindupTicks + config.RatShortFlightTicks}
+	b := a
+	b.State = "pounce"
+	b.Position.X = .6
+	launch := a.PhaseTick + config.RatWindupTicks
+	for _, u := range []float32{0, .25, .5, .75, 1} {
+		got := interpolateEnemies([]protocol.EnemyState{a}, []protocol.EnemyState{b}, u, launch-1, launch+1)[0]
+		if got.Position.X != .6*max(0, 2*u-1) || (got.State == "spring") != (u <= .5) {
+			t.Fatal("model moved before takeoff", u, got)
+		}
+	}
+}
 
 func TestCommittedSwarmPose(t *testing.T) {
 	for _, kind := range []protocol.EnemyKind{protocol.BoneRat, protocol.ExplodingSkull} {

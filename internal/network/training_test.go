@@ -138,6 +138,14 @@ func TestTrainingQUIC(t *testing.T) {
 			t.Fatal("isolation")
 		}
 	})
+	if err := c.SendAction(p.Action{Sequence: 3, Epoch: 2, Kind: p.ActionTraining, Command: "conditions"}); err != nil {
+		t.Fatal(err)
+	}
+	fear := waitSnapshot(t, c, func(s p.Snapshot) bool { return s.Players[0].Conditions.Active(p.Fear, s.Tick) })
+	timers := fear.Players[0].Conditions
+	if timers[p.Fear].End-timers[p.Fear].Start != 60 || timers[p.Infection].End-timers[p.Infection].Start != 1350 || !timers.Active(p.Weakness, fear.Tick) || !timers.Active(p.Silence, fear.Tick) {
+		t.Fatal(timers)
+	}
 	c.Close()
 	checkList("other", false)
 	checkList("solo", true)
@@ -163,5 +171,8 @@ func TestTrainingQUIC(t *testing.T) {
 	if back.Run.RunID != c.Run.RunID {
 		t.Fatal("run changed")
 	}
-	waitSnapshot(t, back, func(s p.Snapshot) bool { return s.Training.Epoch == 2 && s.Players[0].Class == p.Guardian })
+	restored := waitSnapshot(t, back, func(s p.Snapshot) bool { return s.Training.Epoch == 2 && s.Players[0].Class == p.Guardian })
+	if got := restored.Players[0].Conditions; got == nil || got[p.Infection] != timers[p.Infection] || got[p.Weakness] != timers[p.Weakness] {
+		t.Fatal("conditions changed on reconnect", got, timers)
+	}
 }

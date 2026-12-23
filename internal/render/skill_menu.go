@@ -84,11 +84,11 @@ func historyHover(first, end int, x, y, width int32, mouse rl.Vector2) int {
 
 func (m *Menu) drawSkillPanel(p protocol.PlayerState, x, y, width int32, send func(protocol.Action)) {
 	cx := x + width/2
-	if action(x+10, y+6, (width-24)/2, 36, altarText("Hero & skills", "Герой и навыки"), !m.showRelics, true) {
+	if action("inventory.hero", x+10, y+6, (width-24)/2, 36, altarText("Hero & skills", "Герой и навыки"), !m.showRelics, true) {
 		m.showRelics = false
 		m.CancelRelicSelection()
 	}
-	if action(cx+2, y+6, (width-24)/2, 36, Text("Relics"), m.showRelics, true) {
+	if action("inventory.relics", cx+2, y+6, (width-24)/2, 36, Text("Relics"), m.showRelics, true) {
 		m.showRelics = true
 		m.ResetSkillSelection()
 	}
@@ -123,7 +123,9 @@ func (m *Menu) drawSkillPanel(p protocol.PlayerState, x, y, width int32, send fu
 		a := view.Assigned(p, slot)
 		edge := rewardEdge(a.Rarity)
 		panel(left, y+78, w, 100, edge)
-		if hot == slot || s.selected == slot || s.pressed == slot {
+		style := buttonStyle("bind."+string(slot), hot == slot, false)
+		style.gleam(left, y+78, w, 100)
+		if s.selected == slot || s.pressed == slot {
 			rl.DrawRectangle(left+1, y+79, w-2, 98, rl.Fade(gold, .15))
 			rl.DrawRectangle(left, y+175, w, 3, gold)
 		}
@@ -137,11 +139,11 @@ func (m *Menu) drawSkillPanel(p protocol.PlayerState, x, y, width int32, send fu
 	}
 	rl.DrawRectangle(x+12, y+192, width-24, 1, uiBronze)
 	history := p.RewardHistory
-	if button(x+12, y+196, 168, 28, Text("Reward history"), !m.upgrades) {
+	if button("history.list", x+12, y+196, 168, 28, Text("Reward history"), !m.upgrades) {
 		m.upgrades = false
 		m.historyPage = 0
 	}
-	if button(x+184, y+196, 149, 28, altarText("Upgrades", "Улучшения"), m.upgrades) {
+	if button("history.upgrades", x+184, y+196, 149, 28, altarText("Upgrades", "Улучшения"), m.upgrades) {
 		m.upgrades = true
 		m.historyPage = 0
 	}
@@ -179,10 +181,10 @@ func (m *Menu) drawSkillPanel(p protocol.PlayerState, x, y, width int32, send fu
 	first, end, pages := m.historyRange(len(history), 0)
 	if pages > 1 {
 		move := 0
-		if first > 0 && button(x+12, y+historyNav, 94, 28, Text("Back"), false) {
+		if first > 0 && button("history.prev", x+12, y+historyNav, 94, 28, Text("Back"), false) {
 			move = -1
 		}
-		if end < len(history) && button(x+width-106, y+historyNav, 94, 28, Text("Next"), false) {
+		if end < len(history) && button("history.next", x+width-106, y+historyNav, 94, 28, Text("Next"), false) {
 			move = 1
 		}
 		if move != 0 {
@@ -191,6 +193,11 @@ func (m *Menu) drawSkillPanel(p protocol.PlayerState, x, y, width int32, send fu
 		centerText(fmt.Sprintf("%d / %d", m.historyPage+1, pages), cx, y+historyNav+5, 18, gold)
 	}
 	hover := historyHover(first, end, x, y, width, rl.GetMousePosition())
+	hintID := ""
+	if hover >= 0 {
+		hintID = fmt.Sprint("history.", m.upgrades, ".", hover)
+	}
+	showHint := motion.hint(hintID)
 	for i := first; i < end; i++ {
 		reward := history[i]
 		title, desc, rarity, _ := rewardInfo(p, reward, false)
@@ -199,7 +206,7 @@ func (m *Menu) drawSkillPanel(p protocol.PlayerState, x, y, width int32, send fu
 		rl.DrawRectangle(x+36, row, 3, 17, rewardEdge(rarity))
 		if reward.Upgrade.Ability != "" {
 			title += " / " + Text(rarity)
-			if hover == i {
+			if showHint && hover == i {
 				panel(x+10, y+77, width-20, 104, rewardEdge(rarity))
 				rewardLine(title, cx, y+84, width-32, 17, gold)
 				rewardDescription(desc, cx, y+111, width-38)

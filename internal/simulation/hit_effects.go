@@ -2,13 +2,16 @@ package simulation
 
 import "dungeonforge/internal/protocol"
 
-func (w *World) recordHit(target protocol.EntityID, position protocol.Vec2, damage float32) {
-	if damage <= 0 {
+func (w *World) recordHit(target protocol.EntityID, position protocol.Vec2, damage, absorbed float32, incoming protocol.Vec2) {
+	if damage <= 0 && absorbed <= 0 {
 		return
 	}
 	enemy := w.Enemies[target]
 	low := enemy != nil && enemy.Kind == protocol.BoneRat
-	w.HitEffects = append(w.HitEffects, protocol.HitEffect{Low: low, ID: w.newID(), TargetID: target, Position: position, Damage: damage, Tick: w.Tick, Heavy: damage >= 30})
+	w.HitEffects = append(w.HitEffects, protocol.HitEffect{
+		ID: w.newID(), TargetID: target, Position: position, Tick: w.Tick, Low: low,
+		Damage: damage, Heavy: damage >= 30, Absorbed: absorbed, Incoming: incoming.Normalize(),
+	})
 }
 func (w *World) updateHitEffects() {
 	kept := w.HitEffects[:0]

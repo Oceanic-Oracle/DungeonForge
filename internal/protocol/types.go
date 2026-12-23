@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 36
+	Version       = 37
 	TickRate      = 30
 	SnapshotEvery = 2
 )
@@ -210,6 +210,7 @@ func (r Resources) AfterDeal() (float32, float32) {
 }
 
 type PlayerState struct {
+	Conditions                            *Conditions `json:",omitempty"`
 	Awakening                             *Awakening
 	IgnitedUntil                          uint64 `json:",omitempty"`
 	HolyFireUntil                         uint64 `json:",omitempty"`
@@ -229,6 +230,7 @@ type PlayerState struct {
 	AttackCooldown, DashCooldown          float32
 	AttackPending                         bool
 	AttackStateLeft, AttackDuration       float32
+	SwordStep                             uint8 `json:",omitempty"`
 	ShieldUntil                           float32
 	SlowUntil, RootedUntil, StunnedUntil  float32
 	ControlImmuneUntil, InvulnerableUntil float32
@@ -249,7 +251,11 @@ const (
 	Morgrave        EnemyKind = "morgrave"
 	SummonAltar     EnemyKind = "summon_altar"
 	BoneRat         EnemyKind = "bone_rat"
+	Ghoul           EnemyKind = "ghoul"
+	Spirit          EnemyKind = "spirit"
+	Zombie          EnemyKind = "zombie"
 	ExplodingSkull  EnemyKind = "exploding_skull"
+	Spearman        EnemyKind = "spearman"
 	SkeletonWarrior EnemyKind = "warrior"
 	SkeletonArcher  EnemyKind = "archer"
 	SkeletonCleric  EnemyKind = "cleric"
@@ -283,6 +289,9 @@ type TraitArea struct {
 }
 
 type EnemyState struct {
+	FormerID                         EntityID `json:",omitempty"`
+	FormerClass                      ClassID  `json:",omitempty"`
+	FormerName                       string   `json:",omitempty"`
 	Trait                            Trait
 	CommandedBy                      EntityID
 	SwarmPoint                       Vec2
@@ -308,6 +317,7 @@ const (
 	Arrow      ProjectileKind = "arrow"
 	Bolt       ProjectileKind = "bolt"
 	FireBolt   ProjectileKind = "fire_bolt"
+	SpiritOrb  ProjectileKind = "spirit_orb"
 	PowerArrow ProjectileKind = "power_arrow"
 	Net        ProjectileKind = "net"
 )
@@ -361,12 +371,24 @@ type DashEffect struct {
 }
 
 type HitEffect struct {
-	Low          bool `json:",omitempty"`
+	// Incoming points along the blow, from source to player. Zero for
+	// periodic damage or a hit with no well-defined direction.
+	Incoming     Vec2
+	Absorbed     float32       `json:",omitempty"` // Temporary HP spent, separate from Damage.
+	Sword        *SwordContact `json:",omitempty"`
+	Low          bool          `json:",omitempty"`
 	ID, TargetID EntityID
 	Position     Vec2
 	Damage       float32
 	Tick         uint64
 	Heavy        bool
+}
+
+type SwordContact struct {
+	Owner     EntityID
+	Step      uint8
+	Direction Vec2
+	Kill      bool
 }
 
 type WavePhase string

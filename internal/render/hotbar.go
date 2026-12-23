@@ -79,22 +79,29 @@ func hotbarItems(h p.PlayerState, now float32) [5]hotbarItem {
 		if h.Resources.Mana < mana {
 			t.blocked = altarText("Low mana", "Нет маны")
 		}
-		if h.StunnedUntil > now {
+		switch {
+		case h.StunnedUntil > now:
 			t.blocked = altarText("Stunned", "Оглушение")
+		case h.Conditions.Until(p.Fear) > now:
+			t.blocked = altarText("Fear", "Страх")
+		case i >= 2 && h.Conditions.Until(p.Silence) > now:
+			t.blocked = altarText("Silenced", "Немота")
 		}
 	}
 	return items
 }
 
-func drawPassiveSlot(h p.PlayerState, x, y int32, hot bool) []string {
+func (f *hudMotion) drawPassiveSlot(h p.PlayerState, x, y int32, hot bool) []string {
 	var v p.Passive
 	if h.Awakening != nil {
 		v = h.Awakening.Current
 	}
 	center := rl.NewVector2(float32(x), float32(y+38))
-	edge := uiBronze
-	if hot {
-		edge = gold
+	edge := uiMix(uiBronze, gold, buttonStyle("bar.passive", hot, false).hover)
+	u := hudProgress(f.rankStart, rankTime, motion.now)
+	if u < 1 {
+		edge = uiMix(edge, gold, 1-u)
+		rl.DrawPolyLinesEx(center, 4, 38+8*u, 0, 2, rl.Fade(gold, 1-u))
 	}
 	rl.DrawPoly(center, 4, 38, 0, edge)
 	rl.DrawPoly(center, 4, 35, 0, ink)
@@ -116,6 +123,14 @@ func drawPassiveSlot(h p.PlayerState, x, y int32, hot bool) []string {
 	}
 	panel(x-16, y+62, 32, 20, edge)
 	centerText(relicRank(uint8(v.Level)), x, y+63, 16, gold)
+	if a := h.Awakening; a.ChargeLimit > 0 {
+		charge := mist
+		if a.Charges > 0 {
+			charge = gold
+		}
+		panel(x-46, y+1, 33, 19, edge)
+		centerText(fmt.Sprintf("%d/%d", a.Charges, a.ChargeLimit), x-30, y+2, 15, charge)
+	}
 	lines := []string{passiveTitle(v), passiveDescription(v)}
 	if warning != "" {
 		lines = append(lines, warning)
@@ -126,7 +141,7 @@ func drawPassiveSlot(h p.PlayerState, x, y int32, hot bool) []string {
 
 func (r *Renderer) drawAbilities(h p.PlayerState, now float32) {
 	hover := -1
-	if !r.HideInteraction {
+	if !r.HideInteraction && !motion.unfocused {
 		for i, b := range screenHotbar().slots {
 			if rl.CheckCollisionPointRec(rl.GetMousePosition(), b) {
 				hover = i
@@ -134,15 +149,16 @@ func (r *Renderer) drawAbilities(h p.PlayerState, now float32) {
 			}
 		}
 	}
-	drawHotbar(h, now, hover)
+	r.hud.drawHotbar(h, now, hover)
 }
-func drawHotbar(h p.PlayerState, now float32, hover int) {
+func (f *hudMotion) drawHotbar(h p.PlayerState, now float32, hover int) {
 	l := screenHotbar()
 	top := int32(l.bounds.Y)
 	cx := int32(rl.GetScreenWidth() / 2)
 	choicePanel(int32(l.bounds.X), top, int32(l.bounds.Width), int32(l.bounds.Height), uiBronze)
 	items := hotbarItems(h, now)
 	var lines []string
+	var id string
 	for i, b := range l.slots {
 		x, y, w := int32(b.X), int32(b.Y), int32(b.Width)
 		mid := x + w/2
@@ -151,13 +167,18 @@ func drawHotbar(h p.PlayerState, now float32, hover int) {
 			rl.DrawRectangle(x-11, y+4, 1, 74, uiBronze)
 		}
 		if i == 5 {
-			tooltip := drawPassiveSlot(h, mid, y, hot)
+			tooltip := f.drawPassiveSlot(h, mid, y, hot)
 			if hot {
 				lines = tooltip
+				id = fmt.Sprintf("hotbar.%d.%s.%v", h.ID, h.Class, f.passive)
 			}
 			continue
 		}
 		t := items[i]
+		var skill p.SkillID
+		if i >= 2 {
+			skill = h.Skills[skillSlots[i-2]]
+		}
 		tint, edge := classColor(h.Class), uiBronze
 		if i == 0 {
 			tint = mist
@@ -166,13 +187,17 @@ func drawHotbar(h p.PlayerState, now float32, hover int) {
 			}
 		}
 		if hot {
-			edge = gold
 			lines = t.lines
+			id = fmt.Sprintf("hotbar.%d.%s.%d.%s", h.ID, h.Class, i, skill)
 		}
+		style := buttonStyle(fmt.Sprint("bar.", i), hot, false)
+		edge = uiMix(edge, gold, style.hover)
 		panel(x, y, w, int32(b.Height), edge)
+		style.gleam(x, y, w, int32(b.Height))
 		if t.icon >= 0 {
 			spellIcon(mid, y+32, h.Class, t.icon, tint)
 		}
+		drawReady(mid, y, f.slots[i].update(skill, t, &motion))
 		if t.cooldown > 0 || t.blocked != "" {
 			rl.DrawRectangle(x+1, y+1, w-2, 49, rl.Fade(ink, .78))
 			if t.cooldown > 0 {
@@ -191,19 +216,21 @@ func drawHotbar(h p.PlayerState, now float32, hover int) {
 			rewardLine(t.cost, mid, y+65, w-4, 14, mist)
 		}
 	}
-	if len(lines) > 0 {
-		width := min(810, int32(rl.GetScreenWidth())-36)
-		height := int32(16)
-		for _, line := range lines {
-			height += hintHeight(line, width)
-		}
-		y := top - height - 54
-		choicePanel(cx-width/2, y, width, height, gold)
-		for _, line := range lines {
-			step := hintHeight(line, width)
-			fitDescription(line, cx, y+8, width-32, 16, step)
-			y += step
-		}
+	if alpha := motion.hotbarHintAlpha(id); alpha > 0 && len(lines) > 0 {
+		hudFade(alpha, func() {
+			width := min(810, int32(rl.GetScreenWidth())-36)
+			height := int32(16)
+			for _, line := range lines {
+				height += hintHeight(line, width)
+			}
+			y := top - height - 54
+			choicePanel(cx-width/2, y, width, height, gold)
+			for _, line := range lines {
+				step := hintHeight(line, width)
+				fitDescription(line, cx, y+8, width-32, 16, step)
+				y += step
+			}
+		})
 	}
 }
 

@@ -126,6 +126,9 @@ func (r *Renderer) lightScene(s p.Snapshot) {
 			l.add(q, y, radius, rl.Vector3Scale(c, scale), false)
 		}
 	}
+	if s.Curse.Open {
+		fire(s.Curse.Position, 1, 4.6, .88+.09*float32(math.Sin(float64(t)*2)), v3(1.45, .05, .16))
+	}
 	// One broad light per strip avoids a chain of bright discs and a
 	// full-screen lighting loop for every sample of the path.
 	for i, a := range s.TraitAreas {

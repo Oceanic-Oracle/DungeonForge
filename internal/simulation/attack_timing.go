@@ -16,6 +16,9 @@ func (w *World) updatePlayerAttack(player *Player, dt float32) {
 	if player.Class != protocol.Guardian {
 		releaseRemaining = player.AttackDuration * .5
 	}
+	if player.Class == protocol.Guardian {
+		releaseRemaining += .000001 // Allow for rounding at exact tick boundaries.
+	}
 	if !player.AttackHitDone && player.AttackStateLeft <= releaseRemaining {
 		player.AttackHitDone = true
 		damage := player.AttackDamage

@@ -14,6 +14,8 @@ type skillFrame struct {
 	fire     *flameBatch
 	aura     armorFire
 	embers   fireHistory
+	swords   map[p.EntityID]*swordSwing
+	swordTip point3
 	snapshot p.Snapshot
 	landed   []p.Area
 }
@@ -21,6 +23,7 @@ type skillFrame struct {
 // A rain zone leaves the simulation on the final damage tick. Keep only
 // its cosmetic aftermath. Never copy it back into a gameplay snapshot.
 func (f *skillFrame) update(s p.Snapshot) {
+	f.swordTip = point3{}
 	prev := f.snapshot
 	if f.aura.update(prev, s) {
 		f.embers = fireHistory{}

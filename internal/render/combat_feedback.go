@@ -6,25 +6,100 @@ import (
 	rl "github.com/gen2brain/raylib-go/raylib"
 	"image/color"
 	"math"
-	"time"
 )
 
-func (r *Renderer) registerHitFeedback(snapshot protocol.Snapshot, localID protocol.EntityID) {
-	for _, hit := range snapshot.Hits {
-		if hit.TargetID == localID && hit.ID > r.lastLocalHit {
-			r.lastLocalHit = hit.ID
-			r.shakeUntil = time.Now().Add(200 * time.Millisecond)
-			r.shakeStrength = .14
-			if hit.Heavy {
-				r.shakeStrength = .24
+func hitAge(s protocol.Snapshot, tick uint64) float32 {
+	if tick > s.Tick {
+		return -1
+	}
+	return float32(s.Tick-tick)/protocol.TickRate + s.FrameOffset
+}
+
+type swordImpact struct {
+	origin, tangent point3
+	metal           bool
+}
+
+func impactAt(s protocol.Snapshot, hit protocol.HitEffect) swordImpact {
+	t := swordTangent(hit.Sword)
+	height, radius := float32(1.26), float32(.27)
+	metal := false
+	for _, e := range s.Enemies {
+		if e.ID != hit.TargetID {
+			continue
+		}
+		switch e.Kind {
+		case protocol.SkeletonWarrior:
+			metal, height, radius = true, 1.29, .33
+		case protocol.Morgrave:
+			metal, height, radius = true, 1.55, .52
+		case protocol.ExplodingSkull:
+			height = .85
+		}
+		break
+	}
+	if hit.Low {
+		height, radius = .32, .13
+	}
+	// Use the struck side of the target at the damage tick. The enemy
+	// may already have moved (or died) by the time the packet arrives.
+	origin := hit.Position.Sub(hit.Sword.Direction.Normalize().Mul(radius)).Sub(protocol.Vec2{X: t.X, Y: t.Z}.Mul(radius * .44))
+	return swordImpact{worldPosition(origin, height), t, metal}
+}
+
+// Evaluate the same burst from the hit ID and server age on every frame.
+// No spawn queue to replay on duplicate snapshots or graphics mode changes.
+func drawSwordImpact(s protocol.Snapshot, hit protocol.HitEffect, age float32) {
+	const life = .26
+	if age < 0 || age >= life {
+		return
+	}
+	impact := impactAt(s, hit)
+	fade := 1 - age/life
+	strength := float32(1)
+	if hit.Heavy || hit.Sword.Kill {
+		strength = 1.3
+	}
+	for i := 0; i < 9; i++ {
+		angle := float64(i)*2.4 + float64(hit.ID)
+		speed := strength * (1.1 + .45*float32(i%3))
+		v := rl.Vector3Scale(impact.tangent, speed)
+		v.X += float32(math.Cos(angle)) * 1.65
+		v.Z += float32(math.Sin(angle)) * 1.65
+		v.Y += float32(i%5)*.84 - .5
+		// Start across a small patch of the surface, even on the first frame.
+		pos := rl.Vector3Add(impact.origin, rl.Vector3Scale(v, age+.024))
+		pos.Y -= 7 * age * age
+		if pos.Y < .02 {
+			continue
+		}
+		if impact.metal {
+			col := rl.Fade(rgb(0xffaf42), fade)
+			if i%3 == 0 {
+				col = rl.Fade(rgb(0xfff1b0), fade)
 			}
+			v.Y -= 14 * age
+			tip := rl.Vector3Add(pos, rl.Vector3Scale(v, .075*fade))
+			rl.DrawCylinderEx(pos, tip, .023*strength*fade, 0, 4, col)
+		} else {
+			size := (.060 + .017*float32(i%3)) * strength * fade
+			rl.DrawCubeV(pos, v3(size, size*.74, size*1.35), rl.Fade(boneColor, fade))
 		}
 	}
 }
+
 func (r *Renderer) drawHitEffects3D(snapshot protocol.Snapshot) {
 	for _, hit := range snapshot.Hits {
-		age := float32(snapshot.Tick-hit.Tick) / 30
+		if hit.Sword != nil {
+			drawSwordImpact(snapshot, hit, hitAge(snapshot, hit.Tick))
+			continue
+		}
+		age := hitAge(snapshot, hit.Tick)
 		if age < 0 || age > .6 {
+			continue
+		}
+		if _, player := LocalPlayer(snapshot, hit.TargetID); player {
+			drawPlayerSparks(hit, age)
 			continue
 		}
 		fade := 1 - age/.6
@@ -51,15 +126,11 @@ func (r *Renderer) drawHitEffects3D(snapshot protocol.Snapshot) {
 func angle32(value float64) float32 { return float32(value) }
 func (r *Renderer) drawDamageNumbers(snapshot protocol.Snapshot, localID protocol.EntityID) {
 	for _, hit := range snapshot.Hits {
-		age := float32(snapshot.Tick-hit.Tick) / 30
+		age := hitAge(snapshot, hit.Tick)
 		if age < 0 || age > .6 {
 			continue
 		}
-		base := float32(1.8)
-		if hit.Low {
-			base = 1.2
-		}
-		point := rl.GetWorldToScreen(worldPosition(hit.Position, base+age*.9), r.camera)
+		var point rl.Vector2
 		tint := color.RGBA{R: 255, G: 230, B: 170, A: uint8(255 * (1 - age/.6))}
 		if hit.TargetID == localID {
 			tint = color.RGBA{R: 255, G: 105, B: 85, A: uint8(255 * (1 - age/.6))}
@@ -68,24 +139,56 @@ func (r *Renderer) drawDamageNumbers(snapshot protocol.Snapshot, localID protoco
 		if hit.Heavy {
 			size = 28
 		}
-		text := fmt.Sprintf("-%.0f", hit.Damage)
-		rl.DrawText(text, int32(point.X)-rl.MeasureText(text, size)/2, int32(point.Y), size, tint)
-	}
-}
-func (r *Renderer) drawHitOverlay(snapshot protocol.Snapshot, localID protocol.EntityID) {
-	for _, hit := range snapshot.Hits {
-		if hit.TargetID != localID {
-			continue
+		target, player := LocalPlayer(snapshot, hit.TargetID)
+		if player {
+			// Leave the torso and bar visible. Stack only the three newest
+			// numbers per hero, even when several bites land on one tick.
+			row := 0
+			for _, other := range snapshot.Hits {
+				if other.TargetID == hit.TargetID && other.ID > hit.ID && other.Tick <= snapshot.Tick {
+					row++
+				}
+			}
+			if row >= 3 {
+				continue
+			}
+			point = r.playerBarPoint(snapshot, target)
+			point.Y -= float32(size+7) + 32*float32(row) + age*32
+		} else {
+			base := float32(1.8)
+			if hit.Low {
+				base = 1.2
+			}
+			point = rl.GetWorldToScreen(worldPosition(hit.Position, base+age*.9), r.camera)
 		}
-		age := float32(snapshot.Tick-hit.Tick) / 30
-		if age < 0 || age > .25 {
-			continue
+		// The sword and its legendary wave can both damage the same target
+		// on one tick. Keep both confirmed amounts legible.
+		if hit.Sword != nil {
+			for _, other := range snapshot.Hits {
+				if other.Tick == hit.Tick && other.TargetID == hit.TargetID && other.Sword == nil {
+					point.Y -= float32(size + 17)
+					break
+				}
+			}
 		}
-		tint := color.RGBA{R: 210, G: 35, B: 30, A: uint8(100 * (1 - age/.25))}
-		width, height := int32(rl.GetScreenWidth()), int32(rl.GetScreenHeight())
-		rl.DrawRectangle(0, 0, width, 7, tint)
-		rl.DrawRectangle(0, height-7, width, 7, tint)
-		rl.DrawRectangle(0, 0, 7, height, tint)
-		rl.DrawRectangle(width-7, 0, 7, height, tint)
+		amount, sign := hit.Damage, "-"
+		absorbed := fullyAbsorbed(hit)
+		if absorbed {
+			amount, sign = hit.Absorbed, ""
+			tint = rl.Fade(absorbTint, 1-age/.6)
+			point.X += 10
+		}
+		text := fmt.Sprintf("%s%.0f", sign, amount)
+		if player && amount > 0 && amount < .5 {
+			text = fmt.Sprintf("%s%.1g", sign, amount)
+		}
+		x := int32(point.X) - rl.MeasureText(text, size)/2
+		if absorbed {
+			drawAbsorbShield(float32(x)-12, point.Y+10, tint)
+		}
+		if player {
+			rl.DrawText(text, x+1, int32(point.Y)+2, size, rl.Fade(rl.Black, float32(tint.A)/255))
+		}
+		rl.DrawText(text, x, int32(point.Y), size, tint)
 	}
 }

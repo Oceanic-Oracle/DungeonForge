@@ -15,7 +15,7 @@ func TestClientSettingsOptionalAndRoundTrip(t *testing.T) {
 	if settings.Renderer != "3d" {
 		t.Fatalf("default renderer = %q", settings.Renderer)
 	}
-	if !settings.Fullscreen || settings.FPS != 60 {
+	if settings.ReducedMotion || !settings.Fullscreen || settings.FPS != 60 || settings.EffectsVolume != 100 {
 		t.Fatalf("unexpected defaults %+v", settings)
 	}
 	if settings.Language != "ru" {
@@ -27,8 +27,10 @@ func TestClientSettingsOptionalAndRoundTrip(t *testing.T) {
 	settings.Language = "en"
 	settings.Fullscreen = false
 	settings.FPS = 144
+	settings.EffectsVolume = 37
 	settings.Renderer = "voxel"
 	settings.Debug = true
+	settings.ReducedMotion = true
 	settings.Server = "26.123.45.67:7777"
 	if err := SaveClientSettings(path, settings); err != nil {
 		t.Fatal(err)
@@ -39,6 +41,22 @@ func TestClientSettingsOptionalAndRoundTrip(t *testing.T) {
 	}
 	if loaded != settings {
 		t.Fatalf("loaded settings = %+v, want %+v", loaded, settings)
+	}
+}
+
+func TestEffectsVolume(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "client.json")
+	for data, want := range map[string]int{
+		`{}`: 100, `{"effects_volume":0}`: 0,
+		`{"effects_volume":-5}`: 0, `{"effects_volume":150}`: 100,
+	} {
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := LoadClientSettings(path)
+		if err != nil || got.EffectsVolume != want {
+			t.Fatalf("%s: volume %d, want %d, err %v", data, got.EffectsVolume, want, err)
+		}
 	}
 }
 

@@ -36,6 +36,7 @@ type swarmPose struct {
 	yaw, lag float32
 	position protocol.Vec2
 	gait     float64
+	walk     float32
 }
 
 func (g *PrimitiveGeometry) swarmFacing(e protocol.EnemyState, tick float64) swarmPose {
@@ -53,22 +54,36 @@ func (g *PrimitiveGeometry) swarmFacing(e protocol.EnemyState, tick float64) swa
 		turn := float32(math.Remainder(float64(yaw-old.yaw), 2*math.Pi))
 		lag = min(1, max(-1, old.lag*float32(math.Exp(-.24*float64(tick-old.tick)))+turn))
 	}
-	gait := old.gait
+	gait, walk := old.gait, old.walk
 	if ok && tick >= old.tick && tick-old.tick < 10 {
 		stride := e.Position.Sub(old.position)
 		sign := 1.
 		if stride.Dot(d) < 0 {
 			sign = -1
 		}
-		gait += sign * float64(stride.Length()) * 5
+		if e.Kind == protocol.Ghoul {
+			// A full two-step cycle covers 2.16 m. A leap never advances the feet.
+			fade := float32(tick-old.tick) / 4
+			if e.State == "move" && e.Velocity.Length() > .1 {
+				gait += sign * float64(stride.Length()) / ghoulStride
+				walk = min(1, walk+fade)
+			} else {
+				walk = max(0, walk-fade)
+			}
+		} else {
+			gait += sign * float64(stride.Length()) * 5
+		}
+	} else {
+		walk = 0
 	}
-	p := swarmPose{tick, yaw, lag, e.Position, gait}
+	p := swarmPose{tick, yaw, lag, e.Position, gait, walk}
 	g.poses[e.ID] = p
 	return p
 }
 
 func drawSwarm(g *PrimitiveGeometry, e protocol.EnemyState, tick float64, s *StylizedScene) {
-	if e.Dead {
+	if e.Dead && e.Kind != protocol.BoneRat {
+		delete(g.poses, e.ID)
 		swarmDebris(e, tick)
 		return
 	}
@@ -116,8 +131,15 @@ func drawSwarm(g *PrimitiveGeometry, e protocol.EnemyState, tick float64, s *Sty
 		if s != nil {
 			s.setFloat("swarmGlow", strength)
 			defer s.setFloat("swarmGlow", 0)
+		} else if part == skullHeat {
+			rl.SetShaderValue(g.shader, g.skullGlow, []float32{strength}, rl.ShaderUniformFloat)
+			defer rl.SetShaderValue(g.shader, g.skullGlow, []float32{0}, rl.ShaderUniformFloat)
 		}
-		draw(part, transform, color.RGBA{255, uint8(105 + min(150, strength*64)), 130, 255})
+		tint := color.RGBA{255, uint8(105 + min(150, strength*64)), 130, 255}
+		if part == skullHeat {
+			tint = color.RGBA{uint8(45 + min(210, strength*66)), uint8(130 + min(125, strength*48)), 255, 255}
+		}
+		draw(part, transform, tint)
 	}
 	phase := float64(tick)*.63 + float64(e.ID)
 	speed := min(1, e.Velocity.Length()/6.4)
@@ -125,11 +147,39 @@ func drawSwarm(g *PrimitiveGeometry, e protocol.EnemyState, tick float64, s *Sty
 	tr := rl.MatrixTranslate
 	mul := rl.MatrixMultiply
 	if e.Kind == protocol.BoneRat {
+		if e.Dead {
+			delete(g.poses, e.ID)
+			// Roll around the spine, then let the tail and paws settle.
+			fall := animStep(float32(tick-float64(e.PhaseTick)) / 9)
+			roll := mul(tr(0, -.3, 0), rl.MatrixRotateZ(1.48*fall))
+			root = mul(mul(roll, tr(0, .3-.11*fall, 0)), root)
+			if s != nil {
+				s.contact(worldPosition(e.Position, 0), .33, .62, pose.yaw, 155)
+			}
+			draw(ratBody, rl.MatrixIdentity(), rl.White)
+			draw(ratHead, tr(0, 0, .025*fall), rl.White)
+			draw(ratJaw, mul(rl.MatrixRotateX(-.38*fall), tr(0, .224, .299+.025*fall)), rl.White)
+			for _, k := range []float32{-1, 1} {
+				for _, z := range []float32{-1, 1} {
+					draw(ratLeg, mul(rl.MatrixRotateX((.24*k-.56*z)*fall), tr(k*.162, .277, z*.228)), rl.White)
+				}
+			}
+			tail := tr(0, .335, -.348)
+			for i := range 8 {
+				taper := 1 - float32(i)*.107
+				tail = mul(rl.MatrixRotateX(.23*fall), tail)
+				draw(ratTail, mul(rl.MatrixScale(taper, taper, 1), tail), rl.White)
+				tail = mul(tr(0, 0, -.104), tail)
+			}
+			return
+		}
 		crouch, air := progress, float32(0)
 		if e.State == "pounce" {
 			takeoff := float64(e.PhaseTick + config.RatWindupTicks)
 			u := max(0, min(1, (tick-takeoff)/max(1, float64(e.ImpactTick)-takeoff)))
-			air = float32(math.Sin(math.Pi * u))
+			// A shorter committed flight produces a lower arc at the same takeoff speed.
+			duration := float32(float64(e.ImpactTick) - takeoff)
+			air = float32(math.Sin(math.Pi*u)) * min(1, max(0, duration/config.RatFlightTicks))
 			crouch = max(0, 1-3*float32(u))
 		}
 		if e.State == "recover" && tick >= float64(e.PhaseTick) {
@@ -195,44 +245,29 @@ func drawSwarm(g *PrimitiveGeometry, e protocol.EnemyState, tick float64, s *Sty
 	}
 	draw(skullBone, rl.MatrixIdentity(), rl.White)
 	draw(skullJaw, mul(rl.MatrixRotateX(-.12-.69*progress), tr(0, -.2, .047)), rl.White)
-	glow(skullHeat, .75+progress*(2.5+.65*float32(math.Sin(float64(tick)))), rl.MatrixIdentity())
+	glow(skullHeat, .35+progress*(1.4+2*progress), rl.MatrixIdentity())
 	if !shadow {
-		for i := 0; i < 8; i++ {
-			t := float32(math.Mod(tick+float64(i*4), 31)) / 31
-			at := e.Position.Sub(e.Velocity.Mul(t * .21)).Add(protocol.Vec2{X: .16 * float32(math.Sin(phase*.2+float64(i)))})
-			rl.DrawSphereEx(worldPosition(at, h-.25-t*.56), .05*(1-t), 4, 5, rl.Orange)
-		}
+		drawSkullFire(e, h, phase, progress)
 	}
 }
 func swarmDebris(e protocol.EnemyState, tick float64) {
-	blast := e.State == "exploded"
+	if e.State == "exploded" {
+		drawSkullBlast(e, tick)
+		return
+	}
 	start := float64(e.PhaseTick)
 	height := float32(.29)
 	if e.Kind == protocol.ExplodingSkull {
 		height = 1.1
 	}
-	if blast {
-		start = float64(e.ImpactTick)
-	}
 	if start == 0 || tick < start || tick-start >= 21 {
 		return
 	}
 	t := float32(tick-start) / 21
-	reach := float32(.63)
-	if blast {
-		reach = config.BlastRadius
-		if t < .24 {
-			rl.DrawSphere(worldPosition(e.Position, height), .9*(1-4*t), gold)
-		}
-		ring(e.Position, .16, reach*min(1, t*3), rl.Orange)
-	}
 	for i := 0; i < 15; i++ {
 		d := radial(float64(i) * 2.4)
-		p := e.Position.Add(protocol.Vec2{X: d.X, Y: d.Z}.Mul(t * reach))
+		p := e.Position.Add(protocol.Vec2{X: d.X, Y: d.Z}.Mul(t * .63))
 		y := max(.06, height+float32(i%5)*t-5*t*t)
 		rl.DrawCube(worldPosition(p, y), .082*(1-t), .13*(1-t), .062, rgb(0xe3caa4))
-		if blast && i%2 == 0 {
-			rl.DrawSphereEx(worldPosition(p, .5+t*1.6), .25+t*.22, 5, 6, color.RGBA{73, 59, 61, uint8(125 * (1 - t))})
-		}
 	}
 }

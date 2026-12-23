@@ -119,6 +119,10 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 	if !rig.dead {
 		lift = rl.Vector3Scale(rl.Vector3Subtract(poses[rig.head].Translation, poses[rig.hip].Translation), .151)
 	}
+	var reaction rigReaction
+	if rig.dead || tint.A == 255 {
+		reaction = s.reaction.local(yaw)
+	}
 	pos := func(id int) point3 {
 		p := rl.Vector3Scale(poses[id].Translation, scale)
 		if id == rig.legs[0][2] || id == rig.legs[1][2] {
@@ -128,10 +132,6 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 			return rl.Vector3Add(p, rl.Vector3Scale(lift, .5))
 		}
 		p = rl.Vector3Add(p, lift)
-		if rig.dead && id != rig.legs[0][0] && id != rig.legs[1][0] {
-			local := rl.Vector3Transform(s.kick, rl.MatrixRotateY(yaw))
-			p = rl.Vector3Add(p, rl.Vector3Scale(local, min(1, max(0, p.Y-.55))))
-		}
 		if weight > 0 {
 			shift := v3(.04, -.09, .12)
 			if id == rig.hip {
@@ -139,7 +139,7 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 			}
 			p = rl.Vector3Add(p, rl.Vector3Scale(shift, weight))
 		}
-		return p
+		return reaction.joint(rig, id, p)
 	}
 	middle := func(i, j int) point3 { return rl.Vector3Lerp(pos(i), pos(j), .5) }
 	draw := func(part int, mat rl.Matrix) {
@@ -148,6 +148,7 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 	fixed := func(part, joint int, p, offset point3) {
 		tr := poses[joint]
 		tr.Translation = p
+		tr.Rotation = reaction.rotate(rig, joint, tr.Rotation)
 		mat := attachmentPoseMatrix(tr, bind[joint])
 		draw(part, rl.MatrixMultiply(rl.MatrixTranslate(offset.X, offset.Y, offset.Z), mat))
 	}
@@ -227,6 +228,10 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 		shoulder := rl.Vector3Lerp(shoulders, pos(arm[0]), 1.26)
 		if rig.dead {
 			shoulder = rl.Vector3Lerp(shoulders, pos(arm[0]), 1.85)
+		}
+		if reaction.shoulders != (point3{}) {
+			relative := rl.Vector3Subtract(shoulder, shoulders)
+			shoulder = rl.Vector3Add(shoulders, rl.Vector3RotateByQuaternion(relative, reaction.lean))
 		}
 		if rig.ranger && i == 1 {
 			shoulder.Y -= bow.shoulderDrop

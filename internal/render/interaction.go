@@ -8,7 +8,7 @@ import (
 )
 
 func (r *Renderer) Interaction(s p.Snapshot, h p.PlayerState) p.ActionKind {
-	if s.Defeat || s.Victory || s.WaitingHost != 0 || h.Dead || h.StunnedUntil > frameTime(s) || h.Offer.Token != 0 || h.Relics != nil && h.Relics.Locked {
+	if s.Defeat || s.Victory || s.WaitingHost != 0 || h.Dead || h.StunnedUntil > frameTime(s) || h.Conditions.Until(p.Fear) > frameTime(s) || h.Offer.Token != 0 || h.Relics != nil && h.Relics.Locked {
 		return ""
 	}
 	if h.Relics != nil && h.Relics.OfferToken != 0 {
@@ -40,6 +40,11 @@ func (r *Renderer) interactionHint(s p.Snapshot, h p.PlayerState) {
 	if kind == "" {
 		return
 	}
+	a := motion.control("interaction."+string(kind), true, false, false).hover
+	hudFade(a, func() { drawInteractionHint(kind) })
+}
+
+func drawInteractionHint(kind p.ActionKind) {
 	x, y := int32(rl.GetScreenWidth()/2), int32(abilityPanel().Y)-49
 	label, accent := "Choose reward", rgb(0x7edbff)
 	if kind == p.ActionAwaken {

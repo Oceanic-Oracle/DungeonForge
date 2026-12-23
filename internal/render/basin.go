@@ -15,7 +15,7 @@ func surfaceQuad(a, b, c, d point3, col color.RGBA) {
 // Sample two drifting wave fields in local basin coordinates. A finite wave
 // packet reflects the falling drop, with the rim masking the reflection.
 func ichor(x, z, r, t, age float64) color.RGBA {
-	d := math.Hypot(x, z+.69)
+	d := math.Hypot(math.Abs(x)-.54, z+.34)
 	ripple := 0.
 	if age > 0 && age < 1.6 {
 		u := d - age*.91
@@ -27,79 +27,32 @@ func ichor(x, z, r, t, age float64) color.RGBA {
 	glow := math.Pow(.5+.5*math.Sin(t*1.4-x*2+z), 6)
 	mask := math.Min(1, (1-r)*4)
 	depth := math.Sin(r * math.Pi)
-	return color.RGBA{uint8(min(255, 20+mask*(21+depth*27+glow*54+shine*160+ripple*19))), uint8(12 + mask*(6+depth*7+shine*99+ripple*10)), uint8(30 + mask*(32+depth*29+glow*27+shine*68+ripple*22)), 255}
+	return color.RGBA{uint8(min(255, 85+mask*(63+depth*42+glow*63+shine*160+ripple*46))), uint8(4 + mask*(4+depth*7+shine*99+ripple*10)), uint8(21 + mask*(14+depth*12+glow*18+shine*86+ripple*16)), 255}
 }
-func drawBasin(pos protocol.Vec2, t float64, voxel, shadow bool) {
-	n, layers := 40, 13
+
+func drawIchor(pos protocol.Vec2, t float64, voxel bool) {
+	n, layers := 36, 10
 	if voxel {
-		n, layers = 10, 4
-	}
-	at := func(i int, r, h float32) point3 {
-		return rl.Vector3Add(worldPosition(pos, h), rl.Vector3Scale(radial(float64(i)*2*math.Pi/float64(n)), r))
-	}
-	lip := func(i int) float32 {
-		i %= n
-		if i == 3 || i == n-2 || i == n/2+3 {
-			return .776
-		}
-		if i == n/2 {
-			return 1.16
-		}
-		return .914 + float32(i*11%7)*.009
-	}
-	for i := 0; i < n; i++ {
-		j := i + 1
-		light := .5 + .5*math.Cos(float64(i)*2*math.Pi/float64(n)+1.85)
-		shade := uint32(float64(i*7%11)+light*33) * 0x010101
-		band := func(lo, r, h, s float32, c uint32) {
-			surfaceQuad(at(i, r, lo), at(j, r, lo), at(j, s, h), at(i, s, h), rgb(c+shade))
-		}
-		band(0, 1.19, .12, 1.18, 0x211e26)
-		band(.12, 1.18, .21, 1.04, 0x524953)
-		band(.21, 1.04, .23, .69, 0x372f38)
-		band(.23, .69, .43, .74, 0x1b171e)
-		band(.43, .74, .57, .97, 0x292430)
-		band(.57, .97, .61, 1.09, 0x635048)
-		band(.61, 1.09, .68, 1.1, 0x231e29)
-		a, b := at(i, 1.1, lip(i)), at(j, 1.1, lip(j))
-		c, d := at(j, .82, lip(j)-.04), at(i, .82, lip(i)-.04)
-		surfaceQuad(at(i, 1.1, .68), at(j, 1.1, .68), b, a, rgb(0x413946+shade))
-		surfaceQuad(a, b, c, d, rgb(0x5c535d+shade))
-		surfaceQuad(d, c, at(j, .82, .62), at(i, .82, .62), rgb(0x312438+shade))
-		if shadow {
-			continue
-		}
-		if i%4 == 0 {
-			mid := rl.Vector3Lerp(a, b, .5)
-			mid.Y = .694
-			rl.DrawCylinderEx(a, mid, .016, .026, 4, rgb(0xb88769))
-			rl.DrawCylinderEx(mid, b, .026, .016, 4, rgb(0xb88769))
-		} else if lip(i) < .8 {
-			k := rl.Vector3Lerp(d, b, .52)
-			rl.DrawCylinderEx(d, k, .023, .015, 4, ink)
-			rl.DrawCylinderEx(k, a, .015, .022, 4, ink)
-		}
-		if !voxel && i%3 != 0 {
-			rl.DrawCylinderEx(at(i, .81, .723), at(j, .81, .723), .012, .004, 4, rgb(0xa08295))
-		}
-	}
-	if shadow {
-		return
+		n, layers = 12, 4
 	}
 	age := math.Mod(t, 2.85) - .48
-	rl.DrawCylinderEx(at(n/2, .83, 1.08), at(n/2, .69, 1.08), .09, .049, 5, rgb(0x463847))
-	if age < 0 {
-		h := 1.08 - .37*float32(math.Pow(1+age/.48, 2))
-		rl.DrawCylinderEx(worldPosition(pos.Add(protocol.Vec2{Y: -.69}), h), at(n/2, .7, h+.13), .058, .009, 6, rgb(0xe598be))
+	at := func(i, k int) point3 {
+		return rl.Vector3Add(worldPosition(pos, .81), rl.Vector3Scale(radial(float64(i)*2*math.Pi/float64(n)), .85*float32(k)/float32(layers)))
 	}
 	for k := 1; k <= layers; k++ {
-		r := .822 * float32(k) / float32(layers)
-		inner := .822 * float32(k-1) / float32(layers)
 		for i := 0; i < n; i++ {
-			a, b := at(i, r, .708), at(i+1, r, .708)
+			a, b := at(i, k), at(i+1, k)
 			m := rl.Vector3Lerp(a, b, .5)
-			col := ichor(float64(m.X-pos.X), float64(m.Z-pos.Y), float64(k)/float64(layers), t, age)
-			surfaceQuad(a, b, at(i+1, inner, .708), at(i, inner, .708), col)
+			col := ichor(float64(m.X-pos.X), float64(m.Z-pos.Y), float64(k-1)/float64(layers), t, age)
+			surfaceQuad(a, b, at(i+1, k-1), at(i, k-1), col)
+		}
+	}
+	for _, sign := range []float32{-1, 1} {
+		mouth := worldPosition(pos.Add(protocol.Vec2{X: sign * .54, Y: -.34}), 1.47)
+		rl.DrawCylinderEx(mouth, rl.Vector3Add(mouth, v3(0, -.12, 0)), .057, .022, 6, rgb(0xb20d33))
+		if age < 0 {
+			tip := rl.Vector3Add(mouth, v3(0, -.12-.54*float32(math.Pow(1+age/.48, 2)), 0))
+			rl.DrawCylinderEx(tip, rl.Vector3Add(tip, v3(0, .13, 0)), .054, .009, 6, rgb(0xff3455))
 		}
 	}
 }

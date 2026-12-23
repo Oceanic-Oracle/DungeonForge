@@ -38,6 +38,8 @@ func (w *World) ApplyAction(id protocol.EntityID, action protocol.Action) error 
 	var err error
 	if w.Defeat || w.Victory || p.Dead {
 		err = fmt.Errorf("dead players cannot act")
+	} else if p.conditions.Active(protocol.Fear, w.Tick) {
+		err = fmt.Errorf("you are afraid")
 	} else if p.StunnedUntil > w.Time {
 		err = fmt.Errorf("you are stunned")
 	}
@@ -82,6 +84,9 @@ func (w *World) ApplyAction(id protocol.EntityID, action protocol.Action) error 
 }
 
 func (w *World) attack(p *Player) error {
+	if w.incapacitated(p) {
+		return fmt.Errorf("cannot attack")
+	}
 	if p.AttackCooldown > 0 {
 		return fmt.Errorf("basic attack is on cooldown")
 	}
@@ -101,7 +106,15 @@ func (w *World) attack(p *Player) error {
 	p.AttackHitDone = false
 	p.AttackDuration = definition.AttackCooldown
 	if p.Class == protocol.Guardian {
-		p.AttackDuration = .6
+		if w.Tick > p.swordDeadline {
+			p.swordStep = 0
+		}
+		p.swordStep = p.swordStep%3 + 1
+		step := config.SwordChain[p.swordStep-1]
+		p.swordDeadline = w.Tick + step.Ticks + 6*protocol.TickRate/5
+		p.AttackDuration = float32(step.Ticks) / protocol.TickRate
+		p.AttackCooldown = p.AttackDuration
+		damage *= step.Damage / definition.AttackDamage
 	}
 	p.AttackStateLeft = p.AttackDuration
 	p.AttackDamage = damage
@@ -114,7 +127,7 @@ func (w *World) dash(p *Player) error {
 		return fmt.Errorf("dash is on cooldown")
 	}
 	cleanse := p.Upgrades.Dash("Legendary") && (p.Class == protocol.Guardian || p.Class == protocol.Cleric)
-	if p.StunnedUntil > w.Time || (!cleanse && (p.SlowUntil > w.Time || p.RootedUntil > w.Time)) {
+	if w.incapacitated(p) || (!cleanse && (p.SlowUntil > w.Time || p.RootedUntil > w.Time)) {
 		return fmt.Errorf("cannot dash while slowed, rooted or stunned")
 	}
 	mana, cd := config.DashStats(p.Class, p.Upgrades)
@@ -133,7 +146,7 @@ func (w *World) dash(p *Player) error {
 		return fmt.Errorf("dash blocked")
 	}
 	if cleanse {
-		p.SlowUntil, p.RootedUntil = 0, 0
+		w.cleanseMovement(p)
 	}
 	w.applyDash(p, path)
 	w.passiveDash(p)
@@ -162,7 +175,7 @@ func (w *World) cast(p *Player, a protocol.Action) error {
 	if err != nil {
 		return err
 	}
-	if p.Dead || p.StunnedUntil > w.Time || w.Defeat || w.Victory {
+	if p.Dead || w.incapacitated(p) || p.conditions.Active(protocol.Silence, w.Tick) || w.Defeat || w.Victory {
 		return fmt.Errorf("cannot cast")
 	}
 	if p.Cooldowns[skill] > 0 {
@@ -202,7 +215,7 @@ func (w *World) cast(p *Player, a protocol.Action) error {
 		}
 		restored := w.healSpell(p, target, ability.Healing)
 		if ability.Cleanse {
-			target.RootedUntil, target.SlowUntil = 0, 0
+			w.cleanse(target)
 		}
 		if ability.Legendary && second != nil {
 			restored = max(restored, w.healSpell(p, second, ability.Healing/2))

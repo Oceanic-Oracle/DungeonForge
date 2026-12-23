@@ -341,14 +341,15 @@ func (s *StylizedScene) drawActorModelMotionTint(name string, id protocol.Entity
 			request.frame = pose.markFrame * float32(clip.FrameCount-1)
 		}
 		if name == "guardian" && pose.attackDuration > 0 && key == "sword_attack" {
-			t := progress
-			// Frame 24 of 49 is the first swing's contact pose.
-			request.frame = (min(t/.6, 1)*24 + max(0, t-.6)*25/.4) * float32(clip.FrameCount-1) / 49
-			if pose.guardianSwing > 1 && s.cryptActors[name] != nil {
-				// Both new arcs launch from the opening guard of Sword_Attack.
+			t := swordTempo(1 - pose.attackLeft/pose.attackDuration)
+			if rig := s.cryptActors[name]; rig != nil && pose.guardianSwing > 0 {
+				// All three arcs launch from the opening guard of Sword_Attack.
 				request.frame = 0
-				request.guardian = s.cryptActors[name]
+				request.guardian = rig
 				request.swing, request.progress = pose.guardianSwing, t
+			} else {
+				// Frame 24 of 49 is the fallback clip's contact pose.
+				request.frame = (min(t/.6, 1)*24 + max(0, t-.6)*25/.4) * float32(clip.FrameCount-1) / 49
 			}
 		}
 		if loop && (moving || name == "cleric" && clipName == "Idle") {

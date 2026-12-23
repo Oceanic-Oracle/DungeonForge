@@ -31,7 +31,7 @@ func (w *World) discoverFountain(room *dungeon.Room) {
 		}
 		w.Checkpoint = points[0]
 		revive := func(p *Player) {
-			if !p.Dead {
+			if !p.Dead || w.hasZombie(p) {
 				return
 			}
 			p.Dead = false
@@ -54,7 +54,7 @@ func (w *World) discoverFountain(room *dungeon.Room) {
 			p.RoomID = room.ID
 			p.Input.Move = protocol.Vec2{}
 			p.Velocity = protocol.Vec2{}
-			p.SlowUntil, p.RootedUntil, p.StunnedUntil = 0, 0, 0
+			p.resetConditions()
 			w.emit(protocol.Event{Kind: protocol.EventRespawn, PlayerID: p.ID, Text: p.Name + " revived at the fountain"})
 		}
 		for _, p := range w.sortedPlayers() {
@@ -189,7 +189,7 @@ func (w *World) waitingForReward() bool {
 
 func (w *World) ActivateFountain(id protocol.EntityID) error {
 	p := w.Players[id]
-	if p == nil || p.Dead || w.Defeat || w.Victory || w.inCombat() || p.StunnedUntil > w.Time {
+	if p == nil || p.Dead || w.Defeat || w.Victory || w.inCombat() || w.incapacitated(p) {
 		return fmt.Errorf("cannot use fountain")
 	}
 	if p.Offer.Token != 0 {
@@ -215,7 +215,7 @@ func validSlot(s protocol.AbilitySlot) bool {
 
 func (w *World) ChooseUpgrade(id protocol.EntityID, action protocol.Action) error {
 	p := w.Players[id]
-	if p == nil || p.Dead || p.StunnedUntil > w.Time || w.Defeat || w.Victory || w.inCombat() || action.OfferToken == 0 || action.OfferToken != p.Offer.Token || p.Used[p.Offer.Fountain] || action.Choice < 1 || action.Choice > 3 {
+	if p == nil || p.Dead || w.incapacitated(p) || w.Defeat || w.Victory || w.inCombat() || action.OfferToken == 0 || action.OfferToken != p.Offer.Token || p.Used[p.Offer.Fountain] || action.Choice < 1 || action.Choice > 3 {
 		return fmt.Errorf("invalid fountain choice")
 	}
 	reward := p.Offer.Choices[action.Choice-1]

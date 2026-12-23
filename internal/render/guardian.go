@@ -7,7 +7,7 @@ import (
 )
 
 var skillUpgrades = map[protocol.SkillID]map[string]string{
-	protocol.Heal:      {"Common": "+10 HP to primary heal", "Rare": "+3 m healing range", "Epic": "Remove nets and slows from the primary target.", "Legendary": "Heal a second injured hero for 50%."},
+	protocol.Heal:      {"Common": "+10 HP to primary heal", "Rare": "+3 m healing range", "Epic": "Remove control and weakness from the primary target.", "Legendary": "Heal a second injured hero for 50%."},
 	protocol.HolyFire:  {"Common": "+10 direct damage", "Rare": "-5 mana cost", "Epic": "+2 s burning", "Legendary": "Ignite other foes within 3 m on impact."},
 	protocol.Wave:      {"Common": "+10 wave damage", "Rare": "+1 m radius", "Epic": "-3 s cooldown", "Legendary": "Stun foes hit for 1.5 s."},
 	protocol.Sanctuary: {"Common": "+2 HP per pulse", "Rare": "+1 m radius", "Epic": "+2 s duration", "Legendary": "On cast, grant 15 mana and Aegis for 2 s."},
@@ -16,7 +16,7 @@ var skillUpgrades = map[protocol.SkillID]map[string]string{
 	protocol.Rain:      {"Common": "-5 mana cost", "Rare": "+1 m radius", "Epic": "+1 s duration (10 volleys)", "Legendary": "Triple damage on the final volley."},
 	protocol.Hunters:   {"Common": "+15 HP per archer", "Rare": "+3 s duration", "Epic": "Archers deal 70% of base damage.", "Legendary": "Summon a third archer."},
 	protocol.Cleave:    {"Common": "+20% damage", "Rare": "+1 m radius", "Epic": "Hit 2+ enemies to regain 10 mana once per cast.", "Legendary": "Strike in a full circle."},
-	protocol.Aegis:     {"Common": "-5 mana cost", "Rare": "+2 m radius", "Epic": "+1 s duration", "Legendary": "Remove nets and slows from everyone shielded on cast."},
+	protocol.Aegis:     {"Common": "-5 mana cost", "Rare": "+2 m radius", "Epic": "+1 s duration", "Legendary": "Remove control and weakness from everyone shielded on cast."},
 	protocol.Shout:     {"Common": "-2 s cooldown", "Rare": "+1 m radius", "Epic": "+0.5 s stun", "Legendary": "Allies in range also gain 30% speed for 4 s."},
 	protocol.Avatar:    {"Common": "-10 mana cost", "Rare": "+20 temporary HP", "Epic": "+2 s duration", "Legendary": "Direct sword kills add 1 s each, up to 5 s per cast."},
 }
@@ -35,7 +35,7 @@ func skillEffect(id protocol.SkillID, a config.Ability) string {
 			effect += fmt.Sprintf(Text(" Within %g m: %g burn damage."), a.Radius, a.Duration*config.BurnDamage)
 		}
 	case protocol.Wave:
-		effect = fmt.Sprintf(Text("%g m, %g damage. Interrupt, push 3 m, remove nets and slows."), a.Radius, a.Damage)
+		effect = fmt.Sprintf(Text("%g m, %g damage. Interrupt, push 3 m, remove control and weakness."), a.Radius, a.Damage)
 	case protocol.Sanctuary:
 		effect = fmt.Sprintf(Text("%g m for %g s. +%g HP/s, %g damage/s, 35%% protection, control immunity."), a.Radius, a.Duration, a.Healing, a.Damage)
 	case protocol.PowerShot:
@@ -62,7 +62,7 @@ func skillEffect(id protocol.SkillID, a config.Ability) string {
 	case protocol.Shout:
 		effect = fmt.Sprintf(Text("Interrupt, stun %g s and taunt 5 s within %g m. Gain 30%% speed for %g s."), a.Stun, a.Radius, a.Duration)
 	case protocol.Avatar:
-		effect = fmt.Sprintf(Text("%g s of +50%% basic damage, +40%% reach, control immunity and %g temporary HP."), a.Duration, a.TemporaryHP)
+		effect = fmt.Sprintf(Text("%g s of +50%% basic damage, +40%% reach, immunity to new debuffs and %g temporary HP."), a.Duration, a.TemporaryHP)
 	default:
 		return Text(a.Effect)
 	}

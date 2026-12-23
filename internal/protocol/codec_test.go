@@ -2,8 +2,72 @@ package protocol
 
 import (
 	"bytes"
+	"encoding/gob"
 	"testing"
 )
+
+func TestAwakeningChargeCompatibility(t *testing.T) {
+	type legacy struct {
+		Current Passive
+		Used    [3]RoomID
+		Offer   AwakeningChoice
+		Options [3]Passive
+	}
+	transfer := func(from, to any) {
+		t.Helper()
+		var b bytes.Buffer
+		if err := gob.NewEncoder(&b).Encode(from); err != nil {
+			t.Fatal(err)
+		}
+		if err := gob.NewDecoder(&b).Decode(to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := Awakening{Current: Passive{ID: "rhythm", Level: 2}, Charges: 2, ChargeLimit: 3}
+	var old legacy
+	transfer(want, &old)
+	var got Awakening
+	transfer(old, &got)
+	if got.Current != want.Current || got.ChargeLimit != 0 || got.Charges != 0 {
+		t.Fatal(got)
+	}
+	transfer(want, &got)
+	if got != want {
+		t.Fatal(got)
+	}
+}
+
+func TestIncomingHitCompatibility(t *testing.T) {
+	type oldHit struct {
+		Sword        *SwordContact
+		Low          bool
+		ID, TargetID EntityID
+		Position     Vec2
+		Damage       float32
+		Tick         uint64
+		Heavy        bool
+	}
+	want := HitEffect{ID: 12, TargetID: 2, Tick: 501, Damage: 32, Heavy: true, Absorbed: 3, Incoming: Vec2{Y: 1}}
+	var b bytes.Buffer
+	if err := gob.NewEncoder(&b).Encode(want); err != nil {
+		t.Fatal(err)
+	}
+	var old oldHit
+	if err := gob.NewDecoder(&b).Decode(&old); err != nil {
+		t.Fatal(err)
+	}
+	if err := gob.NewEncoder(&b).Encode(old); err != nil {
+		t.Fatal(err)
+	}
+	var got HitEffect
+	if err := gob.NewDecoder(&b).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	want.Incoming, want.Absorbed = Vec2{}, 0
+	if got != want {
+		t.Fatal(got)
+	}
+}
 
 func TestMessageRoundTrip(t *testing.T) {
 	want := Message{Kind: MessageAction, Action: &Action{Sequence: 42, Kind: ActionAbility, Slot: SlotQ}}

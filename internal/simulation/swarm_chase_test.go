@@ -296,11 +296,14 @@ func measureWaves(t *testing.T, seed int64, layout dungeon.Layout, party []proto
 // Feed real attack snapshots into the client clock. Count repeats only between
 // the first and last moving server ticks, excluding the stationary windup.
 func TestSwarmNetworkMotion(t *testing.T) {
-	for _, kind := range []protocol.EnemyKind{protocol.BoneRat, protocol.ExplodingSkull} {
+	for _, trial := range []struct {
+		kind     protocol.EnemyKind
+		distance float32
+	}{{protocol.BoneRat, 1}, {protocol.BoneRat, 2.1}, {protocol.ExplodingSkull, 2.1}} {
 		for _, fps := range []int{30, 60} {
-			w, p, e := swarmFight(t, kind)
-			p.Position.X = 2.1
-			if kind == protocol.BoneRat {
+			w, p, e := swarmFight(t, trial.kind)
+			p.Position.X = trial.distance
+			if trial.kind == protocol.BoneRat {
 				p.Input.Move.X = 1
 			}
 			interp := view.NewInterpolator()
@@ -336,7 +339,10 @@ func TestSwarmNetworkMotion(t *testing.T) {
 					last, held = state.Position, e.Position
 				}
 			}
-			t.Log(kind, fps, frames, oldRepeats, repeats)
+			t.Log(trial.kind, trial.distance, fps, frames, oldRepeats, repeats)
+			if trial.distance == 1 && frames != config.RatShortFlightTicks*per {
+				t.Fatal("short flight duration", frames)
+			}
 			if frames == 0 || repeats > 0 {
 				t.Fatal("stalled flight")
 			}

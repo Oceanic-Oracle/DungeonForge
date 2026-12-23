@@ -79,7 +79,7 @@ func (s *StylizedScene) RenderShadows(snapshot protocol.Snapshot, target rl.Vect
 		}
 	}
 	if snapshot.Curse.Open && s.visible(snapshot.Curse.Position, 2, target) {
-		drawBasin(snapshot.Curse.Position, 0, false, true)
+		geometry.drawCursedBasin(snapshot.Curse.Position, s)
 	}
 	for _, fountain := range snapshot.Fountains {
 		if s.dungeon.Lit(fountain.Position) && s.visible(fountain.Position, 2, target) {
@@ -93,14 +93,25 @@ func (s *StylizedScene) RenderShadows(snapshot protocol.Snapshot, target rl.Vect
 		if enemy.Kind == protocol.Morgrave || enemy.Kind == protocol.SummonAltar {
 			drawKing(geometry, enemy, snapshot, s)
 		} else if enemy.Kind == protocol.BoneRat || enemy.Kind == protocol.ExplodingSkull {
-			if !enemy.Dead {
+			if !enemy.Dead || enemy.Kind == protocol.BoneRat {
 				drawSwarm(geometry, enemy, swarmTime(snapshot), s)
 			}
+		} else if enemy.Kind == protocol.Spirit {
+			if !enemy.Dead && enemy.State != "veil" {
+				drawSpirit(geometry, enemy, swarmTime(snapshot), s)
+			}
+		} else if enemy.Kind == protocol.Spearman {
+			drawSpearman(geometry, enemy, swarmTime(snapshot), s)
+		} else if enemy.Kind == protocol.Ghoul || enemy.Kind == protocol.Zombie {
+			drawUndead(geometry, enemy, swarmTime(snapshot), s)
 		} else {
 			s.DrawEnemy(enemy, snapshot)
 		}
 	}
 	for _, player := range snapshot.Players {
+		if player.Dead && transformed(snapshot, player.ID) {
+			continue
+		}
 		if s.visible(player.Position, 1, target) {
 			s.DrawPlayer(player, snapshot.Tick)
 		}

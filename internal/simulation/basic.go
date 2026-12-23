@@ -12,10 +12,14 @@ func advance(count *int, period int) bool {
 }
 
 func (w *World) swing(p *Player, damage float32) {
+	minDot := float32(.25)
+	if p.swordStep != 0 {
+		minDot = config.SwordChain[p.swordStep-1].MinDot
+	}
 	var targets []*Enemy
 	for _, e := range w.Enemies {
 		offset := e.Position.Sub(p.Position)
-		if !e.Dead && offset.Length() <= p.AttackRange+e.Radius && offset.Normalize().Dot(p.AttackAim) > .25 && w.Dungeon.LineClear(p.Position, e.Position) {
+		if e.targetable() && offset.Length() <= p.AttackRange+e.Radius && offset.Normalize().Dot(p.AttackAim) >= minDot && w.Dungeon.LineClear(p.Position, e.Position) {
 			targets = append(targets, e)
 		}
 	}
@@ -27,7 +31,11 @@ func (w *World) swing(p *Player, damage float32) {
 	}
 	bonus := w.swingBonus(p, len(targets))
 	for _, e := range targets {
+		first := len(w.HitEffects)
 		w.damageEnemy(e, basicDamage(e, damage, p.bonus(protocol.Feather)+bonus, p.bonus(protocol.Fang), p.bonus(protocol.HunterTip)), p.ID)
+		if len(w.HitEffects) > first {
+			w.HitEffects[first].Sword = &protocol.SwordContact{Owner: p.ID, Step: p.swordStep, Direction: p.AttackAim, Kill: e.Dead}
+		}
 		if e.Dead && p.AvatarUntil > w.Time && p.AvatarExtensions < config.AvatarExtensionLimit && p.Upgrades[protocol.Upgrade{Ability: protocol.Avatar, Rarity: "Legendary"}] {
 			p.AvatarUntil++
 			p.AvatarExtensions++
@@ -53,14 +61,14 @@ func (w *World) swordWave(p *Player) {
 		delta := e.Position.Sub(p.Position)
 		along := delta.Dot(p.AttackAim)
 		side := delta.Dot(p.AttackAim.Perp())
-		if !e.Dead && along >= 0 && along <= length && side >= -config.SwordWaveRadius && side <= config.SwordWaveRadius && w.Dungeon.LineClear(p.Position, e.Position) {
+		if e.targetable() && along >= 0 && along <= length && side >= -config.SwordWaveRadius && side <= config.SwordWaveRadius && w.Dungeon.LineClear(p.Position, e.Position) {
 			w.damageEnemy(e, config.SwordWaveDamage, p.ID)
 		}
 	}
 }
 
 func (w *World) basicBeam(from, to protocol.Vec2, radius float32) {
-	w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: protocol.BasicAttack, Path: []protocol.Vec2{from, to}, Radius: radius, Until: w.Time + .35}})
+	w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: protocol.BasicAttack, Path: []protocol.Vec2{from, to}, Radius: radius, Until: w.Time + config.BasicBeamSeconds}})
 }
 
 func (w *World) basicHeal(p *Player, hp float32) {
@@ -86,7 +94,7 @@ func (w *World) boltHit(p *Player, first *Enemy) {
 	}
 	var targets []*Enemy
 	for _, e := range w.Enemies {
-		if e != first && !e.Dead && first.Position.Distance(e.Position) <= config.BoltChainRange && w.Dungeon.LineClear(first.Position, e.Position) {
+		if e != first && e.targetable() && first.Position.Distance(e.Position) <= config.BoltChainRange && w.Dungeon.LineClear(first.Position, e.Position) {
 			targets = append(targets, e)
 		}
 	}

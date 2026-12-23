@@ -3,6 +3,7 @@ package render
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -38,6 +39,7 @@ func TestGraphicsRoundTrip(t *testing.T) {
 	}
 	frame := func(name string) []byte {
 		snap, local, choosing := rewardScene(snap, 1)
+		snap = r.effects.prepareSwords(snap)
 		r.effects.update(snap)
 		r.effects.fire = &r.flames
 		if r.stylized != nil {
@@ -57,9 +59,6 @@ func TestGraphicsRoundTrip(t *testing.T) {
 			}
 		}
 		rl.BeginDrawing()
-		if choosing {
-			r.backdrop.begin()
-		}
 		rl.ClearBackground(rl.Black)
 		rl.BeginMode3D(r.camera)
 		r.drawDungeon(snap)
@@ -71,13 +70,13 @@ func TestGraphicsRoundTrip(t *testing.T) {
 		r.drawEntities(snap)
 		r.drawSkills(snap)
 		r.fires(snap)
+		r.drawHitEffects3D(snap)
 		rl.EndMode3D()
 		if len(snap.Enemies) > 0 && snap.Enemies[0].Trait != "" {
 			r.drawHealthBars(snap)
 			rl.DrawRenderBatchActive()
 		}
 		if choosing {
-			r.backdrop.end()
 			r.drawUpgrade(local)
 			rl.DrawRenderBatchActive()
 		}
@@ -86,7 +85,7 @@ func TestGraphicsRoundTrip(t *testing.T) {
 			rl.DrawRenderBatchActive()
 		}
 		im := captureFramebuffer()
-		if dir := os.Getenv("DUNGEONFORGE_SCREENSHOTS"); dir != "" {
+		if dir := os.Getenv("DUNGEONFORGE_SCREENSHOTS"); dir != "" && name != "" {
 			if err := os.MkdirAll(dir, 0755); err != nil {
 				t.Error(err)
 			} else if !rl.ExportImage(*im, filepath.Join(dir, name+".png")) {
@@ -203,9 +202,19 @@ func TestGraphicsRoundTrip(t *testing.T) {
 			t.Error("trail visible after expiry")
 		}
 		for _, radius := range []float32{0, .6} {
-			snap.Areas = []protocol.Area{{Skill: protocol.BasicAttack, Until: .15, Radius: radius, Path: []protocol.Vec2{{X: -2}, {X: 2}}}}
-			if bytes.Equal(clearFrame, frame(fmt.Sprintf("attack-%s-%.1f", r.Mode(), radius))) {
+			snap.Areas = []protocol.Area{{Skill: protocol.BasicAttack, Until: frameTime(snap) + .15, Radius: radius, Path: []protocol.Vec2{{X: -2}, {X: 2}}}}
+			attack := frame(fmt.Sprintf("attack-%s-%.1f", r.Mode(), radius))
+			if bytes.Equal(clearFrame, attack) {
 				t.Error("basic attack effect not visible", r.Mode(), radius)
+			}
+			if radius > 0 {
+				if !bytes.Equal(attack, frame("wave-repeat-"+string(r.Mode()))) {
+					t.Error("wave changed on repeated snapshot", r.Mode())
+				}
+				snap.Areas[0].Until = frameTime(snap)
+				if !bytes.Equal(clearFrame, frame("wave-expired-"+string(r.Mode()))) {
+					t.Error("expired wave still visible", r.Mode())
+				}
 			}
 		}
 		snap.Tick = 4
@@ -357,27 +366,19 @@ func TestGraphicsRoundTrip(t *testing.T) {
 	}
 	frame("swing")
 	for i := range snap.Players {
+		snap.Players[i].SwordStep = uint8(i + 1)
+		snap.Players[i].ID += 1000
+		snap.Players[i].AttackStateLeft = .24
+	}
+	frame("sword-contact")
+	for i := range snap.Players {
 		snap.Players[i].AttackStateLeft = .01
 	}
 	frame("recovery")
-	for i := range snap.Players {
-		snap.Players[i].AttackStateLeft = .6
-	}
-	frame("return-start")
-	r.stylized.time += .36
-	frame("sweep-contact")
-	for i := range snap.Players {
-		snap.Players[i].AttackStateLeft = .01
-	}
-	frame("sweep-end")
-	for i := range snap.Players {
-		snap.Players[i].AttackStateLeft = .6
-	}
-	frame("overhead-start")
-	r.stylized.time += .22
-	frame("overhead-windup")
-	r.stylized.time += .14
-	frame("overhead-contact")
+	guardianSwingFrames(t, r, &snap, enemies[0], frame)
+	swordContactFrames(t, r, &snap, frame)
+	snap.Enemies = nil
+	r.camera = runCamera
 	snap.Players = party
 	cam := r.camera
 	r.camera.Position = v3(4.5, 12, 10)
@@ -814,5 +815,133 @@ func TestGraphicsRoundTrip(t *testing.T) {
 			t.Fatal("missing side gate", name)
 		}
 		r.ToggleMode("")
+	}
+}
+
+func guardianSwingFrames(t *testing.T, r *Renderer, snap *protocol.Snapshot, enemy protocol.EnemyState, frame func(string) []byte) {
+	t.Helper()
+	for range 2 {
+		for _, speed := range []float32{0, 1} {
+			for _, distance := range []string{"near", "edge"} {
+				snap.Enemies = nil
+				for i := range snap.Players {
+					p := &snap.Players[i]
+					p.ID += 10
+					p.Position.X = float32(i-1)*3.6 - .85
+					p.Velocity.Y = speed
+					p.AttackDuration = float32(config.SwordChain[i].Ticks) / protocol.TickRate
+					e := enemy
+					e.ID += protocol.EntityID(i)
+					e.Position = p.Position
+					if distance == "near" {
+						e.Position.Y += .70
+						e.Position.X += .48
+					} else {
+						// Place each target just inside its step's sector.
+						angle := math.Acos(float64(config.SwordChain[i].MinDot)) - .01
+						radius := config.Classes[protocol.Guardian].AttackRange
+						e.Position.X += radius * float32(math.Sin(angle))
+						e.Position.Y += radius * float32(math.Cos(angle))
+					}
+					snap.Enemies = append(snap.Enemies, e)
+				}
+				previousPercent := 0
+				for _, percent := range []int{0, 40, 52, 54, 60, 66, 68, 76, 96} {
+					if r.stylized != nil {
+						// All three steps are displayed side by side at equal phase.
+						r.stylized.time += .006 * float32(percent-previousPercent)
+						previousPercent = percent
+					}
+					for i := range snap.Players {
+						p := &snap.Players[i]
+						p.AttackStateLeft = p.AttackDuration * float32(100-percent) / 100
+					}
+					for _, camera := range []struct {
+						name string
+						pos  point3
+						fovy float32
+					}{{"front", v3(-.6, 2, 5.5), 43}, {"top", v3(-.6, 11, .01), 26}} {
+						r.camera.Position = camera.pos
+						r.camera.Target = v3(-.6, 1, 0)
+						r.camera.Fovy = camera.fovy
+						frame(fmt.Sprintf("sword-%s-%s-%g-%s-%02d", r.Mode(), camera.name, speed, distance, percent))
+					}
+					if distance == "edge" && percent >= 52 && percent <= 68 {
+						checkGuardianTips(t, r, snap.Players, percent)
+					}
+				}
+			}
+		}
+		// Keep one actor across consecutive attacks, with no idle snapshot.
+		saved := *snap
+		hero := snap.Players[0]
+		hero.Position = protocol.Vec2{}
+		hero.ID += 100
+		hero.AvatarStart, hero.AvatarUntil = 1, 10
+		snap.Tick = 30
+		snap.Players = []protocol.PlayerState{hero}
+		snap.Enemies = nil
+		r.camera.Position = v3(0, 7, .01)
+		r.camera.Target = v3(0, 0, 0)
+		r.camera.Fovy = 62
+		for i, aim := range []protocol.Vec2{{Y: 1}, {X: 1}, {Y: -1}} {
+			p := &snap.Players[0]
+			p.SwordStep, p.Aim = uint8(i+1), aim
+			p.AttackDuration = float32(config.SwordChain[i].Ticks) / protocol.TickRate
+			p.AttackStateLeft = p.AttackDuration
+			frame(fmt.Sprintf("avatar-%s-%d-start", r.Mode(), i+1))
+			if r.stylized != nil {
+				r.stylized.time += .6 * p.AttackDuration
+			}
+			p.AttackStateLeft = .4 * p.AttackDuration
+			snap.Tick += uint64(math.Ceil(float64(config.SwordChain[i].Ticks) * .6))
+			frame(fmt.Sprintf("avatar-%s-%d-contact", r.Mode(), i+1))
+			if r.stylized != nil {
+				r.stylized.time += .4 * p.AttackDuration
+			}
+			snap.Tick += uint64(math.Floor(float64(config.SwordChain[i].Ticks) * .4))
+			p.AttackStateLeft = .01
+			frame(fmt.Sprintf("avatar-%s-%d-end", r.Mode(), i+1))
+		}
+		*snap = saved
+		r.ToggleMode("")
+	}
+}
+
+// Measure from the rendered grip, including the rig's scale and torso lift.
+// The server resolves the entire cone once, as the tip crosses its centre.
+func checkGuardianTips(t *testing.T, r *Renderer, players []protocol.PlayerState, percent int) {
+	t.Helper()
+	for _, p := range players {
+		var tip point3
+		if s := r.stylized; s != nil {
+			rig := s.cryptActors["guardian"]
+			pose := s.actorPoses[p.ID].last
+			grip := pose[rig.grip]
+			lift := rl.Vector3Scale(rl.Vector3Subtract(pose[rig.head].Translation, pose[rig.hip].Translation), .151)
+			grip.Translation = rl.Vector3Add(rl.Vector3Scale(grip.Translation, s.placements["guardian"].scale.Y), lift)
+			tip = rl.Vector3Transform(v3(0, 1.139, 0), socketMatrix(grip, v3(0, 0, 1), math.Pi/2))
+		} else {
+			hand, axis, _ := swordArc(p.SwordStep, swordTempo(float32(percent)/100)).voxelSwordPose(0)
+			tip = rl.Vector3Add(hand, rl.Vector3Scale(axis, 1.25))
+		}
+		if percent == 52 || percent == 68 {
+			sign := float32(1)
+			if percent == 52 {
+				sign = -1
+			}
+			if p.SwordStep == 2 {
+				sign = -sign
+			}
+			if tip.X*sign < 1.25 || (p.SwordStep == 3 && (tip.Y < 1.05 || tip.Y > 1.5)) {
+				t.Errorf("%s step %d at %d%%: unexpected tip %v", r.Mode(), p.SwordStep, percent, tip)
+			}
+		}
+		if p.Velocity.Y == 0 {
+			t.Logf("%s step=%d %d%% tip=(%.2f %.2f %.2f)", r.Mode(), p.SwordStep, percent, tip.X, tip.Y, tip.Z)
+		}
+		if percent == 60 && (math.Abs(float64(tip.X)) > .22 || tip.Z < 1.95 || tip.Z > 2.42) {
+			t.Errorf("step %d contact off centre %v", p.SwordStep, tip)
+		}
 	}
 }

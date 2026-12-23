@@ -77,10 +77,13 @@ func (s *StylizedScene) updateParticles(dt float32, target rl.Vector3) {
 
 func (s *StylizedScene) registerHitParticles(snapshot protocol.Snapshot) {
 	for _, hit := range snapshot.Hits {
-		if hit.ID <= s.lastHitID {
+		if hit.Sword != nil || hit.ID <= s.lastHitID {
 			continue
 		}
 		s.lastHitID = hit.ID
+		if _, player := LocalPlayer(snapshot, hit.TargetID); player {
+			continue // Player sparks are shared between the two renderers.
+		}
 		tint := color.RGBA{R: 250, G: 220, B: 155, A: 240}
 		if hit.Heavy {
 			tint = color.RGBA{R: 255, G: 125, B: 45, A: 245}
@@ -112,6 +115,9 @@ func (s *StylizedScene) DrawParticles() {
 
 func (s *StylizedScene) DrawHitAccents(snapshot protocol.Snapshot) {
 	for _, hit := range snapshot.Hits {
+		if hit.Sword != nil {
+			continue
+		}
 		age := float32(snapshot.Tick-hit.Tick) / 30
 		if age < 0 || age > .32 {
 			continue
@@ -119,6 +125,9 @@ func (s *StylizedScene) DrawHitAccents(snapshot protocol.Snapshot) {
 		tint := color.RGBA{R: 255, G: 205, B: 125, A: uint8(190 * (1 - age/.32))}
 		if hit.Heavy {
 			tint = color.RGBA{R: 255, G: 115, B: 45, A: uint8(220 * (1 - age/.32))}
+		}
+		if fullyAbsorbed(hit) {
+			tint = rl.Fade(absorbTint, 1-age/.32)
 		}
 		rl.DrawCircle3D(worldPosition(hit.Position, .09), .25+age*2.8, rl.Vector3{X: 1}, 90, tint)
 	}

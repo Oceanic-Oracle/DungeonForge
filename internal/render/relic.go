@@ -139,17 +139,24 @@ func (m *Menu) drawRelics(hero p.PlayerState, x, y, width int32, send func(p.Act
 	card := func(k p.Relic, slot int, bx, by, w, h int32) {
 		target := swapping && k != chainsIcon && (slot > 0) != fromSlot
 		enabled := !m.relicPending && (target || !swapping && k != 0)
+		id := fmt.Sprint("relic.", slot, ".", k)
+		lift := motion.lift(id)
+		by -= lift
+		h += lift
 		hot := enabled && over(bx, by, w, h)
+		style := buttonStyle(id, hot, false)
 		active := k != 0 && k == m.focusRelic || slot > 0 && slot == m.relicSlot
 		edge := uiBronze
 		if target {
 			edge = rgb(0x82c9bf)
 		}
-		if hot || active {
+		edge = uiMix(edge, gold, style.hover)
+		if active {
 			edge = gold
 		}
 		panel(bx, by, w, h, edge)
-		if hot || active {
+		style.gleam(bx, by, w, h)
+		if active {
 			rl.DrawRectangle(bx+2, by+2, w-4, h-4, rl.Fade(gold, .14))
 		}
 		if hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft) {
@@ -194,10 +201,10 @@ func (m *Menu) drawRelics(hero p.PlayerState, x, y, width int32, send func(p.Act
 	}
 	last := max(0, (len(r.History)-1)/3)
 	m.relicPage = min(m.relicPage, last)
-	if m.relicPage > 0 && button(x+10, y+271, 36, 26, "<", false) {
+	if m.relicPage > 0 && button("relic.prev", x+10, y+271, 36, 26, "<", false) {
 		m.relicPage--
 	}
-	if m.relicPage < last && button(x+left-46, y+271, 36, 26, ">", false) {
+	if m.relicPage < last && button("relic.next", x+left-46, y+271, 36, 26, ">", false) {
 		m.relicPage++
 	}
 	rewardLine(fmt.Sprintf("%s   %d/%d", Text("Reward history"), m.relicPage+1, last+1), cx, y+275, left-100, 16, gold)
@@ -262,7 +269,7 @@ func (m *Menu) drawRelics(hero p.PlayerState, x, y, width int32, send func(p.Act
 		if right {
 			bx += half + 10
 		}
-		return action(bx, y+360, half, 42, Text(name), !right, true)
+		return action("relic."+name, bx, y+360, half, 42, Text(name), !right, true)
 	}
 	confirm := func(a p.Action) {
 		if btn(true, "Cancel") {

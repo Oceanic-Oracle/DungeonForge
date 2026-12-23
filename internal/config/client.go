@@ -8,17 +8,19 @@ import (
 )
 
 type ClientSettings struct {
-	Language   string `json:"language"`
-	Fullscreen bool   `json:"fullscreen"`
-	FPS        int    `json:"fps"`
-	Renderer   string `json:"renderer"`
-	Debug      bool   `json:"debug"`
-	Assets     string `json:"assets"`
-	Server     string `json:"server"`
+	EffectsVolume int    `json:"effects_volume"`
+	ReducedMotion bool   `json:"reduced_motion"`
+	Language      string `json:"language"`
+	Fullscreen    bool   `json:"fullscreen"`
+	FPS           int    `json:"fps"`
+	Renderer      string `json:"renderer"`
+	Debug         bool   `json:"debug"`
+	Assets        string `json:"assets"`
+	Server        string `json:"server"`
 }
 
 func DefaultClientSettings() ClientSettings {
-	return ClientSettings{Language: "ru", Fullscreen: true, FPS: 60, Renderer: "3d", Assets: "assets/stylized", Server: "127.0.0.1:7777"}
+	return ClientSettings{EffectsVolume: 100, Language: "ru", Fullscreen: true, FPS: 60, Renderer: "3d", Assets: "assets/stylized", Server: "127.0.0.1:7777"}
 }
 
 func LoadClientSettings(path string) (ClientSettings, error) {
@@ -33,6 +35,7 @@ func LoadClientSettings(path string) (ClientSettings, error) {
 	if err := json.Unmarshal(data, &settings); err != nil {
 		return DefaultClientSettings(), fmt.Errorf("parse %s: %w", path, err)
 	}
+	settings.EffectsVolume = min(100, max(0, settings.EffectsVolume))
 	if settings.Renderer != "voxel" && settings.Renderer != "3d" {
 		return DefaultClientSettings(), fmt.Errorf("%s: renderer must be voxel or 3d", path)
 	}

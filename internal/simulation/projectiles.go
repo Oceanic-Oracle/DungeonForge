@@ -75,7 +75,7 @@ func (w *World) advanceNet(p *Projectile, dt float32) {
 		}
 	}
 	if caught != nil {
-		w.applySlowToPlayer(caught, 1.5, true)
+		w.applyCondition(caught, protocol.Root, p.OwnerID, 45)
 	}
 }
 
@@ -94,6 +94,7 @@ func (w *World) updateProjectiles(dt float32) {
 			delete(w.Projectiles, id)
 			continue
 		}
+		w.guideSpiritOrb(p)
 		next := p.Position.Add(p.Velocity.Mul(dt))
 		blocked := !w.Dungeon.LineClear(p.Position, next)
 		if blocked {
@@ -109,7 +110,7 @@ func (w *World) updateProjectiles(dt float32) {
 				if player.Dead || !combat.SegmentCircle(p.Position, next, player.Position, p.Radius+.55) {
 					continue
 				}
-				w.enemyHit(p.OwnerID, player, p.Damage*(1-player.bonus(protocol.Cloak)))
+				w.enemyHitAlong(p.OwnerID, player, p.Damage*(1-player.bonus(protocol.Cloak)), p.Velocity)
 				hit = true
 				break
 			}
@@ -145,7 +146,7 @@ func (w *World) updateProjectiles(dt float32) {
 						center := enemy.Position
 						w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: protocol.PowerShot, Center: center, Radius: p.SplashRadius, Until: w.Time + .35}})
 						for _, other := range w.Enemies {
-							if other != enemy && !other.Dead && other.Position.Distance(center) <= p.SplashRadius && w.Dungeon.LineClear(center, other.Position) {
+							if other != enemy && other.targetable() && other.Position.Distance(center) <= p.SplashRadius && w.Dungeon.LineClear(center, other.Position) {
 								w.damageEnemy(other, p.SplashDamage, p.OwnerID)
 							}
 						}
@@ -155,7 +156,7 @@ func (w *World) updateProjectiles(dt float32) {
 						}
 					}
 					if !enemy.immovable() {
-						enemy.Position = w.Dungeon.Move(enemy.Position, p.Velocity.Normalize().Mul(.9), enemy.Radius)
+						enemy.Position = w.moveEnemy(enemy, p.Velocity.Normalize().Mul(.9))
 					}
 				case protocol.FireBolt:
 					w.ignite(p, enemy)
@@ -179,7 +180,7 @@ func (w *World) ignite(p *Projectile, primary *Enemy) {
 		w.Areas = append(w.Areas, zone{Area: impact})
 	}
 	for _, e := range w.Enemies {
-		if e.Dead || (e != primary && (p.SplashRadius == 0 || !w.insideArea(impact, e.Position))) {
+		if !e.targetable() || (e != primary && (p.SplashRadius == 0 || !w.insideArea(impact, e.Position))) {
 			continue
 		}
 		e.Burner, e.BurnRemaining = p.OwnerID, p.BurnCount
@@ -209,7 +210,7 @@ func (w *World) firstContact(p *Projectile, end protocol.Vec2) *Enemy {
 	best := d.Length()
 	var first *Enemy
 	for _, e := range w.Enemies {
-		if e.Dead || e == p.FirstHit {
+		if !e.targetable() || e == p.FirstHit {
 			continue
 		}
 		offset := e.Position.Sub(p.Position)
@@ -247,7 +248,7 @@ func (w *World) updateTraps(dt float32) {
 		if t.Hostile {
 			for _, p := range w.targets() {
 				if !p.Dead && p.Position.Distance(t.Position) < 1 {
-					w.applySlowToPlayer(p, 2.5, false)
+					w.applyCondition(p, protocol.Slow, t.OwnerID, 75)
 					triggered = true
 					break
 				}
@@ -255,14 +256,14 @@ func (w *World) updateTraps(dt float32) {
 		} else {
 			var first *Enemy
 			for _, e := range w.Enemies {
-				if !e.Dead && e.Position.Distance(t.Position) < 1 && w.Dungeon.LineClear(t.Position, e.Position) && (first == nil || e.ID < first.ID) {
+				if e.targetable() && e.Position.Distance(t.Position) < 1 && w.Dungeon.LineClear(t.Position, e.Position) && (first == nil || e.ID < first.ID) {
 					first = e
 				}
 			}
 			if first != nil {
 				first.RootUntil = max(first.RootUntil, w.Time+t.RootDuration)
 				for _, e := range w.Enemies {
-					if e != first && !e.Dead && e.Position.Distance(t.Position) <= t.Radius && w.Dungeon.LineClear(t.Position, e.Position) {
+					if e != first && e.targetable() && e.Position.Distance(t.Position) <= t.Radius && w.Dungeon.LineClear(t.Position, e.Position) {
 						e.SlowUntil = max(e.SlowUntil, w.Time+t.SlowDuration)
 						if t.RootAll {
 							e.RootUntil = max(e.RootUntil, w.Time+t.RootDuration)

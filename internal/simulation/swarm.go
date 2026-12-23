@@ -27,7 +27,12 @@ func (w *World) flightEnd(e *Enemy, delta protocol.Vec2) protocol.Vec2 {
 
 func (w *World) aimSwarm(e *Enemy, p *Player) {
 	left := float32(e.ImpactTick-w.Tick) * config.FixedDelta
-	delta := p.Position.Add(p.Velocity.Mul(left)).Sub(e.Position)
+	velocity := p.Velocity
+	short := shortSpring(e)
+	if short && velocity.Length() > config.PlayerSpeed {
+		velocity = velocity.Normalize().Mul(config.PlayerSpeed)
+	}
+	delta := p.Position.Add(velocity.Mul(left)).Sub(e.Position)
 	dir := delta.Normalize()
 	if dir == (protocol.Vec2{}) {
 		dir = e.Aim.Sub(e.Position).Normalize()
@@ -40,8 +45,16 @@ func (w *World) aimSwarm(e *Enemy, p *Player) {
 	distance := float32(config.RatFlightDistance)
 	if e.Kind == protocol.ExplodingSkull {
 		distance = min(config.SkullFlightDistance, max(0, delta.Length()-.15))
+	} else if short {
+		// Stop at body contact. Never extend the announced segment after commitment.
+		distance = min(config.RatFlightDistance*config.RatShortFlightTicks/config.RatFlightTicks,
+			max(0, delta.Length()-config.PlayerRadius-e.Radius+.001))
 	}
 	e.SwarmPoint = w.flightEnd(e, dir.Mul(distance))
+}
+
+func shortSpring(e *Enemy) bool {
+	return e.Kind == protocol.BoneRat && e.ImpactTick == e.PhaseTick+config.RatWindupTicks+config.RatShortFlightTicks
 }
 
 func (w *World) updateSwarm(e *Enemy, p *Player, dt float32) {
@@ -62,7 +75,13 @@ func (w *World) updateSwarm(e *Enemy, p *Player, dt float32) {
 		} else {
 			e.retreatTicks = 0
 		}
-		if e.retreatTicks >= 3 && d >= 1.6 && d <= config.RatPounceReach {
+		if e.retreatTicks > 0 && d < 1.6 && d >= config.PlayerRadius+e.Radius-.001 {
+			// Keep pursuing for two samples instead of committing to a stationary bite.
+			reach = 0
+			if e.retreatTicks >= 3 {
+				reach, ticks, state = 1.6, config.RatWindupTicks+config.RatShortFlightTicks, "spring"
+			}
+		} else if e.retreatTicks >= 3 && d >= 1.6 && d <= config.RatPounceReach {
 			predicted := delta.Add(p.Velocity.Mul((config.RatWindupTicks + config.RatFlightTicks) * config.FixedDelta))
 			path := min(config.RatFlightDistance, predicted.Length()-config.PlayerRadius-e.Radius)
 			if w.flightEnd(e, predicted.Normalize().Mul(path)).Distance(e.Position) >= 1 {
@@ -163,7 +182,7 @@ func (w *World) recoverRat(e *Enemy) {
 
 func (w *World) resolveSwarmAttacks() {
 	for _, e := range w.Enemies {
-		if e.Dead || e.ImpactTick == 0 {
+		if e.Dead || e.ImpactTick == 0 || (e.Kind != protocol.BoneRat && e.Kind != protocol.ExplodingSkull) {
 			continue
 		}
 		p := w.Players[e.TargetID]
@@ -208,6 +227,9 @@ func (w *World) resolveSwarmAttacks() {
 		flight := uint64(config.SkullFlightTicks)
 		if rat {
 			flight = config.RatFlightTicks
+			if shortSpring(e) {
+				flight = config.RatShortFlightTicks
+			}
 		}
 		// A root or slow may shorten the announced segment. Recalculate
 		// before takeoff too, so the floor marker never promises an unreachable hit.
@@ -235,7 +257,7 @@ func (w *World) resolveSwarmAttacks() {
 				e.SwarmPoint = e.Position.Add(e.StrikeDirection.Mul(distance))
 			}
 		}
-		if rat && left == flight {
+		if rat && left == flight && !shortSpring(e) {
 			// Keep the committed heading. Spread the predicted remaining approach over the arc.
 			along := p.Position.Sub(e.Position).Dot(e.StrikeDirection)
 			if along >= 0 && p.Position.Distance(e.Position) < config.PlayerRadius+e.Radius+1 {

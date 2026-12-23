@@ -17,6 +17,8 @@ import (
 )
 
 type Player struct {
+	swordStep                                 uint8
+	swordDeadline                             uint64
 	passive                                   passiveCombat
 	awakening                                 protocol.Awakening
 	Relics                                    protocol.Relics
@@ -70,10 +72,15 @@ type Player struct {
 	Input                                     protocol.Input
 	InputAge                                  float32
 	LastActionSequence                        uint32
-	WasControlled                             bool
+	conditions                                protocol.Conditions
+	fearOrigin                                protocol.Vec2
 }
 
 type Enemy struct {
+	former                    *Player // Stable identity across disconnect and reconnect.
+	consumed                  bool
+	spearHit                  map[*Player]bool
+	coldHit                   map[*Player]bool
 	trait                     protocol.Trait
 	areas                     []protocol.TraitArea
 	trailDistance             float32
@@ -124,6 +131,7 @@ type Enemy struct {
 }
 
 type Projectile struct {
+	guidedTarget                             *Player
 	directBasic                              bool
 	BurnCount                                int
 	SlowDuration, SplashDamage, SplashRadius float32
@@ -307,7 +315,7 @@ func (w *World) AddPlayer(id protocol.EntityID, name string, classID protocol.Cl
 			}
 		}
 		for _, enemy := range w.Enemies {
-			if (enemy.Kind == protocol.BoneRat || enemy.Kind == protocol.ExplodingSkull) && enemy.TargetID == oldID {
+			if enemy.TargetID == oldID && (enemy.Kind == protocol.BoneRat || enemy.Kind == protocol.ExplodingSkull || enemy.Kind == protocol.Ghoul || enemy.Kind == protocol.Zombie || enemy.Kind == protocol.Spearman || enemy.Kind == protocol.Spirit) {
 				enemy.TargetID = id
 			}
 			if enemy.Burner == oldID {
@@ -368,6 +376,9 @@ func (w *World) ApplyInput(id protocol.EntityID, input protocol.Input) error {
 	} else {
 		input.Aim = p.Aim
 	}
+	if p.Dead || w.incapacitated(p) {
+		input.Move, input.Aim = protocol.Vec2{}, protocol.Vec2{}
+	}
 	p.Input = input
 	p.InputAge = 0
 	return nil
@@ -393,6 +404,7 @@ func (w *World) Step(dt float32) {
 	}
 	w.Tick++
 	w.Time = float32(w.Tick) * config.FixedDelta
+	w.endSpiritVeils()
 	w.updateDashEffects()
 	w.updateHitEffects()
 	for len(w.lightPulses) > 0 && w.Tick >= w.lightPulses[0].Tick+15 {
@@ -432,6 +444,9 @@ func (w *World) Step(dt float32) {
 	w.updateTraps(dt)
 	// A lethal shot on the impact tick still cancels a pending bite or blast.
 	w.resolveSwarmAttacks()
+	w.resolveUndead()
+	w.resolveSpears()
+	w.resolveSpirits()
 	w.resolveTraits()
 	w.resolveRunes()
 	w.resolveKing(waveStart)
@@ -444,6 +459,8 @@ func (w *World) Step(dt float32) {
 	w.checkGroupWipe()
 	if !w.Defeat {
 		w.checkCombatEnd()
+		// A full clear wins ties with infection, including the last wave.
+		w.resolveInfections()
 	}
 }
 
@@ -460,11 +477,16 @@ func (p *Player) tickSkills(dt float32) {
 
 func (w *World) updatePlayers(dt float32) {
 	for _, p := range w.saved {
+		w.expireConditions(p)
 		p.tickSkills(dt)
 	}
 	for _, p := range w.Players {
+		w.expireConditions(p)
 		if p.AttackCooldown > 0 {
 			p.AttackCooldown -= dt
+			if p.Class == protocol.Guardian && p.AttackCooldown < .00001 {
+				p.AttackCooldown = 0
+			}
 		}
 		if p.DashCooldown > 0 {
 			p.DashCooldown -= dt
@@ -472,6 +494,7 @@ func (w *World) updatePlayers(dt float32) {
 		p.tickSkills(dt)
 		if p.Dead {
 			p.AttackPending = false
+			p.swordStep = 0
 			p.Velocity = protocol.Vec2{}
 			continue
 		}
@@ -488,18 +511,14 @@ func (w *World) updatePlayers(dt float32) {
 			regen *= 1 + bonus
 		}
 		p.Resources.Mana = min32(p.Resources.MaxMana, p.Resources.Mana+regen*dt)
-		if p.Input.Aim != (protocol.Vec2{}) {
+		feared := p.conditions.Active(protocol.Fear, w.Tick)
+		if !feared && p.Input.Aim != (protocol.Vec2{}) {
 			p.Aim = p.Input.Aim
 		}
 		w.updatePlayerAttack(p, dt)
 		p.InputAge += dt
-		controlled := p.SlowUntil > w.Time || p.RootedUntil > w.Time || p.StunnedUntil > w.Time
-		if p.WasControlled && !controlled {
-			p.ControlImmuneUntil = w.Time + 2
-		}
-		p.WasControlled = controlled
 		move := protocol.Vec2{}
-		if p.InputAge <= config.InputTimeout && p.RootedUntil <= w.Time && p.StunnedUntil <= w.Time {
+		if !feared && p.InputAge <= config.InputTimeout && p.RootedUntil <= w.Time && p.StunnedUntil <= w.Time {
 			move = p.Input.Move
 		}
 		speed := config.PlayerSpeed
@@ -517,7 +536,14 @@ func (w *World) updatePlayers(dt float32) {
 		}
 		p.Velocity = move.Mul(speed)
 		before := p.Position
-		p.Position = w.moveHero(p.Position, p.Velocity.Mul(dt))
+		if feared && p.RootedUntil <= w.Time {
+			p.Position = w.flee(p, speed*dt)
+			if p.Position != before {
+				p.Aim = p.Position.Sub(before).Normalize()
+			}
+		} else {
+			p.Position = w.moveHero(p.Position, p.Velocity.Mul(dt))
+		}
 		if dt > 0 {
 			p.Velocity = p.Position.Sub(before).Mul(1 / dt)
 		}
@@ -683,6 +709,9 @@ func (w *World) spawnEnemy(room *dungeon.Room, spawn dungeon.Spawn) *Enemy {
 	if spawn.Elite {
 		e.Damage *= 1.35
 	}
+	if spawn.Kind == protocol.Spirit {
+		e.DodgeCooldown = 3
+	}
 	if spawn.Kind == protocol.SkeletonArcher {
 		if e.trait == protocol.ThunderMark {
 			e.nextMark = w.Tick + 4*protocol.TickRate
@@ -726,6 +755,7 @@ func (w *World) checkCombatEnd() {
 		if len(room.Waves) > 0 && !w.advanceWave(room) {
 			continue
 		}
+		w.cureInfections(room.ID)
 		w.rewardCombat(room)
 		room.State = dungeon.RoomCleared
 		if room.ID == w.curse.Room {
@@ -770,7 +800,7 @@ func (w *World) checkGroupWipe() {
 		return
 	}
 	for _, p := range w.Players {
-		if !p.Dead {
+		if !p.Dead && (w.practice == nil || !w.practice.allies[p.ID]) {
 			return
 		}
 	}
@@ -841,6 +871,9 @@ func (w *World) Snapshot() protocol.Snapshot {
 	}
 	enemies := make([]*Enemy, 0, len(w.Enemies))
 	for _, e := range w.Enemies {
+		if e.consumed {
+			continue
+		}
 		enemies = append(enemies, e)
 	}
 	sort.Slice(enemies, func(i, j int) bool { return enemies[i].ID < enemies[j].ID })
@@ -859,7 +892,11 @@ func (w *World) Snapshot() protocol.Snapshot {
 				s.TraitAreas = append(s.TraitAreas, a)
 			}
 		}
-		s.Enemies = append(s.Enemies, protocol.EnemyState{Trait: trait, CommandedBy: commander, ImpactTick: e.ImpactTick, PhaseTick: e.PhaseTick, SwarmPoint: e.SwarmPoint, RootUntil: e.RootUntil, BurnUntil: e.BurnUntil, TauntUntil: e.TauntUntil, LungeLeft: left, ID: e.ID, RoomID: e.RoomID, Kind: e.Kind, Position: e.Position, Velocity: e.Velocity, Aim: e.Aim, HP: e.HP, MaxHP: e.MaxHP, State: e.State, TargetID: e.TargetID, HealTargetID: e.HealTargetID, Dead: e.Dead, SlowUntil: e.SlowUntil})
+		state := protocol.EnemyState{Trait: trait, CommandedBy: commander, ImpactTick: e.ImpactTick, PhaseTick: e.PhaseTick, SwarmPoint: e.SwarmPoint, RootUntil: e.RootUntil, BurnUntil: e.BurnUntil, TauntUntil: e.TauntUntil, LungeLeft: left, ID: e.ID, RoomID: e.RoomID, Kind: e.Kind, Position: e.Position, Velocity: e.Velocity, Aim: e.Aim, HP: e.HP, MaxHP: e.MaxHP, State: e.State, TargetID: e.TargetID, HealTargetID: e.HealTargetID, Dead: e.Dead, SlowUntil: e.SlowUntil}
+		if h := e.former; h != nil {
+			state.FormerID, state.FormerName, state.FormerClass = h.ID, h.Name, h.Class
+		}
+		s.Enemies = append(s.Enemies, state)
 	}
 	for _, p := range w.Projectiles {
 		s.Projectiles = append(s.Projectiles, protocol.ProjectileState{ID: p.ID, Kind: p.Kind, OwnerID: p.OwnerID, Hostile: p.Hostile, Position: p.Position, Velocity: p.Velocity, SpawnPosition: p.SpawnPosition, Height: p.Height, Radius: p.Radius, Life: p.Life})
@@ -917,27 +954,43 @@ func (w *World) Snapshot() protocol.Snapshot {
 }
 
 func playerState(p *Player) protocol.PlayerState {
+	aim := p.Aim
+	if p.Class == protocol.Guardian && p.AttackPending {
+		aim = p.AttackAim
+	}
 	cooldowns := make(map[protocol.AbilitySlot]float32, len(p.Cooldowns))
 	for slot, id := range p.Skills {
 		if cd := p.Cooldowns[id]; cd > 0 {
 			cooldowns[slot] = cd
 		}
 	}
-	return protocol.PlayerState{ID: p.ID, Name: p.Name, Class: p.Class, Position: p.Position, Velocity: p.Velocity, Aim: p.Aim, RoomID: p.RoomID, Resources: p.Resources, Level: p.Level, Dead: p.Dead, Cooldowns: cooldowns,
-		AvatarStart: p.AvatarStart, IgnitedUntil: p.ignitedUntil, HolyFireUntil: p.holyFireUntil,
+	return protocol.PlayerState{ID: p.ID, Name: p.Name, Class: p.Class, Position: p.Position, Velocity: p.Velocity, Aim: aim, RoomID: p.RoomID, Resources: p.Resources, Level: p.Level, Dead: p.Dead, Cooldowns: cooldowns,
+		Conditions: p.conditionSnapshot(), SwordStep: p.swordStep, AvatarStart: p.AvatarStart, IgnitedUntil: p.ignitedUntil, HolyFireUntil: p.holyFireUntil,
 		AttackCooldown: p.AttackCooldown, AttackPending: p.AttackPending, AttackStateLeft: p.AttackStateLeft, AttackDuration: p.AttackDuration, DashCooldown: p.DashCooldown, ShieldUntil: p.ShieldUntil, AvatarUntil: p.AvatarUntil, HasteUntil: p.HasteUntil, TemporaryHP: p.TemporaryHP, SlowUntil: p.SlowUntil, RootedUntil: p.RootedUntil, StunnedUntil: p.StunnedUntil, ControlImmuneUntil: p.ControlImmuneUntil, InvulnerableUntil: p.InvulnerableUntil,
 		BasicProgress: p.BasicProgress, Upgrades: maps.Clone(p.Upgrades), EmpoweredArrow: p.EmpoweredArrow, Decoy: p.Decoy, Skills: maps.Clone(p.Skills), Used: maps.Clone(p.Used), Offer: p.Offer, RewardHistory: slices.Clone(p.RewardHistory)}
 }
 
 func (w *World) enemyHit(source protocol.EntityID, p *Player, damage float32) {
+	var incoming protocol.Vec2
+	if e := w.Enemies[source]; e != nil {
+		incoming = p.Position.Sub(e.Position)
+	}
+	w.enemyHitAlong(source, p, damage, incoming)
+}
+
+func (w *World) enemyHitAlong(source protocol.EntityID, p *Player, damage float32, incoming protocol.Vec2) {
 	before := p.Resources.HP
-	w.damagePlayer(p, damage)
+	w.damagePlayerAlong(p, damage, incoming)
 	if w.onEnemyHit != nil && before > p.Resources.HP {
 		w.onEnemyHit(source, p.ID, before-p.Resources.HP)
 	}
 }
 
 func (w *World) damagePlayer(p *Player, damage float32) {
+	w.damagePlayerAlong(p, damage, protocol.Vec2{})
+}
+
+func (w *World) damagePlayerAlong(p *Player, damage float32, incoming protocol.Vec2) {
 	if p.Dead || p.InvulnerableUntil > w.Time {
 		return
 	}
@@ -954,8 +1007,9 @@ func (w *World) damagePlayer(p *Player, damage float32) {
 	if p.deal.Chains && w.participants[p] {
 		damage *= .85
 	}
+	var absorb float32
 	if p.AvatarUntil > w.Time {
-		absorb := min(p.TemporaryHP, damage)
+		absorb = min(p.TemporaryHP, damage)
 		p.TemporaryHP -= absorb
 		damage -= absorb
 	}
@@ -968,39 +1022,51 @@ func (w *World) damagePlayer(p *Player, damage float32) {
 		damage *= 1 - w.passive(p, config.Resolve)
 	}
 	p.Resources.HP = max32(0, p.Resources.HP-damage)
-	w.recordHit(p.ID, p.Position, before-p.Resources.HP)
 	if w.practice != nil && w.practice.Immortal && !w.practice.allies[p.ID] {
 		p.Resources.HP = max(1, p.Resources.HP)
 	}
+	w.recordHit(p.ID, p.Position, before-p.Resources.HP, absorb, incoming)
 	if p.Resources.HP < before && w.passive(p, config.Counter) > 0 {
 		p.passive.until = w.Time + config.CounterWindow
 	}
 	if p.Resources.HP == 0 {
-		p.passive = passiveCombat{}
-		p.Dead = true
-		p.spursUntil = 0
-		p.ignitedUntil, p.nextIgnition, p.holyFireUntil = 0, 0, 0
-		p.rune = protocol.Rune{}
-		w.syncRewardLocks()
-		p.Velocity = protocol.Vec2{}
-		if p.Owner != 0 {
-			delete(w.Ghosts, p.ID)
-			return
-		}
-		w.emit(protocol.Event{Kind: protocol.EventDeath, PlayerID: p.ID, Text: p.Name + " died"})
+		w.playerDeath(p)
 	}
 }
 
-func (w *World) damageEnemy(e *Enemy, damage float32, source protocol.EntityID) {
-	if e.Dead {
+func (w *World) playerDeath(p *Player) {
+	p.Resources.HP = 0
+	p.passive = passiveCombat{}
+	p.Dead = true
+	p.resetConditions()
+	p.spursUntil = 0
+	p.ignitedUntil, p.nextIgnition, p.holyFireUntil = 0, 0, 0
+	p.rune = protocol.Rune{}
+	w.syncRewardLocks()
+	p.Velocity = protocol.Vec2{}
+	if p.Owner != 0 {
+		delete(w.Ghosts, p.ID)
 		return
+	}
+	w.emit(protocol.Event{Kind: protocol.EventDeath, PlayerID: p.ID, Text: p.Name + " died"})
+}
+
+func (w *World) damageEnemy(e *Enemy, damage float32, source protocol.EntityID) {
+	if !e.targetable() {
+		return
+	}
+	if attacker := w.Players[source]; attacker != nil && attacker.conditions.Active(protocol.Weakness, w.Tick) {
+		damage *= .75
 	}
 	if e.Kind == protocol.Morgrave && w.king != nil && w.king.Action == protocol.Exposed && w.Tick < w.king.End {
 		damage *= config.KingMultiplier
 	}
 	before := e.HP
 	e.HP = max32(0, e.HP-damage)
-	w.recordHit(e.ID, e.Position, before-e.HP)
+	if e.State == "devour" && e.HP < before {
+		e.interrupt(w.Tick)
+	}
+	w.recordHit(e.ID, e.Position, before-e.HP, 0, protocol.Vec2{})
 	if e.Threat == nil {
 		e.Threat = make(map[protocol.EntityID]float32)
 	}
@@ -1023,18 +1089,6 @@ func (w *World) damageEnemy(e *Enemy, damage float32, source protocol.EntityID) 
 	}
 	if e.Kind == protocol.Morgrave && !e.Dead && w.king != nil {
 		w.kingPhase()
-	}
-}
-
-func (w *World) applySlowToPlayer(p *Player, duration float32, rooted bool) {
-	if w.immune(p) {
-		return
-	}
-	if rooted {
-		p.RootedUntil = w.Time + duration
-		w.protectNet(p)
-	} else {
-		p.SlowUntil = w.Time + duration
 	}
 }
 

@@ -191,7 +191,7 @@ func (w *World) stormDamage(e *Enemy, at protocol.Vec2, central bool) {
 			hits.small++
 		}
 		e.markHit[p] = hits
-		w.enemyHit(e.ID, p, damage)
+		w.enemyHitAlong(e.ID, p, damage, p.Position.Sub(at))
 	}
 }
 

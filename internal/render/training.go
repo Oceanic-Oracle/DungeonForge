@@ -8,6 +8,14 @@ import (
 )
 
 func (m *Menu) TrainingPanel(s p.Snapshot, hero p.PlayerState, send func(p.Action)) {
+	id := "training"
+	if m.trainingReset {
+		id = "reset"
+	}
+	uiWindow(id, func() { m.trainingContents(s, hero, send) })
+}
+
+func (m *Menu) trainingContents(s p.Snapshot, hero p.PlayerState, send func(p.Action)) {
 	t := s.Training
 	x, y := int32(rl.GetScreenWidth()/2)-368, int32(rl.GetScreenHeight()/2)-246
 	hub := hero.RoomID == "hub" && !s.Defeat && !s.Victory
@@ -22,10 +30,10 @@ func (m *Menu) TrainingPanel(s p.Snapshot, hero p.PlayerState, send func(p.Actio
 		choicePanel(x+36, y+10, 664, 156, gold)
 		rewardLine(altarText("Reset build?", "Сбросить сборку?"), x+368, y+22, 620, 23, gold)
 		fitDescription(altarText("Your level, skills, upgrades, passive, relics and shards will be lost. Your class stays the same.", "Вы потеряете уровень, навыки, улучшения, пассивку, реликвии и осколки. Класс сохранится."), x+368, y+54, 610, 18, 50)
-		if choiceButton(x+60, y+110, 300, 40, altarText("Esc   Back", "Esc   Назад"), false, true) {
+		if choiceButton("reset.back", x+60, y+110, 300, 40, altarText("Esc   Back", "Esc   Назад"), false, true) {
 			m.trainingReset = false
 		}
-		if choiceButton(x+376, y+110, 300, 40, altarText("Enter   Reset", "Enter   Сбросить"), true, true) || rl.IsKeyPressed(rl.KeyEnter) {
+		if choiceButton("reset.confirm", x+376, y+110, 300, 40, altarText("Enter   Reset", "Enter   Сбросить"), true, true) || uiKeyPressed(rl.KeyEnter) {
 			send(p.Action{Kind: p.ActionTraining, Command: "reset"})
 			m.trainingReset = false
 			m.TrainingOpen = false
@@ -40,13 +48,26 @@ func (m *Menu) TrainingPanel(s p.Snapshot, hero p.PlayerState, send func(p.Actio
 		title += Text("   /   Victory")
 	}
 	drawText(title, x+18, y+13, 22, gold)
-	if !s.Defeat && !s.Victory && button(x+676, y+7, 44, 32, "X", false) {
+	if hub && !hero.Dead {
+		for i, v := range []struct{ cmd, label string }{
+			{"conditions", altarText("Test effects", "Тест эффектов")},
+			{"stun", altarText("Stun", "Оглушить")},
+			{"cleanse", altarText("Cleanse", "Очистить")},
+		} {
+			if button("training."+v.cmd, x+194+int32(i)*159, y+7, 152, 32, v.label, false) {
+				send(p.Action{Kind: p.ActionTraining, Command: v.cmd})
+				m.TrainingOpen = false
+				return
+			}
+		}
+	}
+	if !s.Defeat && !s.Victory && button("training.close", x+676, y+7, 44, 32, "X", false) {
 		m.TrainingOpen = false
 	}
 	act := func(a p.Action) { a.Kind = p.ActionTraining; send(a) }
 	for i, v := range []struct{ name, cmd string }{{Text("Retry"), "repeat"}, {Text("To hub"), "center"}, {Text("Restore resources"), "restore"}, {Text("Reset build"), "reset"}} {
 		widths := []int32{148, 126, 230, 190}
-		if choiceButton(x+[]int32{14, 168, 300, 536}[i], y+48, widths[i], 40, v.name, false, true) {
+		if choiceButton("training."+v.cmd, x+[]int32{14, 168, 300, 536}[i], y+48, widths[i], 40, v.name, false, true) {
 			if v.cmd == "reset" {
 				m.trainingReset = true
 				return
@@ -59,11 +80,23 @@ func (m *Menu) TrainingPanel(s p.Snapshot, hero p.PlayerState, send func(p.Actio
 	if t.Immortal {
 		state = Text("Immortality  /  on")
 	}
-	if button(x+14, y+96, 212, 36, state, t.Immortal) {
+	if button("training.immortal", x+14, y+96, 212, 36, state, t.Immortal) {
 		act(p.Action{Command: "immortal"})
 	}
 	if !hub {
-		if hero.RoomID == "yard" && button(x+246, y+96, 224, 36, Text("Wound allies"), false) {
+		if hero.RoomID == "spirits" && !hero.Dead && button("training.cleanse", x+246, y+96, 224, 36, altarText("Cleanse", "Очистить"), false) {
+			act(p.Action{Command: "cleanse"})
+			m.TrainingOpen = false
+		}
+		if hero.RoomID == "ghoul" && !hero.Dead && len(s.Players) == 1 {
+			for _, room := range s.Rooms {
+				if room.ID == hero.RoomID && room.State == "active" && button("training.infect", x+246, y+96, 288, 36, altarText("Infected ally · 8s", "Заражённый союзник · 8 с"), false) {
+					act(p.Action{Command: "infect_ally"})
+					m.TrainingOpen = false
+				}
+			}
+		}
+		if hero.RoomID == "yard" && button("training.wound", x+246, y+96, 224, 36, Text("Wound allies"), false) {
 			act(p.Action{Command: "wound"})
 		}
 		drawText(altarText("Return to the hub to edit your build or boss phase.", "Вернитесь в центр для настройки сборки и фазы Моргрейва."), x+18, y+145, 16, mist)
@@ -74,7 +107,7 @@ func (m *Menu) TrainingPanel(s p.Snapshot, hero p.PlayerState, send func(p.Actio
 		m.trainingClass = hero.Class
 	}
 	for i, label := range []string{Text("Hero and boss"), Text("Skills"), Text("Relics"), altarText("Passives", "Пассивки")} {
-		if button(x+[]int32{234, 394, 502, 614}[i], y+96, []int32{154, 102, 106, 112}[i], 36, label, m.trainingPage == i) {
+		if button(fmt.Sprint("training.tab.", i), x+[]int32{234, 394, 502, 614}[i], y+96, []int32{154, 102, 106, 112}[i], 36, label, m.trainingPage == i) {
 			m.trainingPage = i
 		}
 	}
@@ -83,13 +116,13 @@ func (m *Menu) TrainingPanel(s p.Snapshot, hero p.PlayerState, send func(p.Actio
 		m.trainingPassives(x, y, hero, act)
 	case 0:
 		for i, c := range []p.ClassID{p.Guardian, p.Ranger, p.Cleric} {
-			if button(x+16+int32(i)*236, y+155, 228, 40, Text(config.Classes[c].Name), c == hero.Class) {
+			if button("training.class."+string(c), x+16+int32(i)*236, y+155, 228, 40, Text(config.Classes[c].Name), c == hero.Class) {
 				act(p.Action{Command: "class", Class: c})
 			}
 		}
 		drawText(Text("Morgrave   /   starting phase"), x+18, y+216, 19, gold)
 		for i, label := range []string{Text("Full fight"), Text("Phase II"), Text("Phase III"), Text("Ritual")} {
-			if button(x+16+int32(i)*177, y+246, 170, 40, label, t.Boss == i) {
+			if button(fmt.Sprint("training.boss.", i), x+16+int32(i)*177, y+246, 170, 40, label, t.Boss == i) {
 				act(p.Action{Command: "boss", Choice: i})
 			}
 		}
@@ -98,12 +131,12 @@ func (m *Menu) TrainingPanel(s p.Snapshot, hero p.PlayerState, send func(p.Actio
 			left := x + 16 + int32(i)*236
 			centerText(label, left+112, y+328, 18, white)
 			for j, label := range []string{"-", "+"} {
-				if button(left+int32(j)*185, y+318, 40, 38, label, false) {
+				if button(fmt.Sprint("training.resource.", i, j), left+int32(j)*185, y+318, 40, 38, label, false) {
 					act(p.Action{Command: []string{"health", "ordinary", "heavy"}[i], Choice: 2*j - 1})
 				}
 			}
 		}
-		if button(x+16, y+390, 255, 42, Text("Fallen ally"), false) {
+		if button("training.ally", x+16, y+390, 255, 42, Text("Fallen ally"), false) {
 			act(p.Action{Command: "fallen"})
 		}
 		drawText(Text("Test revival at a fountain"), x+290, y+401, 17, mist)
@@ -123,7 +156,7 @@ func (m *Menu) TrainingPanel(s p.Snapshot, hero p.PlayerState, send func(p.Actio
 			rewardLine(name, x+108, top+8, 185, 18, white)
 			if i >= 2 {
 				for j, k := range []p.AbilitySlot{"Q", "E", "R"} {
-					if button(x+211+int32(j)*52, top, 46, 35, string(k), hero.Skills[k] == id) {
+					if button("bind."+string(id)+string(k), x+211+int32(j)*52, top, 46, 35, string(k), hero.Skills[k] == id) {
 						act(p.Action{Command: "bind", Slot: k, Upgrade: p.Upgrade{Ability: id}})
 					}
 				}
@@ -135,13 +168,13 @@ func (m *Menu) TrainingPanel(s p.Snapshot, hero p.PlayerState, send func(p.Actio
 				if on {
 					label = "+"
 				}
-				if button(x+376+int32(j)*86, top, 80, 35, label, on) {
+				if button("upgrade."+string(id)+rar, x+376+int32(j)*86, top, 80, 35, label, on) {
 					act(p.Action{Command: "toggle", Upgrade: u})
 				}
 			}
 		}
 		for i, label := range []string{Text("No upgrades"), Text("All upgrades")} {
-			if button(x+16+int32(i)*354, y+438, 346, 40, label, false) {
+			if button(fmt.Sprint("training.max.", i), x+16+int32(i)*354, y+438, 346, 40, label, false) {
 				act(p.Action{Command: []string{"base", "max"}[i]})
 			}
 		}
@@ -152,7 +185,7 @@ func (m *Menu) TrainingPanel(s p.Snapshot, hero p.PlayerState, send func(p.Actio
 				k := p.Relic(i + 1)
 				rank := uint8(j + 1)
 				relicIcon(k, x+29+int32(j)*236, y+199+int32(i)*29, .55)
-				if button(x+43+int32(j)*236, y+186+int32(i)*29, 201, 27, relicName(k, rank), t.Drop == k && t.Rank == rank) {
+				if button(fmt.Sprint("drop.", k, rank), x+43+int32(j)*236, y+186+int32(i)*29, 201, 27, relicName(k, rank), t.Drop == k && t.Rank == rank) {
 					act(p.Action{Command: "drop", Relic: k, Choice: j + 1})
 				}
 			}
@@ -162,7 +195,7 @@ func (m *Menu) TrainingPanel(s p.Snapshot, hero p.PlayerState, send func(p.Actio
 			if r := hero.Relics; r != nil && r.Slots[i] != 0 {
 				label = fmt.Sprintf("%d   %s", i+1, relicName(r.Slots[i], r.Best[r.Slots[i]]))
 			}
-			if button(x+16+int32(i)*236, y+421, 228, 46, label, false) {
+			if button(fmt.Sprint("equip.", i), x+16+int32(i)*236, y+421, 228, 46, label, false) {
 				act(p.Action{Command: "equip", Choice: i})
 			}
 		}
@@ -192,21 +225,21 @@ func (m *Menu) trainingPassives(x, y int32, hero p.PlayerState, act func(p.Actio
 		}
 	}
 	for i, id := range ids {
-		if button(x+16+int32(i%2)*355, y+188+int32(i/2)*45, 348, 39, passiveName(id), id == v.ID) {
+		if button("passive."+string(id), x+16+int32(i%2)*355, y+188+int32(i/2)*45, 348, 39, passiveName(id), id == v.ID) {
 			v.ID = id
 		}
 	}
 	for i, label := range []string{"I", "II", "III"} {
-		if button(x+16+int32(i)*237, y+287, 230, 36, label, v.Level == i+1) {
+		if button(fmt.Sprint("level.", i), x+16+int32(i)*237, y+287, 230, 36, label, v.Level == i+1) {
 			v.Level = i + 1
 		}
 	}
 	fitDescription(passiveDescription(*v), x+368, y+329, 678, 18, 74)
 	rewardLine(passiveWarning(*v, hero.Skills), x+368, y+404, 668, 17, gold)
-	if button(x+16, y+431, 348, 42, altarText("Remove", "Снять"), false) {
+	if button("passive.remove", x+16, y+431, 348, 42, altarText("Remove", "Снять"), false) {
 		act(p.Action{Command: "unpassive"})
 	}
-	if button(x+371, y+431, 348, 42, altarText("Apply", "Применить"), true) {
+	if button("passive.apply", x+371, y+431, 348, 42, altarText("Apply", "Применить"), true) {
 		act(p.Action{Command: "passive", Passive: *v})
 	}
 }
@@ -259,7 +292,7 @@ func (r *Renderer) trainingHints(s p.Snapshot, hero p.PlayerState) {
 // Group the legend by gallery, independently of graph order.
 var trainingRooms = [...]p.RoomID{
 	"hub", "spring1", "spring2", "yard",
-	"warrior", "archer", "cleric", "rat", "skull",
+	"warrior", "archer", "cleric", "rat", "skull", "ghoul", "spirits", "spears",
 	"horde", "chest", "curse", "trail", "thunder", "command", "heal",
 	"king", "altar",
 }
@@ -294,7 +327,7 @@ func (r *Renderer) trainingMap(hero p.PlayerState) {
 			centerText(fmt.Sprint(n), int32(pos.X), int32(pos.Y)-8, 16, white)
 		}
 		top := 34 + int32(i)*(h-66)/int32(len(trainingRooms))
-		if i == 1 || i == 4 || i == 9 || i == 16 {
+		if i == 1 || i == 4 || i == 12 || i == 19 {
 			rl.DrawRectangle(w-278, top-5, 246, 1, uiBronze)
 		}
 		drawText(fmt.Sprintf("%2d   %s", n, roomName(room.Name)), w-278, top, 17, tint)

@@ -100,7 +100,7 @@ func TestThresholdFrames(t *testing.T) {
 	defer LoadUIFont()()
 	r := New()
 	defer r.Close()
-	r.EnableAudio()
+	r.EnableAudio(100)
 	t.Log("audio ready", r.rats[0].samples != nil)
 	dir := os.Getenv("DUNGEONFORGE_SCREENSHOTS")
 	if dir != "" {

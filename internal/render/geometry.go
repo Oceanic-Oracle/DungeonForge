@@ -18,16 +18,19 @@ type Geometry interface {
 	Draw(shape Shape, position, scale rl.Vector3, yaw float32, tint color.RGBA)
 }
 type PrimitiveGeometry struct {
-	outline   *wardOutline
-	king      [2][kingParts]rl.Mesh
-	swarm     [2]swarmKit
-	poses     map[protocol.EntityID]swarmPose
-	meshes    map[Shape]rl.Mesh
-	material  rl.Material
-	shader    rl.Shader
-	water     rl.Shader
-	mask      roomMask
-	waterTime int32
+	ghoul, spirit [2][]rl.Mesh
+	cursedBasin   [2]rl.Mesh
+	outline       *wardOutline
+	king          [2][kingParts]rl.Mesh
+	swarm         [2]swarmKit
+	poses         map[protocol.EntityID]swarmPose
+	meshes        map[Shape]rl.Mesh
+	material      rl.Material
+	shader        rl.Shader
+	water         rl.Shader
+	mask          roomMask
+	waterTime     int32
+	skullGlow     int32
 }
 
 func NewPrimitiveGeometry() *PrimitiveGeometry {
@@ -39,7 +42,7 @@ func NewPrimitiveGeometry() *PrimitiveGeometry {
 		material.Shader = shader
 	}
 	water := rl.LoadShaderFromMemory(waterVertexShader, waterFragmentShader)
-	return &PrimitiveGeometry{meshes: map[Shape]rl.Mesh{ShapeCube: rl.GenMeshCube(1, 1, 1), ShapeSphere: rl.GenMeshSphere(.5, 12, 16), ShapeCylinder: rl.GenMeshCylinder(.5, 1, 12)}, material: material, shader: shader, water: water, mask: newRoomMask(shader), waterTime: rl.GetShaderLocation(water, "seconds")}
+	return &PrimitiveGeometry{meshes: map[Shape]rl.Mesh{ShapeCube: rl.GenMeshCube(1, 1, 1), ShapeSphere: rl.GenMeshSphere(.5, 12, 16), ShapeCylinder: rl.GenMeshCylinder(.5, 1, 12)}, material: material, shader: shader, water: water, mask: newRoomMask(shader), waterTime: rl.GetShaderLocation(water, "seconds"), skullGlow: rl.GetShaderLocation(shader, "skullGlow")}
 }
 func (g *PrimitiveGeometry) drawWater(p point3) {
 	if g.waterTime < 0 {
@@ -53,10 +56,12 @@ func (g *PrimitiveGeometry) drawWater(p point3) {
 	rl.DrawMesh(g.meshes[ShapeCylinder], m, transform)
 }
 func (g *PrimitiveGeometry) Draw(shape Shape, position, scale rl.Vector3, yaw float32, tint color.RGBA) {
+	g.drawTransformed(shape, modelTransform(position, scale, yaw), tint)
+}
+
+func (g *PrimitiveGeometry) drawTransformed(shape Shape, transform rl.Matrix, tint color.RGBA) {
 	material := g.material
 	material.GetMap(rl.MapDiffuse).Color = tint
-	transform := rl.MatrixMultiply(rl.MatrixScale(scale.X, scale.Y, scale.Z), rl.MatrixRotateY(-yaw))
-	transform = rl.MatrixMultiply(transform, rl.MatrixTranslate(position.X, position.Y, position.Z))
 	g.outline.mesh(g.meshes[shape], material, transform)
 }
 func unloadMaterialPreservingShader(material rl.Material) {
@@ -67,6 +72,18 @@ func unloadMaterialPreservingShader(material rl.Material) {
 }
 
 func (g *PrimitiveGeometry) Close() {
+	for _, modes := range [][2][]rl.Mesh{g.ghoul, g.spirit} {
+		for _, parts := range modes {
+			for _, m := range parts {
+				releaseSculpture(m)
+			}
+		}
+	}
+	for _, m := range g.cursedBasin {
+		if m.VertexCount != 0 {
+			releaseSculpture(m)
+		}
+	}
 	for _, kit := range g.king {
 		for _, m := range kit {
 			if m.VertexCount != 0 {
@@ -127,6 +144,7 @@ in vec3 fragNormal;
 in vec4 fragColor;
 uniform vec4 colDiffuse;
 uniform vec3 lightDirection;
+uniform float skullGlow;
 uniform vec3 thunderLight[3];
 out vec4 finalColor;
 in vec3 fragWorldPosition;
@@ -137,5 +155,5 @@ for(int i=0;i<3;i++){
  vec3 bolt=thunderLight[i];
  flash=max(flash,bolt.z*max(0.,1.-distance(fragWorldPosition,vec3(bolt.x,2.4,bolt.y))/8.));
 }
-vec3 lit=base*light+vec3(.39,.71,1.)*flash*flash*(base+.18);
+vec3 lit=base*(light+skullGlow)+vec3(.39,.71,1.)*flash*flash*(base+.18);
 finalColor=vec4(roomLight(lit+localLight(fragWorldPosition,base)),colDiffuse.a*fragColor.a);}`

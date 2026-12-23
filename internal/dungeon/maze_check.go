@@ -110,7 +110,7 @@ func CheckMaze(l Layout) (MazeStats, error) {
 					a++
 				case C:
 					c++
-				case rat, skull:
+				case rat, skull, protocol.Ghoul, protocol.Spirit, protocol.Spearman:
 					if spawn.Elite || spawn.Trait != "" {
 						return s, fmt.Errorf("invalid maze group %s", r.ID)
 					}

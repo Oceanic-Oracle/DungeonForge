@@ -55,7 +55,9 @@ func TestTrainingPassiveQUIC(t *testing.T) {
 	read(1, p.Passive{}, false)
 	v := p.Passive{ID: config.Rhythm, Level: 2}
 	send(p.Action{Kind: p.ActionTraining, Command: "passive", Epoch: 1, Passive: v})
-	read(1, v, false)
+	if a := read(1, v, false); a.Charges != 0 || a.ChargeLimit != config.RhythmPeriod {
+		t.Fatal("missing initial rhythm counter over QUIC", a)
+	}
 	visit()
 	a := read(1, v, true)
 	if a.Options[0].ID != v.ID || a.Options[0].Level != 3 {
