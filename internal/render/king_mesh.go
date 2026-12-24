@@ -1,5 +1,7 @@
 package render
 
+const kingBlade = 2.58 // Reach from the centre of the two-handed grip.
+
 // Local +Z is forward. Each moving piece has its own pivot. The blade
 // follows +Y from the grip, with a diamond section and a notched edge.
 const (
@@ -23,13 +25,13 @@ const (
 func forgeKing(voxel bool) [kingParts]sculpture {
 	var parts [kingParts]sculpture
 	const (
-		steel    = 0x536481
-		black    = 0x20243b
-		silver   = 0xaabbd0
-		brass    = 0xe6ac54
-		darkGold = 0x996234
-		bone     = 0xedd3a3
-		ice      = 0x56ffff
+		steel    = 0x7e2032
+		black    = 0x190f21
+		silver   = 0xd78165
+		brass    = 0xf5b75a
+		darkGold = 0xab6739
+		bone     = 0xffdd88
+		ice      = 0x68eeff
 	)
 	n := 12
 	if voxel {
@@ -56,30 +58,38 @@ func forgeKing(voxel bool) [kingParts]sculpture {
 	plate(black, 0, 1.19, .47, .35)
 	for i := 0; i < 4; i++ {
 		t := float32(i)
-		plate(steel, -.38+.21*t, .34, .48+.055*t, .36+t*.032)
-		plate(silver, -.48+.21*t, .049, .485+.055*t, .362+t*.032)
+		plate(steel, -.38+.21*t, .34, .37+.092*t, .32+t*.045)
+		plate(silver, -.48+.21*t, .028, .375+.092*t, .322+t*.045)
 	}
-	plate(darkGold, -.49, .14, .56, .42)
+	plate(darkGold, -.49, .1, .46, .38)
 	plate(brass, .45, .12, .48, .39)
-	seal(v3(0, .17, .47), .19, brass)
-	b = &parts[helm]
-	plate(black, 0, .68, .346, .34)
-	plate(steel, .16, .38, .38, .37)
+	// Split breastplate and a skirt of overlapping, chipped tassets.
 	for _, x := range []float32{-1, 1} {
-		rod(silver, v3(0, .04, .39), v3(.33*x, .13, .21), .046, .075)
-		rod(steel, v3(.31*x, .09, .19), v3(.29*x, -.31, .24), .108, .049)
 		for i := 0; i < 3; i++ {
-			b.box(darkGold, v3(x*.35, -.065*float32(i), .13), .04, .024, .18)
+			y := .31 - float32(i)*.19
+			rod(silver, v3((.46+y*.34)*x, y, .3), v3(.085*x, y-.17, .48), .038, .014)
+			y = -.56 - float32(i)*.14
+			b.box(steel, v3(.32*x, y, .34), .44, .19, .15)
+			b.box(darkGold, v3(.32*x, y-.072, .42), .43, .04, .03)
 		}
 	}
-	rod(brass, v3(0, .19, .36), v3(.035, -.16, .405), .064, .018)
+	rod(black, v3(-.5, .4, .32), v3(-.23, -.03, .47), .064, .015)
+	seal(v3(0, .17, .5), .18, brass)
+	b = &parts[helm]
+	plate(black, 0, .71, .323, .33)
+	plate(steel, .16, .38, .36, .37)
+	rod(steel, v3(0, .27, -.04), v3(0, .53, -.31), .29, .018)
+	for _, x := range []float32{-1, 1} {
+		rod(silver, v3(0, .025, .424), v3(.35*x, .15, .22), .04, .064)
+		rod(steel, v3(.3*x, .09, .18), v3(.23*x, -.41, .15), .116, .025)
+		// Closed, beaked visor with a recessed slit.
+		b.sheet(steel, v3(0, -.12, .47), v3(x*.32, -.02, .27), v3(x*.24, -.29, .23), v3(0, -.45, .36))
+		rod(darkGold, v3(.33*x, .05, .06), v3(.51*x, .45, -.45), .074, .008)
+	}
+	rod(brass, v3(0, .25, .36), v3(0, -.18, .48), .046, .012)
 	b = &parts[skullFace]
 	for _, x := range []float32{-1, 1} {
-		rod(bone, v3(.214*x, -.11, .304), v3(.1*x, -.245, .34), .075, .046)
-		rod(ice, v3(.065*x, -.026, .357), v3(.216*x, .014, .327), .036, .052)
-		for i := 1; i <= 3; i++ {
-			b.box(bone, v3(.04*x*float32(i), -.27, .343), .032, .094, .06)
-		}
+		rod(bone, v3(.03*x, -.068, .428), v3(.28*x, .012, .327), .043, .022)
 	}
 	b = &parts[diadem]
 	for i := 0; i < n; i++ {
@@ -91,19 +101,21 @@ func forgeKing(voxel bool) [kingParts]sculpture {
 		rod(brass, point(i, .331), point(i+1, .331), .046, .046)
 	}
 	b = &parts[crownPoint]
-	rod(brass, point3{}, v3(.048, .66, -.13), .122, .046)
-	rod(darkGold, v3(-.052, .38, -.068), v3(-.041, .69, -.105), .043, .009)
-	rod(ice, v3(0, .02, 0), v3(0, .1, 0), .06, .023)
+	rod(brass, point3{}, v3(0, .62, -.26), .118, .008)
+	rod(steel, v3(0, .035, .09), v3(0, .46, -.13), .068, .009)
 	b = &parts[parade]
 	for i := 0; i < 3; i++ {
 		t := float32(i)
 		plate(steel, .13*t, .32, .49-.07*t, .54-.05*t)
-		plate(brass, .13*t-.088, .07, .5-.07*t, .55-.05*t)
+		plate(darkGold, .13*t-.088, .039, .5-.07*t, .55-.05*t)
 	}
-	for i := -2; i <= 2; i++ {
-		x := float32(i) * .143
-		rod(brass, v3(x, .26, 0), v3(x*1.35, .61-x*x*3, -.08), .088, .018)
+	for i := -1; i <= 1; i++ {
+		z := float32(i) * .27
+		rod(steel, v3(.19, .26, z), v3(.72-z*z*2, .65-z*z*5, z-.36), .155, .009)
+		rod(silver, v3(.28, .29, z+.08), v3(.72-z*z*2, .65-z*z*5, z-.36), .033, .008)
 	}
+	rod(black, v3(.39, .37, .13), v3(.47, .1, .25), .056, .023)
+	rod(black, v3(.47, .1, .25), v3(.32, .02, .45), .025, .049)
 	for _, z := range []float32{-1, 1} {
 		seal(v3(0, .056, z*.55), .11, brass)
 	}
@@ -112,13 +124,13 @@ func forgeKing(voxel bool) [kingParts]sculpture {
 	for i := 0; i < 3; i++ {
 		y := float32(i)*.29 - .28
 		plate(steel, y, .42, .202, .212)
-		plate(silver, y-.134, .058, .202, .212)
+		plate(darkGold, y-.134, .028, .202, .212)
 	}
 	plate(darkGold, .41, .13, .21, .21)
 	b = &parts[gauntlet]
 	plate(black, 0, .32, .177, .17)
 	for i := -1; i <= 1; i++ {
-		plate(silver, float32(i)*.093, .079, .186, .181)
+		plate(steel, float32(i)*.093, .079, .186, .181)
 	}
 	b = &parts[bootPlate]
 	plate(black, .15, .3, .223, .261)
@@ -128,16 +140,31 @@ func forgeKing(voxel bool) [kingParts]sculpture {
 	}
 	b = &parts[mantle]
 	fold := func(j int) (point3, point3) {
-		x := (float32(j) - 4.5) * .14
-		z := .041*float32(j%2) + .32*x*x
-		h := 1.52 - .82*x*x - .076*float32(j%3)
-		return v3(x, 0, z), v3(x*1.14, -h, z-.22)
+		x := (float32(j) - 4.5) * .18
+		z := .103*float32(j%2) + .32*x*x
+		h := 1.76 - .36*x*x - .057*float32(j%3)
+		return v3(x, 0, z), v3(x*1.66, -h, z-.65)
 	}
 	for i := 0; i < 9; i++ {
 		a, l := fold(i)
 		d, r := fold(i + 1)
-		b.sheet([]uint32{0xb11c39, 0x78142f}[(i+4)%2], a, d, r, l)
-		rod(darkGold, l, r, .023, .021)
+		c := []uint32{0x500d29, 0x330f27}[i%2]
+		// Split each fold below the shoulders into separate streamers.
+		split := v3((l.X+r.X)*.43, -.57-.15*float32(i%3), (l.Z+r.Z)*.27)
+		if voxel {
+			r.Y += .19 * float32(i%4)
+			l.Y = r.Y
+			b.sheet(c, a, d, r, l)
+		} else {
+			b.sheet(c, a, d, split, split)
+			b.sheet(c, a, split, l, l)
+			r.X -= .12
+			r.Y += .11 + .18*float32(i%3)
+			b.sheet(c, d, r, split, split)
+		}
+		if i == 0 || i == 8 {
+			rod(darkGold, a, l, .037, .012)
+		}
 	}
 	seal(v3(0, -.62, -.166), .303, 0xd99054)
 	for _, x := range []float32{-1, 1} {
@@ -147,19 +174,20 @@ func forgeKing(voxel bool) [kingParts]sculpture {
 	rod(black, v3(0, -.49, 0), v3(0, .36, 0), .073, .075)
 	rod(brass, v3(0, -.57, 0), v3(0, -.41, 0), .07, .124)
 	for _, x := range []float32{-1, 1} {
-		rod(brass, v3(0, .32, 0), v3(x*.49, .48, 0), .117, .05)
+		rod(brass, v3(0, .32, 0), v3(x*.6, .48, 0), .136, .074)
+		rod(silver, v3(x*.6, .48, 0), v3(x*.67, .72, 0), .089, .01)
 		seal(v3(0, .32, x*.125), .109, brass)
 	}
 	var prev [4]point3
-	for i, p := range [][2]float32{{.37, .17}, {.57, .232}, {1.31, .19}, {1.34, .105}, {1.42, .183}, {1.89, .16}, {2.23, 0}} {
+	for i, p := range [][2]float32{{.37, .21}, {.57, .28}, {1.31, .219}, {1.34, .105}, {1.42, .218}, {2.15, .18}, {kingBlade, 0}} {
 		y, w := p[0], p[1]
-		left := float32(-.17)
+		left := float32(-.193)
 		if i == 6 {
 			left = 0
 		}
 		ring := [4]point3{v3(left, y, 0), v3(0, y, .07), v3(w, y, 0), v3(0, y, -.07)}
 		if i > 0 {
-			for j, c := range []uint32{steel, silver, silver, steel} {
+			for j, c := range []uint32{0x55607a, 0xd5d9de, 0xacc5cf, 0x41536d} {
 				k := (j + 1) % 4
 				b.sheet(c, prev[j], prev[k], ring[k], ring[j])
 			}
@@ -167,7 +195,13 @@ func forgeKing(voxel bool) [kingParts]sculpture {
 		prev = ring
 	}
 	for _, z := range []float32{-1, 1} {
-		rod(ice, v3(0, .53, .071*z), v3(0, 1.78, .071*z), .024, .006)
+		rod(ice, v3(0, .53, .071*z), v3(0, 1.89, .071*z), .038, .013)
+		for i := 0; i < 3; i++ {
+			y := .72 + .32*float32(i)
+			for _, x := range []float32{-1, 1} {
+				rod(ice, v3(0, y, .077*z), v3(x*.14, y+.14, .042*z), .024, .012)
+			}
+		}
 	}
 	b = &parts[fissure]
 	for _, z := range []float32{-1, 1} {
@@ -198,7 +232,7 @@ func forgeKing(voxel bool) [kingParts]sculpture {
 			switch tint {
 			case brass, darkGold, 0xd99054:
 				strip = 1
-			case 0xb11c39, 0x78142f:
+			case 0x500d29, 0x330f27:
 				strip = 2
 			case bone:
 				strip = 3

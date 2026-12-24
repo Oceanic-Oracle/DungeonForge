@@ -10,7 +10,7 @@ import (
 )
 
 func (e *Enemy) targetable() bool {
-	return !e.Dead && !(e.Kind == p.Spirit && e.State == "veil")
+	return !e.Dead && e.State != p.Emerging && !(e.Kind == p.Spirit && e.State == "veil")
 }
 
 // Even in the veil, slide along scenery and stay inside the arena.

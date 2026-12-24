@@ -73,6 +73,7 @@ type Player struct {
 	InputAge                                  float32
 	LastActionSequence                        uint32
 	conditions                                protocol.Conditions
+	infectionDuration                         uint64
 	fearOrigin                                protocol.Vec2
 }
 
@@ -186,13 +187,13 @@ type World struct {
 	Victory     bool
 	Checkpoint  protocol.Vec2
 
-	wave        protocol.WaveState
-	waveRetries int
-	rng         *rand.Rand
-	seed        int64
-	nextID      protocol.EntityID
-	events      []protocol.Event
-	saved       map[string]*Player
+	wave       protocol.WaveState
+	hordeParty int
+	rng        *rand.Rand
+	seed       int64
+	nextID     protocol.EntityID
+	events     []protocol.Event
+	saved      map[string]*Player
 }
 
 func NewWorld(seed int64) *World {
@@ -412,7 +413,7 @@ func (w *World) Step(dt float32) {
 	}
 	// Sample after commands (including dash and reconnect), before ordinary movement.
 	var waveStart map[*Player]protocol.Vec2
-	if w.king != nil && w.king.Wave != nil {
+	if w.king != nil && (w.king.Wave != nil || len(w.king.Flanks) != 0 && w.king.Action != protocol.Shockwave) {
 		waveStart = make(map[*Player]protocol.Vec2, len(w.Players)+len(w.Ghosts))
 		for _, p := range w.targets() {
 			waveStart[p] = p.Position
@@ -676,8 +677,9 @@ func (w *World) startRoom(room *dungeon.Room) {
 	w.emit(protocol.Event{Kind: protocol.EventCombatStart, RoomID: room.ID, Text: "Combat started: " + room.Name})
 	w.wave = protocol.WaveState{}
 	if len(room.Waves) > 0 {
-		w.wave = protocol.WaveState{RoomID: room.ID, Number: 1, Total: len(room.Waves)}
-		w.warnWave(room, 0)
+		w.hordeParty = min(protocol.MaxParty, max(1, len(w.participants)))
+		w.wave = protocol.WaveState{RoomID: room.ID, Total: len(room.Waves)}
+		w.releaseWave(room)
 	}
 	for _, spawn := range room.Spawns {
 		e := w.spawnEnemy(room, spawn)
@@ -749,10 +751,11 @@ func (w *World) checkCombatEnd() {
 				alive++
 			}
 		}
-		if alive > 0 {
-			continue
-		}
-		if len(room.Waves) > 0 && !w.advanceWave(room) {
+		if len(room.Waves) > 0 {
+			if !w.advanceWave(room, alive == 0) {
+				continue
+			}
+		} else if alive > 0 {
 			continue
 		}
 		w.cureInfections(room.ID)
@@ -834,11 +837,10 @@ func (w *World) sortedPlayers() []*Player {
 }
 
 func (w *World) Snapshot() protocol.Snapshot {
-	s := protocol.Snapshot{LightPulses: append([]protocol.LightPulse(nil), w.lightPulses...), Wave: w.wave, WaitingForReward: w.waitingForReward(), Tick: w.Tick, Defeat: w.Defeat, Victory: w.Victory, Dashes: append([]protocol.DashEffect(nil), w.DashEffects...), Hits: append([]protocol.HitEffect(nil), w.HitEffects...)}
+	s := protocol.Snapshot{LightPulses: append([]protocol.LightPulse(nil), w.lightPulses...), Wave: w.publicWave(), WaitingForReward: w.waitingForReward(), Tick: w.Tick, Defeat: w.Defeat, Victory: w.Victory, Dashes: append([]protocol.DashEffect(nil), w.DashEffects...), Hits: append([]protocol.HitEffect(nil), w.HitEffects...)}
 	if w.practice != nil {
 		s.Training = w.practice.TrainingState
 	}
-	s.Wave.Warnings = append([]protocol.Vec2(nil), w.wave.Warnings...)
 	for _, g := range w.Ghosts {
 		if !g.Dead {
 			s.Ghosts = append(s.Ghosts, playerState(g))
@@ -1081,6 +1083,7 @@ func (w *World) damageEnemy(e *Enemy, damage float32, source protocol.EntityID) 
 		e.ImpactTick = 0
 		e.PhaseTick = w.Tick
 		e.Dead = true
+		w.hordeKill(e, source)
 		e.Velocity = protocol.Vec2{}
 		if e.Brain != nil {
 			e.Brain.Kill()

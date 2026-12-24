@@ -19,6 +19,9 @@ func (h *Player) conditionSnapshot() *p.Conditions {
 // Only the tick timers drive expiry and immunity.
 func (h *Player) setCondition(k p.Condition, t p.ConditionTimer) {
 	h.conditions[k] = t
+	if k == p.Infection {
+		h.infectionDuration = t.End - t.Start
+	}
 	end := float32(t.End) / p.TickRate
 	switch k {
 	case p.Slow:
@@ -34,6 +37,7 @@ func (h *Player) setCondition(k p.Condition, t p.ConditionTimer) {
 
 func (h *Player) resetConditions() {
 	h.conditions = p.Conditions{}
+	h.infectionDuration = 0
 	h.SlowUntil, h.RootedUntil, h.StunnedUntil, h.ControlImmuneUntil = 0, 0, 0, 0
 	h.fearOrigin = p.Vec2{}
 	h.AvatarUntil, h.TemporaryHP = 0, 0

@@ -24,6 +24,12 @@ func (w *World) updateEnemies(dt float32) {
 		if room == nil || room.State != dungeon.RoomActive {
 			continue
 		}
+		if e.State == protocol.Emerging {
+			if w.Tick < e.PhaseTick+config.HordeRise {
+				continue
+			}
+			e.State = ""
+		}
 		if e.AttackCooldown > 0 {
 			e.AttackCooldown -= dt
 		}

@@ -63,7 +63,7 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 		bar(int32(point.X)-21, int32(point.Y), 42, 5, g.Resources.HP, g.Resources.MaxHP, white)
 	}
 	for _, enemy := range snapshot.Enemies {
-		if enemy.Dead {
+		if enemy.Dead || enemy.State == protocol.Emerging {
 			continue
 		}
 		height := float32(2.1)
@@ -128,26 +128,13 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 		bar(int32(point.X)-28, int32(point.Y), 56, 7, enemy.HP, enemy.MaxHP, color.RGBA{R: 210, G: 60, B: 50, A: 255})
 	}
 }
-func waveLabel(v protocol.WaveState, tick uint64) string {
-	label := fmt.Sprintf(Text("Wave %d/%d"), v.Number, v.Total)
-	seconds := float64(max(v.NextTick, tick)-tick) / protocol.TickRate
-	switch v.Phase {
-	case protocol.WaveWarning:
-		label += fmt.Sprintf(Text(" — incoming in %.1f s"), seconds)
-	case protocol.WavePause:
-		label += fmt.Sprintf(Text(" — break %.1f s"), seconds)
-	case protocol.WaveComplete:
-		label += Text(" — cleared")
-	}
-	return label
-}
 func visitedRoomLabel(snapshot protocol.Snapshot, id protocol.RoomID) string {
 	for _, room := range snapshot.Rooms {
 		if room.ID != id || !room.Visited {
 			continue
 		}
 		if snapshot.Wave.RoomID == id && snapshot.Wave.Phase != "" {
-			return waveLabel(snapshot.Wave, snapshot.Tick)
+			return roomName(room.Name)
 		}
 		text := roomName(room.Name)
 		if room.State == "active" {

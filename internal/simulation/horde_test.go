@@ -1,249 +1,294 @@
 package simulation
 
 import (
+	"reflect"
+	"testing"
+
 	"dungeonforge/internal/config"
 	"dungeonforge/internal/dungeon"
-	"dungeonforge/internal/protocol"
-	"reflect"
-	"slices"
-	"testing"
+	p "dungeonforge/internal/protocol"
 )
 
-func hordeFight(t *testing.T) (*World, *dungeon.Room, *Player) {
+func hordeFight(t *testing.T, size int) (*World, *dungeon.Room, *Player) {
 	t.Helper()
 	g, err := dungeon.Generate(42)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := layoutWorld(t, 42, g.Layout)
-	if err := w.AddPlayer(1, "Hero", protocol.Cleric); err != nil {
-		t.Fatal(err)
+	for i, c := range []p.ClassID{p.Cleric, p.Ranger, p.Guardian}[:size] {
+		if err := w.AddPlayer(p.EntityID(i+1), string(c), c); err != nil {
+			t.Fatal(err)
+		}
 	}
-	p := w.Players[1]
+	h := w.Players[1]
 	r := w.Dungeon.Room("r07")
-	p.Position = protocol.Vec2{Y: r.Bounds.Min.Y + 2}
+	h.Position = p.Vec2{Y: r.Bounds.Min.Y + 2}
 	w.Step(config.FixedDelta)
-	if w.wave.Phase != protocol.WaveWarning {
+	if w.wave.Phase != p.WaveActive || w.wave.Number != 1 {
 		t.Fatal(w.wave)
 	}
-	return w, r, p
+	return w, r, h
 }
 
 func TestHordePhases(t *testing.T) {
-	w, r, p := hordeFight(t)
-	if err := w.AddPlayer(2, "Ally", protocol.Ranger); err != nil {
-		t.Fatal(err)
-	}
-	w.Players[2].Dead = true
-	p.Resources.Ordinary, p.Resources.MaxOrdinary, p.Resources.Heavy = 0, 5, 0
-	p.Offer = w.rollOffer(p, "fountain_1")
-	check := func(phase protocol.WavePhase, number int) {
+	w, r, h := hordeFight(t, 1)
+	h.Resources.Ordinary, h.Resources.MaxOrdinary, h.Resources.Heavy = 0, 5, 0
+	h.Offer = w.rollOffer(h, "fountain_1")
+	check := func(phase p.WavePhase, number int) {
 		t.Helper()
-		v := w.Snapshot().Wave
-		if v.Phase != phase || v.Number != number || v.Total != 3 || v.RoomID != r.ID {
+		v := w.wave
+		if v.Phase != phase || v.Number != number || v.Total != len(r.Waves) || v.RoomID != r.ID {
 			t.Fatal(v)
 		}
 		w.RemovePlayer(1)
-		if err := w.AddPlayer(1, "Hero", protocol.Cleric); err != nil {
+		if err := w.AddPlayer(1, string(p.Cleric), p.Cleric); err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(w.Snapshot().Wave, v) || !w.Players[2].Dead {
+		if !reflect.DeepEqual(w.wave, v) || w.Players[1] != h {
 			t.Fatal("reconnect changed combat")
 		}
-		if phase == protocol.WaveComplete {
+		if phase == p.WaveComplete {
 			return
 		}
-		if r.State != dungeon.RoomActive || p.Resources.Ordinary != 0 || w.Snapshot().WaitingForReward {
+		if r.State != dungeon.RoomActive || h.Resources.Ordinary != 0 || w.Snapshot().WaitingForReward || len(h.pending) != 0 {
 			t.Fatal("premature clear")
+		}
+		if w.ChooseUpgrade(h.ID, p.Action{Choice: 1, Slot: p.SlotQ, OfferToken: h.Offer.Token}) == nil {
+			t.Fatal("reward during combat")
+		}
+		if got := w.Snapshot().Wave; !reflect.DeepEqual(got, p.WaveState{RoomID: r.ID, Phase: p.WaveActive}) {
+			t.Fatal("public schedule", got)
 		}
 		for _, d := range w.Dungeon.RoomDoors(r) {
 			if !d.Blocked() {
 				t.Fatal("open gate")
 			}
 		}
-		a := protocol.Action{Choice: 1, OfferToken: p.Offer.Token}
-		if p.Offer.Choices[0].Skill != "" {
-			a.Slot = protocol.SlotQ
-		}
-		if w.ChooseUpgrade(1, a) == nil {
-			t.Fatal("reward during combat")
-		}
 	}
-	starts, ends := 0, 0
-	for i, n := range []int{4, 6, 8} {
-		check(protocol.WaveWarning, i+1)
-		if len(w.wave.Warnings) != n || w.wave.NextTick != w.Tick+30 {
-			t.Fatal(w.wave)
-		}
-		swarmSteps(w, 29)
-		check(protocol.WaveWarning, i+1)
-		swarmSteps(w, 1)
-		check(protocol.WaveActive, i+1)
-		rats, skulls := 0, 0
+	for i, plan := range r.Waves {
+		check(p.WaveActive, i+1)
+		start := w.Tick
+		stepTo(w, start+config.HordeRise-1)
+		count := 0
 		for _, e := range w.Enemies {
 			if e.Dead {
 				continue
 			}
-			switch e.Kind {
-			case protocol.BoneRat:
-				rats++
-			case protocol.ExplodingSkull:
-				skulls++
+			count++
+			if e.State != p.Emerging || e.ImpactTick != 0 || e.targetable() || e.PhaseTick != start {
+				t.Fatal(e)
 			}
+		}
+		if count != plan.Count[0] || h.Resources.HP != h.Resources.MaxHP {
+			t.Fatal(i, count)
+		}
+		w.Step(config.FixedDelta)
+		for _, e := range w.Enemies {
 			w.damageEnemy(e, 1000, 1)
 		}
-		if rats != 4+i || skulls != i || len(w.wave.Warnings) != 0 || p.Resources.HP != p.Resources.MaxHP {
-			t.Fatal(rats, skulls)
-		}
-		swarmSteps(w, 1)
-		if i < 2 {
-			check(protocol.WavePause, i+2)
-			if w.wave.NextTick != w.Tick+60 || len(w.wave.Warnings) != 0 {
+		w.Step(config.FixedDelta)
+		if i+1 < len(r.Waves) {
+			check(p.WavePause, i+1)
+			end := w.Tick + plan.Pause
+			if w.wave.NextTick != end {
 				t.Fatal(w.wave)
 			}
-			swarmSteps(w, 59)
-			check(protocol.WavePause, i+2)
-			swarmSteps(w, 1)
-		} else {
-			swarmSteps(w, 5)
-			check(protocol.WaveComplete, 3)
-			if p.Resources.Ordinary != 2 || p.Resources.MaxOrdinary != 5 || p.Resources.Heavy != 0 || r.State != dungeon.RoomCleared {
-				t.Fatal("missing recovery")
+			stepTo(w, end-1)
+			check(p.WavePause, i+1)
+			w.Step(config.FixedDelta)
+		}
+	}
+	swarmSteps(w, 5)
+	check(p.WaveComplete, len(r.Waves))
+	if h.Resources.Ordinary != 2 || h.Resources.Heavy != 0 || r.State != dungeon.RoomCleared {
+		t.Fatal("missing recovery")
+	}
+	chooseFirstReward(t, w, h)
+	for _, d := range w.Dungeon.RoomDoors(r) {
+		if d.Blocked() {
+			t.Fatal("locked")
+		}
+	}
+	starts, ends := 0, 0
+	for _, e := range w.DrainEvents() {
+		switch e.Kind {
+		case p.EventCombatStart:
+			starts++
+		case p.EventCombatEnd:
+			ends++
+		}
+	}
+	if starts != 1 || ends != 1 {
+		t.Fatal(starts, ends)
+	}
+}
+
+func TestHordeFullOverlap(t *testing.T) {
+	for seed := int64(1); ; seed++ {
+		g, err := dungeon.GenerateMaze(seed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := layoutWorld(t, seed, g.Layout)
+		var r *dungeon.Room
+		for _, room := range w.Dungeon.Rooms {
+			if len(room.Waves) > 0 {
+				r = room
+				break
 			}
-			chooseFirstReward(t, w, p)
-			for _, d := range w.Dungeon.RoomDoors(r) {
-				if d.Blocked() {
-					t.Fatal("locked")
+		}
+		if len(r.Waves) < 5 {
+			if seed > 100 {
+				t.Fatal("no long horde")
+			}
+			continue
+		}
+		for i, c := range []p.ClassID{p.Cleric, p.Ranger, p.Guardian} {
+			id := p.EntityID(i + 1)
+			if err := w.AddPlayer(id, string(c), c); err != nil {
+				t.Fatal(err)
+			}
+			w.Players[id].Position = r.Waves[0].Points[i]
+			w.Players[id].RoomID = r.ID
+		}
+		w.startRoom(r)
+		count := 0
+		for i, plan := range r.Waves {
+			count += plan.Count[2]
+			if len(w.Enemies) != count || w.wave.Number != i+1 || r.State != dungeon.RoomActive {
+				t.Fatal(w.wave, count)
+			}
+			for _, e := range w.Enemies {
+				if e.Dead {
+					t.Fatal("removed survivor")
+				}
+				for _, h := range w.Players {
+					if e.Position.Distance(h.Position) < config.PlayerRadius+e.Radius {
+						t.Fatal("blocked spawn")
+					}
+				}
+				for _, a := range w.Enemies {
+					if e != a && e.Position.Distance(a.Position) < a.Radius+e.Radius {
+						t.Fatal("stacked")
+					}
 				}
 			}
-		}
-		for _, e := range w.DrainEvents() {
-			switch e.Kind {
-			case protocol.EventCombatStart:
-				starts++
-			case protocol.EventCombatEnd:
-				ends++
+			if i == 0 {
+				w.RemovePlayer(3)
 			}
+			if i+1 == len(r.Waves) {
+				break
+			}
+			w.Tick += plan.Interval - 1
+			w.checkCombatEnd()
+			if len(w.Enemies) != count {
+				t.Fatal("early release")
+			}
+			w.Tick++
+			w.checkCombatEnd()
 		}
-		wantEnds := 0
-		if i == 2 {
-			wantEnds = 1
+		if _, err := p.EncodeSnapshotPackets(w.Snapshot()); err != nil {
+			t.Fatal(err)
 		}
-		if starts != 1 || ends != wantEnds {
-			t.Fatal(starts, ends)
+		return
+	}
+}
+
+func TestHordeDeadlineTies(t *testing.T) {
+	for _, delta := range []uint64{0, 1, config.HordeMinPause, config.HordeMaxPause + 1} {
+		w, r, _ := hordeFight(t, 1)
+		deadline := w.wave.NextTick
+		r.Waves[0].Pause = config.HordeMinPause
+		w.Tick = deadline - delta
+		w.updateEnemies(config.FixedDelta)
+		for _, e := range w.Enemies {
+			w.damageEnemy(e, 1000, 1)
+		}
+		release := min(deadline, w.Tick+r.Waves[0].Pause)
+		w.checkCombatEnd()
+		if release > w.Tick && w.wave.NextTick != release {
+			t.Fatal("deadline moved", w.wave)
+		}
+		stepTo(w, release)
+		w.checkCombatEnd()
+		if w.wave.Number != 2 || len(w.Enemies) != r.Waves[0].Count[0]+r.Waves[1].Count[0] || r.State != dungeon.RoomActive {
+			t.Fatal(w.wave)
 		}
 	}
 }
 
-func TestHordeBlockedWarnings(t *testing.T) {
-	w, _, p := hordeFight(t)
-	for i := 0; i < config.HordeRetries; i++ {
-		p.Position = w.wave.Warnings[0]
-		swarmSteps(w, config.HordeWarning)
-		if w.wave.Phase != protocol.WaveWarning || slices.Contains(w.wave.Warnings, p.Position) || len(w.Enemies) > 0 {
-			t.Fatal(w.wave)
+func TestHordeInfectionTeamKills(t *testing.T) {
+	w, r, h := hordeFight(t, 3)
+	for _, id := range []p.EntityID{1, 2} {
+		w.applyCondition(w.Players[id], p.Infection, 99, 45*p.TickRate)
+	}
+	ally := w.Players[2]
+	w.RemovePlayer(2)
+	w.Tick += 12 * p.TickRate
+	end := h.conditions[p.Infection].End
+	for _, tc := range []struct {
+		k       p.EnemyKind
+		seconds uint64
+	}{{p.BoneRat, 1}, {p.ExplodingSkull, 3}, {p.Ghoul, 5}, {p.Spearman, 3}, {p.Spirit, 0}} {
+		e := w.spawnEnemy(r, dungeon.Spawn{Kind: tc.k, Position: r.Bounds.Center()})
+		w.damageEnemy(e, 1000, 3)
+		w.damageEnemy(e, 1000, 3)
+		end += tc.seconds * p.TickRate
+		for _, hero := range []*Player{h, ally} {
+			if got := hero.conditions[p.Infection]; got.End != end || got.Start != 1 || got.Source != 99 {
+				t.Fatal(tc, got, end)
+			}
 		}
 	}
-	points := w.wave.Warnings
-	if len(points) != 4+protocol.MaxParty {
-		t.Fatal(points)
+	if err := w.AddPlayer(6, string(p.Ranger), p.Ranger); err != nil {
+		t.Fatal(err)
 	}
-	for i, c := range []protocol.ClassID{protocol.Ranger, protocol.Guardian} {
-		if err := w.AddPlayer(protocol.EntityID(i+2), string(c), c); err != nil {
-			t.Fatal(err)
-		}
+	if w.Players[6].conditions[p.Infection].End != end {
+		t.Fatal("lost bonus")
 	}
-	for id, hero := range w.Players {
-		hero.Position = points[id-1]
+	clear(w.Enemies)
+	w.checkCombatEnd()
+	stepTo(w, w.wave.NextTick)
+	if h.conditions[p.Infection].End != end {
+		t.Fatal("wave bonus or early cure")
 	}
-	swarmSteps(w, config.HordeWarning)
-	if len(w.Enemies) != 4 || w.wave.Phase != protocol.WaveActive {
-		t.Fatal("blocked forever")
+}
+
+func TestHordeZombieDuringPause(t *testing.T) {
+	w, r, h := hordeFight(t, 2)
+	w.applyCondition(h, p.Infection, 99, 2)
+	clear(w.Enemies)
+	w.Step(config.FixedDelta)
+	due := w.wave.NextTick
+	stepTo(w, due-1)
+	if !w.hasZombie(h) || w.wave.NextTick != due || r.State != dungeon.RoomActive {
+		t.Fatal("lost deadline on transformation", w.wave)
 	}
-	for _, e := range w.Enemies {
-		if !slices.Contains(points[protocol.MaxParty:], e.Position) {
-			t.Fatal("unsafe or unannounced")
-		}
+	w.Step(config.FixedDelta)
+	if !w.hasZombie(h) || w.wave.Number != 2 || len(w.Enemies) != 1+r.Waves[1].Count[1] {
+		t.Fatal("zombie delayed release", w.wave)
 	}
 }
 
 func TestHordeLastBlastWipe(t *testing.T) {
-	w, r, p := hordeFight(t)
-	swarmSteps(w, 30)
-	for range 2 {
-		for _, e := range w.Enemies {
-			if !e.Dead {
-				w.damageEnemy(e, 1000, 1)
-			}
-		}
-		swarmSteps(w, 91)
+	w, r, h := hordeFight(t, 1)
+	for w.wave.Number < w.wave.Total {
+		clear(w.Enemies)
+		w.Tick = w.wave.NextTick
+		w.checkCombatEnd()
 	}
-	var last *Enemy
-	for _, e := range w.Enemies {
-		if e.Dead {
-			continue
-		}
-		if last == nil && e.Kind == protocol.ExplodingSkull {
-			last = e
-			continue
-		}
-		w.damageEnemy(e, 1000, 1)
-	}
-	if last == nil {
-		t.Fatal("missing skull")
-	}
-	p.Position = last.Position.Add(protocol.Vec2{X: 1})
-	p.Resources.HP = 1
+	clear(w.Enemies)
+	last := w.spawnEnemy(r, dungeon.Spawn{Kind: p.ExplodingSkull, Position: r.Bounds.Center()})
+	h.Position = last.Position.Add(p.Vec2{X: 1})
+	h.Resources.HP = 1
 	swarmSteps(w, 1+config.SkullWindupTicks)
 	if !last.Dead || !w.Defeat || r.State == dungeon.RoomCleared {
 		t.Fatal(last, w.Defeat)
 	}
 	for _, e := range w.DrainEvents() {
-		if e.Kind == protocol.EventCombatEnd {
+		if e.Kind == p.EventCombatEnd {
 			t.Fatal("clear on wipe")
 		}
-	}
-}
-
-func TestMazeHordeReserves(t *testing.T) {
-	g, err := dungeon.GenerateMaze(1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := layoutWorld(t, 1, g.Layout)
-	r := w.Dungeon.Room("m46")
-	for i, c := range []protocol.ClassID{protocol.Ranger, protocol.Guardian, protocol.Cleric} {
-		if err := w.AddPlayer(protocol.EntityID(i+1), string(c), c); err != nil {
-			t.Fatal(err)
-		}
-	}
-	w.startRoom(r)
-	w.wave.Number = 3
-	points := r.Waves[2].Points
-	for id, h := range w.Players {
-		h.Position = points[id-1]
-	}
-	w.warnWave(r, config.HordeRetries)
-	if len(w.wave.Warnings) != 11+protocol.MaxParty {
-		t.Fatal(w.wave)
-	}
-	for id, h := range w.Players {
-		h.Position = w.wave.Warnings[id-1]
-	}
-	w.Tick = w.wave.NextTick
-	w.advanceWave(r)
-	if len(w.Enemies) != 11 {
-		t.Fatal(w.wave)
-	}
-	for _, e := range w.Enemies {
-		if !slices.Contains(points[2*protocol.MaxParty:], e.Position) {
-			t.Fatal(e.Position)
-		}
-	}
-	clear(w.Enemies)
-	w.checkCombatEnd()
-	w.startRoom(w.Dungeon.Room("m03"))
-	if w.Snapshot().Wave.Phase != "" {
-		t.Fatal("false wave signal")
 	}
 }

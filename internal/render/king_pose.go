@@ -12,17 +12,38 @@ func kingSin(a float32) float32  { return float32(math.Sin(float64(a))) }
 func kingCos(a float32) float32  { return float32(math.Cos(float64(a))) }
 
 type royalPose struct {
-	grip, axis              point3
-	twist, lean, knee, call float32
+	grip, axis                                         point3
+	twist, lean, knee, call, chain, rush, free, stride float32
 }
 
 func (p royalPose) along(d float32) point3 { return rl.Vector3Add(p.grip, rl.Vector3Scale(p.axis, d)) }
+func (p royalPose) chainHand() point3 {
+	return rl.Vector3Lerp(p.along(-.18), v3(-.62, 2.25, 1.23), p.chain)
+}
+
+// One continuous cut. The hips lead, the tip crosses the middle of the
+// sector on the server contact tick and carries on past the other shoulder.
+func kingCut(angle float32) royalPose {
+	d := v3(kingSin(angle), 0, kingCos(angle))
+	return royalPose{
+		grip: v3(.91*d.X, 1.52-.24*d.Z, .91*d.Z),
+		axis: d, twist: angle*.59 + .24, lean: .22 + .12*d.Z, stride: 1,
+	}
+}
+
 func kingPose(s protocol.Snapshot) royalPose {
 	k := s.King
 	age := float32(s.Tick-k.Start) + s.FrameOffset*protocol.TickRate
 	duration := float32(k.End - k.Start)
 	t := min(1, age/max(1, duration))
-	p := royalPose{grip: v3(.32, 1.43, .68), axis: rl.Vector3Normalize(v3(.74, .32, .6))}
+	// Solve the pitch from the grip height so the blade scrapes the tiles
+	// throughout the stride, including at fractional render ticks.
+	time := frameTime(s)
+	h := float32(1.63) + .052*kingSin(time*7.2)
+	pitch := (.045 - h) / kingBlade
+	run := float32(math.Sqrt(float64(1 - pitch*pitch)))
+	a := float32(-2.39) + .062*kingSin(time*3.6)
+	p := royalPose{grip: v3(-.65, h, -.04), axis: v3(kingSin(a)*run, pitch, kingCos(a)*run), twist: -.24, free: 1, lean: .07}
 	rest := p
 	blend := func(to royalPose, a float32) {
 		p.grip = rl.Vector3Lerp(p.grip, to.grip, a)
@@ -30,25 +51,40 @@ func kingPose(s protocol.Snapshot) royalPose {
 		p.twist += (to.twist - p.twist) * a
 		p.lean += (to.lean - p.lean) * a
 		p.call += (to.call - p.call) * a
+		p.chain += (to.chain - p.chain) * a
+		p.rush += (to.rush - p.rush) * a
+		p.free += (to.free - p.free) * a
+		p.stride += (to.stride - p.stride) * a
 	}
-	planted := royalPose{grip: v3(0, 1.91, .91), axis: v3(0, -1, 0), lean: .26}
+	planted := royalPose{grip: v3(0, 2.36, .91), axis: v3(0, -1, 0), lean: .26}
+	thrust := royalPose{grip: v3(0, 2.29, 1.14), axis: v3(0, -1, 0), lean: .33}
+	cast := royalPose{grip: v3(.78, 1.55, .28), axis: rl.Vector3Normalize(v3(.65, -.72, -.78)), chain: 1, twist: .54, lean: .22}
+	rush := royalPose{grip: v3(-.74, 1.36, .17), axis: rl.Vector3Normalize(v3(-.46, -.49, -.83)), free: 1, rush: 1, twist: -.83, lean: .51}
 	switch k.Action {
-	case protocol.Approach:
-		if duration == config.KingIntro {
-			p.grip.Y += .58 * kingSin(t*math.Pi)
-			p.axis.Y += 1.2*kingSin(t*math.Pi) - .63*(1-t)
-			p.axis = rl.Vector3Normalize(p.axis)
-		}
+	case protocol.Roar:
+		raised := royalPose{grip: v3(0, 3.65, 1.04), axis: v3(0, -1, 0), lean: -.13}
+		blend(raised, easeKing(t/.36))
+		blend(thrust, easeKing((t-.72)/.18))
+	case protocol.Hook:
+		blend(cast, easeKing(t/.47))
+		p.chain *= easeKing((t - .52) / .48)
+	case protocol.Pull:
+		p = cast
+		p.chain -= .48 * easeKing(t)
+	case protocol.Brace:
+		blend(rush, easeKing(t/.65))
+		p.lean -= .23 * kingSin(t*math.Pi)
+	case protocol.Shoulder:
+		p = rush
 	case protocol.Sweep:
-		a := -1.52 * easeKing(t/.64) * (1 - easeKing((t-.72)/.28))
-		d := v3(kingSin(a), 0, kingCos(a))
-		blend(royalPose{grip: v3(.78*d.X, 1.38-.12*d.Z, .78*d.Z), axis: d, twist: a * .68, lean: .18}, easeKing(t/.38))
+		u := max(0, (t-.63)/.37)
+		blend(kingCut(-2.27*max(0, kingCos(math.Pi*.5*u))), easeKing(t/.56))
 	case protocol.Shockwave:
-		blend(royalPose{grip: v3(0, 2.95, .49), axis: rl.Vector3Normalize(v3(0, 1, -.28)), lean: -.18}, easeKing(t/.59))
+		blend(royalPose{grip: v3(0, 3.64, .49), axis: rl.Vector3Normalize(v3(0, 1, -.28)), lean: -.18}, easeKing(t/.59))
 		a := easeKing((t - .69) / .31)
 		angle := 1.844 - 2.67*a
 		p.axis = rl.Vector3Lerp(p.axis, v3(0, kingSin(angle), kingCos(angle)), easeKing(t/.59))
-		p.grip = rl.Vector3Lerp(p.grip, v3(0, 1.67, .88), a)
+		p.grip = rl.Vector3Lerp(p.grip, v3(0, 1.93, .88), a)
 		p.lean += .55 * a
 	case protocol.Ritual:
 		planted.call = easeKing(age / 15)
@@ -56,12 +92,21 @@ func kingPose(s protocol.Snapshot) royalPose {
 	case protocol.Recover, protocol.Exposed:
 		elapsed := float32(s.Tick-k.Contact) + s.FrameOffset*protocol.TickRate
 		switch k.LastAction {
+		case protocol.Roar:
+			p = thrust
+			p.lean -= .46 * kingSin(t*math.Pi)
+		case protocol.Pull, protocol.Hook:
+			p = cast
+			if k.LastAction == protocol.Pull {
+				p.chain = .52
+			}
+		case protocol.Shoulder:
+			p = rush
+			p.lean += .2 * kingSin(t*math.Pi)
 		case protocol.Sweep:
-			a := 1.49 * easeKing(elapsed/6)
-			d := v3(kingSin(a), 0, kingCos(a))
-			p = royalPose{grip: v3(.78*d.X, 1.26, .78*d.Z), axis: d, twist: a * .68, lean: .18}
+			p = kingCut(2.19 * kingSin(math.Pi*.5*min(1, elapsed/9)))
 		case protocol.Shockwave:
-			p = royalPose{grip: v3(0, 1.67, .88), axis: v3(0, kingSin(-.826), kingCos(-.826)), lean: .37}
+			p = royalPose{grip: v3(0, 1.93, .88), axis: v3(0, kingSin(-.826), kingCos(-.826)), lean: .37}
 		case protocol.Ritual:
 			p = planted
 			p.call = 1 - easeKing(elapsed/12)
@@ -75,8 +120,17 @@ func kingPose(s protocol.Snapshot) royalPose {
 		if k.Action == protocol.Exposed {
 			blend(rest, easeKing((t-.78)/.22))
 		} else {
-			blend(rest, easeKing((t-.45)/.55))
+			back := easeKing((t - .45) / .55)
+			blend(rest, back)
+			if k.LastAction == protocol.Sweep {
+				// Return the hilt around the hips rather than through the waist.
+				p.grip.Z += 1.02 * kingSin(back*math.Pi)
+			}
 		}
+	}
+	// A low recovery must pivot on the point instead of cutting through the floor.
+	if drop := p.along(kingBlade).Y; drop < .035 && k.Action != protocol.Ritual && k.Action != protocol.Roar && k.Action != protocol.Exposed && k.LastAction != protocol.Ritual && k.LastAction != protocol.Roar {
+		p.grip.Y += .035 - drop
 	}
 	return p
 }
@@ -176,23 +230,23 @@ func drawKing(g *PrimitiveGeometry, e protocol.EnemyState, s protocol.Snapshot, 
 		p.knee = easeKing(death * 2)
 		p.lean = 1.5 * easeKing(death)
 		a := easeKing(death * 1.6)
-		p.grip = v3(.56, 1.43-1.31*a, .57)
-		p.axis = rl.Vector3Normalize(rl.Vector3Lerp(p.axis, v3(1, 0, 0), a))
+		p.grip = v3(.56+.42*a, 1.43-1.25*a, .57+.45*a)
+		p.axis = rl.Vector3Normalize(rl.Vector3Lerp(p.axis, v3(.87, 0, -.49), a))
 	}
 	tick := frameTime(s) * protocol.TickRate
 	walk := min(1, e.Velocity.Length()/config.KingSpeed)
-	step := tick * .34
-	shift := .099 * kingSin(step) * walk
-	pelvis := v3(shift, 1.14-.62*p.knee+.044*kingCos(2*step)*walk, 0)
+	step := tick * .24
+	shift := .065 * kingSin(step) * walk
+	pelvis := v3(shift, 1.73-1.11*p.knee+.048*kingCos(2*step)*walk-.24*p.rush-.2*p.stride, .16*p.stride)
 	torso := rl.MatrixMultiply(rl.MatrixRotateX(-p.lean), modelTransform(pelvis, v3(1, 1, 1), p.twist))
 	joint := func(x, y, z float32) point3 { return rl.Vector3Transform(v3(x, y, z), torso) }
-	chest := rl.MatrixMultiply(at(v3(0, .54, 0)), torso)
+	chest := rl.MatrixMultiply(modelTransform(v3(0, .62, 0), v3(.74, 1.19, .78), 0), torso)
 	draw(cuirass, chest)
 	if k.Phase >= 2 {
 		draw(fissure, chest)
-		draw(fissure, modelTransform(joint(-.37, .88, -.506), v3(.62, .46, .14), p.twist))
+		draw(fissure, modelTransform(joint(-.25, .97, -.395), v3(.53, .49, .14), p.twist))
 	}
-	head := rl.MatrixMultiply(rl.MatrixRotateX(-.37*p.knee), rl.MatrixMultiply(at(v3(0, 1.34, .04)), torso))
+	head := rl.MatrixMultiply(rl.MatrixRotateX(-.37*p.knee), rl.MatrixMultiply(modelTransform(v3(0, 1.54, .06), v3(.76, .88, .8), -p.twist*.48), torso))
 	draw(helm, head)
 	draw(skullFace, head)
 	if death < .46 {
@@ -205,11 +259,16 @@ func drawKing(g *PrimitiveGeometry, e protocol.EnemyState, s protocol.Snapshot, 
 		q.X += x * a * 1.3
 		q.Z += a * (1 - 2*x*x)
 		q.Y = q.Y*(1-a) + .12*a + kingSin(a*math.Pi)*.76
-		draw(crownPoint, rl.MatrixMultiply(rl.MatrixRotateZ(x*(-.35+1.24*a)+a), at(q)))
+		spire := rl.MatrixMultiply(rl.MatrixScale(.85, .89-.2*x*x, 1), rl.MatrixRotateZ(x*(.35+1.24*a)+a))
+		draw(crownPoint, rl.MatrixMultiply(spire, at(q)))
 	}
-	cape := joint(0, .96, -.495)
-	length := min(1, (cape.Y-.12)/1.53)
-	draw(mantle, rl.MatrixMultiply(rl.MatrixRotateX(-.13-.1*walk*kingSin(step-.9)), modelTransform(cape, v3(1, max(.08, length), 1), p.twist*.48-facing.lag*.57)))
+	cape := joint(0, 1.13, -.36)
+	length := min(1.48, (cape.Y-.12)/1.76)
+	billow := .055*kingSin(tick*.14) + .13*walk*kingSin(step-.9) + .48*p.rush
+	if e.Dead {
+		billow = 0
+	}
+	draw(mantle, rl.MatrixMultiply(rl.MatrixRotateX(-.13-billow), modelTransform(cape, v3(.69, max(.08, length), 1), p.twist*.48-facing.lag*.57)))
 	draw(sword, kingAxis(p.grip, p.axis, 1, 1))
 	link := func(a, b point3, w float32) {
 		d := rl.Vector3Subtract(b, a)
@@ -220,43 +279,49 @@ func drawKing(g *PrimitiveGeometry, e protocol.EnemyState, s protocol.Snapshot, 
 		if x < 0 {
 			phase += math.Pi
 		}
-		foot := v3(x*.35, .011+.2*walk*max(0, kingSin(phase)), .35*walk*kingCos(phase)+x*(.14+.38*p.knee))
-		knee := v3(x*.37, .63+.12*walk*max(0, kingSin(phase)), .21+foot.Z*.52)
+		foot := v3(x*(.245+.21*p.stride), .011+.24*walk*max(0, kingSin(phase)), .43*walk*kingCos(phase)+x*(.19+.38*p.knee+.38*p.stride))
+		knee := v3(foot.X, .92+.17*walk*max(0, kingSin(phase)), .21+foot.Z*.52+.21*p.stride)
 		if x < 0 {
-			knee.Y -= .414 * p.knee
+			knee.Y -= .73 * p.knee
 			knee.Z += .34 * p.knee
 		}
-		draw(bootPlate, at(foot))
-		link(foot, knee, 1.04)
-		link(knee, v3(x*.29, pelvis.Y, 0), 1.16)
-		shoulder := joint(x*.69, .87, 0)
+		draw(bootPlate, modelTransform(foot, v3(.71, 1, .96), x*.16))
+		link(foot, knee, .73)
+		link(knee, v3(x*.22+shift, pelvis.Y, pelvis.Z), .84)
+		shoulder := joint(x*.51, 1.06, 0)
 		hand := p.along(x * .18)
 		if x < 0 {
-			hand = rl.Vector3Lerp(hand, v3(-1.27, 2.38, .43), p.call)
+			hand = rl.Vector3Lerp(p.chainHand(), v3(-1.18, 2.88, .43), p.call)
+		} else {
+			hand = rl.Vector3Lerp(hand, v3(.62, 1.59+.42*p.rush, .23+.17*walk*kingCos(step)+.55*p.rush), p.free)
 		}
 		elbow := rl.Vector3Lerp(shoulder, hand, .49)
-		elbow.X += x * .276
-		elbow.Y -= .32
-		elbow.Z -= .1
-		link(shoulder, elbow, .91)
-		link(elbow, hand, .83)
-		draw(gauntlet, kingAxis(hand, p.axis, 1, 1))
-		size := float32(.62)
+		elbow.X += x * .183
+		elbow.Y -= .24
+		elbow.Z -= .15
+		link(shoulder, elbow, .64)
+		link(elbow, hand, .71)
+		draw(gauntlet, kingAxis(hand, p.axis, .88, .78))
+		size := float32(.64)
 		if x > 0 {
-			size = 1
+			size = .77
 			if k.Phase == 3 {
 				a := min(1, float32(s.Tick-k.PhaseStart)/17)
 				if a < 1 && !e.Dead {
 					q := shoulder
 					q.X += a * 1.1
 					q.Y += kingSin(a*math.Pi)*.6 - a*a*1.8
-					draw(parade, rl.MatrixMultiply(rl.MatrixRotateZ(a*4), at(q)))
+					draw(parade, rl.MatrixMultiply(rl.MatrixRotateZ(a*4), modelTransform(q, v3(size, size, size), 0)))
 				}
 				draw(gauntlet, at(shoulder))
 				draw(fissure, modelTransform(shoulder, v3(.41, .36, .41), 0))
 				continue
 			}
 		}
-		draw(parade, modelTransform(shoulder, v3(size, size, size), p.twist))
+		yaw := p.twist
+		if x < 0 {
+			yaw += math.Pi
+		}
+		draw(parade, modelTransform(shoulder, v3(size, size, size), yaw))
 	}
 }

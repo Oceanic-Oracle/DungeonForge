@@ -15,7 +15,7 @@ func TestDeadActorsPlayFullDeathAnimation(t *testing.T) {
 			t.Fatalf("%s death clip=%q loop=%v", class, clip, loop)
 		}
 	}
-	for _, kind := range []protocol.EnemyKind{protocol.SkeletonWarrior, protocol.SkeletonArcher, protocol.SkeletonCleric} {
+	for _, kind := range []protocol.EnemyKind{protocol.SkeletonWarrior, protocol.SkeletonArcher, protocol.SkeletonCleric, protocol.Spearman} {
 		clip, loop := enemyAnimation(protocol.EnemyState{Kind: kind, Dead: true})
 		if clip != "Death_A" || loop {
 			t.Fatalf("%s death clip=%q loop=%v", kind, clip, loop)

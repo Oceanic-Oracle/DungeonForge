@@ -73,6 +73,12 @@ func playKing(t *testing.T, w *World) {
 			if k.Action == protocol.Sweep && k.End-w.Tick <= 17 && kingSector(d.Mul(-1), k.Direction) {
 				p.Input.Move = dir.Mul(-1)
 			}
+			if k.Action == protocol.Brace || k.Action == protocol.Hook || k.Action == protocol.Shoulder {
+				p.Input.Move = k.Direction.Perp()
+				if d.Dot(p.Input.Move) > 0 {
+					p.Input.Move = p.Input.Move.Mul(-1)
+				}
+			}
 			if k.Action == protocol.Shockwave && k.End-w.Tick <= 16 || k.Wave != nil && k.Wave.Distance < 4 {
 				side := k.Direction.Perp()
 				if d.Dot(side) > 0 {
@@ -203,7 +209,7 @@ func TestKingPhases(t *testing.T) {
 		if k.Phase != 3 || k.Altar != 0 || k.boss.HP != 310 || len(w.Enemies) != 1 {
 			t.Fatal(k)
 		}
-		for _, a := range []protocol.KingAction{protocol.Sweep, protocol.Sweep, protocol.Shockwave, protocol.Exposed} {
+		for _, a := range []protocol.KingAction{protocol.Roar, protocol.Brace, protocol.Shoulder, protocol.Shockwave, protocol.Exposed} {
 			for n := 0; n < 60 && k.Action != a; n++ {
 				kingSteps(w, 1)
 			}

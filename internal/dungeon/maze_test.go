@@ -214,7 +214,7 @@ func TestMazeBands(t *testing.T) {
 	for _, r := range g.Layout.Rooms {
 		if len(r.Waves) > 0 {
 			z, err := r.InitialDanger()
-			if err != nil || z.Score != 22 || !z.Horde || z.Band != High {
+			if err != nil || z.Score < 16 || !z.Horde || z.Band != High {
 				t.Fatal(z, err)
 			}
 		}

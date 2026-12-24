@@ -181,6 +181,8 @@ func (r *Renderer) ResetSession() {
 	r.rats.stop()
 	if r.geometry != nil {
 		r.geometry.poses = nil
+		r.geometry.spearActions = nil
+		r.geometry.spearStances = nil
 	}
 	r.interpolation = view.NewInterpolator()
 	r.cameraInitialized = false
@@ -607,12 +609,6 @@ func (r *Renderer) roomWalls(room *dungeon.Room) {
 	horizontalWalls(r.dungeon, bounds, func(x, y, w float32) { r.wall(protocol.Vec2{X: x, Y: y}, w, .25) })
 }
 func (r *Renderer) drawTelegraphs(snapshot protocol.Snapshot) {
-	for _, pos := range snapshot.Wave.Warnings {
-		remaining := float32(max(snapshot.Tick, snapshot.Wave.NextTick)-snapshot.Tick) / config.HordeWarning
-		ring(pos, .12, .68, rl.Orange)
-		ring(pos, .14, .15+.51*remaining, gold)
-		rl.DrawSphere(worldPosition(pos, .34), .12, rl.Orange)
-	}
 	for _, enemy := range snapshot.Enemies {
 		if enemy.Kind == protocol.Spirit {
 			drawSpiritArea(enemy, swarmTime(snapshot))
@@ -691,6 +687,9 @@ func (r *Renderer) drawEntities(snapshot protocol.Snapshot) {
 		r.drawProjectile(projectile)
 	}
 	for _, enemy := range snapshot.Enemies {
+		if enemy.State == protocol.Emerging {
+			drawHordeDebris(enemy, swarmTime(snapshot))
+		}
 		if enemy.Kind == protocol.Morgrave || enemy.Kind == protocol.SummonAltar {
 			drawKing(r.geometry, enemy, snapshot, r.stylized)
 		} else if enemy.Kind == protocol.BoneRat || enemy.Kind == protocol.ExplodingSkull {
@@ -698,7 +697,7 @@ func (r *Renderer) drawEntities(snapshot protocol.Snapshot) {
 		} else if enemy.Kind == protocol.Spirit {
 			drawSpirit(r.geometry, enemy, swarmTime(snapshot), r.stylized)
 		} else if enemy.Kind == protocol.Spearman {
-			drawSpearman(r.geometry, enemy, swarmTime(snapshot), r.stylized)
+			drawSpearman(r.geometry, enemy, snapshot, r.stylized)
 		} else if enemy.Kind == protocol.Ghoul || enemy.Kind == protocol.Zombie {
 			drawUndead(r.geometry, enemy, swarmTime(snapshot), r.stylized)
 		} else if r.stylized != nil {

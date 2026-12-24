@@ -63,31 +63,29 @@ func TestHordeQUIC(t *testing.T) {
 		}
 		return false
 	})
-	if a.Wave.Phase != protocol.WaveWarning || len(a.Wave.Warnings) != 4 || len(a.Enemies) != 0 {
-		t.Fatal(a.Wave)
+	if a.Wave.Phase != protocol.WaveActive || len(a.Enemies) != first.Waves[0].Count[2] {
+		t.Fatal(a.Wave, len(a.Enemies))
+	}
+	for _, e := range a.Enemies {
+		if e.State != protocol.Emerging || e.ImpactTick != 0 {
+			t.Fatal(e)
+		}
 	}
 	check := func(c *Client) {
 		b := waitSnapshot(t, c, func(s protocol.Snapshot) bool { return s.Wave.Phase != "" })
-		if !reflect.DeepEqual(a.Wave, b.Wave) || len(b.Enemies) != 0 {
+		if !reflect.DeepEqual(b.Wave, protocol.WaveState{RoomID: first.ID, Phase: protocol.WaveActive}) || len(b.Enemies) != len(a.Enemies) {
 			t.Fatal(b.Wave)
+		}
+		for _, e := range b.Enemies {
+			if e.PhaseTick != a.Enemies[0].PhaseTick || e.State != protocol.Emerging {
+				t.Fatal("lost emergence", e)
+			}
 		}
 	}
 	check(peer)
 	peer.Close()
 	waitSnapshot(t, host, func(s protocol.Snapshot) bool { return len(s.Players) == 2 })
-	back := connect(protocol.Ranger)
-	check(back)
-	for _, c := range []*Client{host, back} {
-		b := waitSnapshot(t, c, func(s protocol.Snapshot) bool { return s.Wave.Phase == protocol.WaveActive })
-		if len(b.Wave.Warnings) != 0 || len(b.Enemies) != 4 || b.Wave.Number != 1 {
-			t.Fatal(b.Wave)
-		}
-		for _, e := range b.Enemies {
-			if e.Kind != protocol.BoneRat {
-				t.Fatal("future enemy")
-			}
-		}
-	}
+	check(connect(protocol.Ranger))
 }
 
 func TestMazeHordeQUIC(t *testing.T) {
@@ -97,6 +95,7 @@ func TestMazeHordeQUIC(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSnapshot(t, host, func(s protocol.Snapshot) bool { return len(s.Players) == 2 && s.WaitingHost == 0 })
+	var arena *dungeon.Room
 	pause(host, func(room *party) {
 		w := room.world
 		h := w.Players[host.PlayerID()]
@@ -104,41 +103,36 @@ func TestMazeHordeQUIC(t *testing.T) {
 		h.Resources.MaxOrdinary = 5
 		for _, r := range w.Dungeon.Rooms {
 			if len(r.Waves) > 0 {
+				arena = r
 				h.Position = r.Bounds.Center()
 				break
 			}
 		}
 	})
-	for i, count := range []int{6, 8, 11} {
-		n := i + 1
-		warning := func(s protocol.Snapshot) bool { return s.Wave.Number == n && s.Wave.Phase == protocol.WaveWarning }
-		snap := waitSnapshot(t, host, warning)
-		if len(snap.Wave.Warnings) != count || len(snap.Chests) != 0 {
-			t.Fatal(snap.Wave)
-		}
-		if n == 3 {
-			peer.Close()
-			waitSnapshot(t, host, func(s protocol.Snapshot) bool { return len(s.Players) == 1 })
-			peer = connect(protocol.Guardian)
-			if back := waitSnapshot(t, peer, warning); !reflect.DeepEqual(snap.Wave, back.Wave) {
-				t.Fatal("lost wave")
+	var after uint64
+	for i, plan := range arena.Waves {
+		active := func(s protocol.Snapshot) bool {
+			if s.Tick <= after || s.Wave.Phase != protocol.WaveActive {
+				return false
 			}
-		}
-		pause(host, func(room *party) {
-			w := room.world
-			for w.Tick < snap.Wave.NextTick {
-				w.Step(config.FixedDelta)
+			for _, e := range s.Enemies {
+				if !e.Dead && e.State == protocol.Emerging {
+					return true
+				}
 			}
-		})
-		active := waitSnapshot(t, peer, func(s protocol.Snapshot) bool { return s.Wave.Number == n && s.Wave.Phase == protocol.WaveActive })
-		alive := 0
-		for _, e := range active.Enemies {
-			if !e.Dead {
-				alive++
-			}
+			return false
 		}
-		if alive != count {
-			t.Fatal(n, alive)
+		for _, c := range []*Client{host, peer} {
+			snap := waitSnapshot(t, c, active)
+			count := 0
+			for _, e := range snap.Enemies {
+				if !e.Dead {
+					count++
+				}
+			}
+			if count != plan.Count[1] || len(snap.Chests) != 0 || !reflect.DeepEqual(snap.Wave, protocol.WaveState{RoomID: arena.ID, Phase: protocol.WaveActive}) {
+				t.Fatal(i, count, snap.Wave)
+			}
 		}
 		pause(host, func(room *party) {
 			w := room.world
@@ -150,10 +144,29 @@ func TestMazeHordeQUIC(t *testing.T) {
 				e.Dead = true
 			}
 			w.Step(config.FixedDelta)
-			if n < 3 {
-				for j := 0; j < 60; j++ {
-					w.Step(config.FixedDelta)
-				}
+			after = w.Tick
+		})
+		if i+1 == len(arena.Waves) {
+			break
+		}
+		empty := func(s protocol.Snapshot) bool { return s.Tick >= after && s.Wave.Phase == protocol.WaveActive }
+		snap := waitSnapshot(t, host, empty)
+		if len(snap.Chests) != 0 || snap.WaitingForReward {
+			t.Fatal("empty pause cleared")
+		}
+		if i == 0 {
+			peer.Close()
+			waitSnapshot(t, host, func(s protocol.Snapshot) bool { return len(s.Players) == 1 })
+			peer = connect(protocol.Guardian)
+			back := waitSnapshot(t, peer, empty)
+			if !reflect.DeepEqual(snap.Wave, back.Wave) {
+				t.Fatal("lost encounter")
+			}
+		}
+		pause(host, func(room *party) {
+			w := room.world
+			for w.Tick < after+plan.Pause {
+				w.Step(config.FixedDelta)
 			}
 		})
 	}

@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -23,19 +24,19 @@ func TestKingFrontAtWall(t *testing.T) {
 	}
 }
 func TestKingContactPose(t *testing.T) {
-	for _, a := range []protocol.KingAction{protocol.Sweep, protocol.Shockwave, protocol.Ritual} {
+	for _, a := range []protocol.KingAction{protocol.Sweep, protocol.Shockwave, protocol.Ritual, protocol.Roar, protocol.Pull, protocol.Hook, protocol.Shoulder} {
 		k := &protocol.KingState{Action: a, Start: 40, End: 70}
 		s := protocol.Snapshot{King: k, Tick: 70}
 		before := kingPose(s)
 		k.LastAction, k.Contact, k.Action, k.Start, k.End = a, 70, protocol.Recover, 70, 100
 		after := kingPose(s)
-		if rl.Vector3Distance(before.along(2.23), after.along(2.23)) > .001 {
+		if rl.Vector3Distance(before.along(kingBlade), after.along(kingBlade)) > .001 {
 			t.Fatal("jump", a, before, after)
 		}
 		if a == protocol.Sweep && after.axis.Z < .999 {
 			t.Fatal("off centre")
 		}
-		if a == protocol.Shockwave && after.along(2.23).Y > .06 {
+		if a == protocol.Shockwave && after.along(kingBlade).Y > .06 {
 			t.Fatal("above floor")
 		}
 		for frame := 0; frame < 60; frame++ {
@@ -93,18 +94,40 @@ func TestKingMeshAxes(t *testing.T) {
 func TestKingFrameRates(t *testing.T) {
 	k := &protocol.KingState{Action: protocol.Sweep, Start: 30, End: 30 + config.KingSweepTicks}
 	for _, fps := range []int{30, 60} {
-		last := float32(-2)
+		last := -math.Pi
 		for i := 0; i <= config.KingSweepTicks*fps/30; i++ {
 			s := protocol.Snapshot{King: k, Tick: 30 + uint64(i*30/fps), FrameOffset: float32(i*30%fps) / float32(fps*30)}
 			p := kingPose(s)
-			if s.Tick > 49 && p.axis.X < last {
+			// The swing now starts behind the shoulder. X reverses at
+			// ninety degrees, while the actual heading keeps increasing.
+			heading := math.Atan2(float64(p.axis.X), float64(p.axis.Z))
+			if s.Tick > 49 && heading < last {
 				t.Fatal("reversed sweep", fps, i)
 			}
-			last = p.axis.X
+			last = heading
 		}
-		if last != 0 {
+		if last < -.001 || last > .001 {
 			t.Fatal("missed contact", fps, last)
 		}
+	}
+}
+
+func TestKingDragAndFollowThrough(t *testing.T) {
+	k := &protocol.KingState{Action: protocol.Approach, Start: 60, End: 105}
+	for i := 0; i <= 90; i++ {
+		p := kingPose(protocol.Snapshot{King: k, Tick: 60 + uint64(i/2), FrameOffset: float32(i%2) / 60})
+		tip := p.along(kingBlade)
+		if tip.Z > -.9 || tip.Y < .03 || tip.Y > .06 {
+			t.Fatal("point lost floor contact", i, tip)
+		}
+	}
+	k.Action, k.Start, k.End = protocol.Sweep, 105, 132
+	pose := func(tick uint64) royalPose { return kingPose(protocol.Snapshot{King: k, Tick: tick}) }
+	wind, hit := pose(121), pose(132)
+	k.Action, k.LastAction, k.Contact, k.Start, k.End = protocol.Recover, protocol.Sweep, 132, 132, 162
+	follow := pose(141)
+	if wind.axis.Z >= 0 || follow.axis.Z >= 0 || wind.twist >= -1 || follow.twist <= 1 || math.Abs(float64(hit.along(kingBlade).Z-config.KingSweepRadius)) > .025 {
+		t.Fatal(wind, hit, follow)
 	}
 }
 

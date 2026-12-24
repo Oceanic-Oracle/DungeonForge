@@ -114,7 +114,7 @@ func drawGhoul(g *PrimitiveGeometry, e p.EnemyState, tick float64, s *StylizedSc
 	face := g.swarmFacing(e, tick)
 	m := ghoulMotionAt(e, tick)
 	yaw := face.yaw
-	root := modelTransform(worldPosition(e.Position, m.lift), v3(ghoulScale, ghoulScale, ghoulScale), yaw)
+	root := modelTransform(worldPosition(e.Position, m.lift+hordeLift(e, tick)), v3(ghoulScale, ghoulScale, ghoulScale), yaw)
 	rig := rigFor(g, s, &g.ghoul, carveGhoul, root)
 	defer rig.finish()
 	if e.Dead {

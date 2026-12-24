@@ -76,18 +76,14 @@ func TestKingFrames(t *testing.T) {
 		p := w.Players[1]
 		p.RoomID = ""
 		p.Position = gate.Position.Sub(gate.Inward.Mul(2.6))
-		type shot struct {
-			Tick uint64
-			Name string
-		}
-		var reel []shot
+		var reel []kingShot
 		viewer := protocol.EntityID(1)
 		angle := float32(0)
 		frame := func(stage string) {
 			s := w.Snapshot()
 			s.RunID = 1
 			if strings.HasPrefix(stage, "III-") || stage == "victory" || strings.HasPrefix(stage, "death-t") {
-				reel = append(reel, shot{s.Tick, stage})
+				reel = append(reel, kingShot{s.Tick, stage})
 			}
 			if stage == "ritual-effects" {
 				pos, _ := activeAltar(s)
@@ -283,19 +279,29 @@ func TestKingFrames(t *testing.T) {
 			frame(fmt.Sprintf("death-t%03d", w.Tick))
 		}
 		if dir != "" && size[0] == 1280 {
-			data, err := json.Marshal(reel)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err = os.WriteFile(filepath.Join(dir, "phase-III.html"), []byte(fmt.Sprintf(kingReplay, data)), 0644); err != nil {
-				t.Fatal(err)
-			}
+			writeKingReplay(t, dir, "phase-III", reel)
 		}
 		r.Close()
 	}
 }
 
-const kingReplay = `<!doctype html><meta charset="utf-8"><title>Моргрейв · III</title>
+type kingShot struct {
+	Tick uint64
+	Name string
+}
+
+func writeKingReplay(t *testing.T, dir, name string, reel []kingShot) {
+	t.Helper()
+	data, err := json.Marshal(reel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, name+".html"), []byte(fmt.Sprintf(kingReplay, data)), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const kingReplay = `<!doctype html><meta charset="utf-8"><title>Моргрейв · Рыцарь смерти</title>
 <style>body{background:#10141c;color:wheat;font:18px system-ui;text-align:center}img{display:block;width:min(100%%,1280px);margin:1em auto}button,select{font:inherit}input{width:45vw}</style>
 <img id="view" alt="Моргрейв"><button id="pause">Пауза</button>
 <select id="mode"><option>3d</option><option>voxel</option></select>
@@ -334,7 +340,7 @@ func TestKingArmour(t *testing.T) {
 	r := New()
 	defer r.Close()
 	r.InstallMap(0, dungeon.Standard())
-	r.camera = rl.Camera3D{Position: v3(0, 4.35, 10), Target: v3(0, 1.56, 0), Up: v3(0, 1, 0), Fovy: 34}
+	r.camera = rl.Camera3D{Position: v3(0, 4.35, 11), Target: v3(0, 2.05, 0), Up: v3(0, 1, 0), Fovy: 34}
 	for range 2 {
 		for i, dir := range []protocol.Vec2{{Y: 1}, {X: 1}, {Y: -1}} {
 			clear(r.geometry.poses)

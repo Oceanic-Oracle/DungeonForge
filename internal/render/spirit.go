@@ -160,7 +160,7 @@ func drawSpirit(g *PrimitiveGeometry, e p.EnemyState, tick float64, s *StylizedS
 	u := animStep(age / float32(max(e.ImpactTick, e.PhaseTick+1)-e.PhaseTick))
 	t := undeadIdlePhase(tick*.1 + float64(e.ID))
 	veil := e.State == "veil"
-	root := jointAt(worldPosition(e.Position, 1.42+rise+.089*animSin(t)), facing.yaw, 0)
+	root := jointAt(worldPosition(e.Position, 1.42+rise+.089*animSin(t)+hordeLift(e, tick)), facing.yaw, 0)
 	rig := rigFor(g, s, &g.spirit, carveSpirit, root)
 	defer rig.finish()
 	if veil {

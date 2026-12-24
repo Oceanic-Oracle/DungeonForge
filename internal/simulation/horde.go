@@ -6,15 +6,20 @@ import (
 	"dungeonforge/internal/protocol"
 )
 
-// Static clearance and spacing are guaranteed by Layout.NewDungeon.
-// Use the largest radius so any remaining point fits any member of the wave.
+// The private plan reserves space for the entire party and all earlier
+// waves, including zombies. Never queue a spawn behind a living enemy.
 func (w *World) freePoints(points []protocol.Vec2, count int) []protocol.Vec2 {
 	radius := config.HordeRadius()
-	var free []protocol.Vec2
+	free := make([]protocol.Vec2, 0, count)
 next:
 	for _, pos := range points {
 		for _, p := range w.Players {
 			if !p.Dead && p.Position.Distance(pos) < radius+config.PlayerRadius {
+				continue next
+			}
+		}
+		for _, e := range w.Enemies {
+			if !e.Dead && e.Position.Distance(pos) < radius+e.Radius {
 				continue next
 			}
 		}
@@ -26,48 +31,48 @@ next:
 	return free
 }
 
-func (w *World) warnWave(room *dungeon.Room, retries int) {
-	plan := room.Waves[w.wave.Number-1]
-	count := len(plan.Kinds)
-	// On the last warning include one extra position per possible blocker.
-	if retries == config.HordeRetries {
-		count += protocol.MaxParty
+func (w *World) releaseWave(room *dungeon.Room) {
+	v := &w.wave
+	plan := room.Waves[v.Number]
+	kinds := plan.ForParty(w.hordeParty)
+	points := w.freePoints(plan.Points, len(kinds))
+	for i, k := range kinds {
+		e := w.spawnEnemy(room, dungeon.Spawn{Kind: k, Position: points[i]})
+		e.State, e.PhaseTick = protocol.Emerging, w.Tick
+		e.Aim = room.Bounds.Center()
 	}
-	w.waveRetries = retries
-	w.wave.Phase = protocol.WaveWarning
-	w.wave.NextTick = w.Tick + config.HordeWarning
-	w.wave.Warnings = w.freePoints(plan.Points, count)
+	v.Number++
+	v.Phase, v.NextTick = protocol.WaveActive, 0
+	if v.Number < v.Total {
+		v.NextTick = w.Tick + plan.Interval
+	}
 }
 
-// Called after damage and wipe resolution, only when no enemies remain.
-// Spawning here also keeps new actors out of this tick's AI and damage pass.
-func (w *World) advanceWave(room *dungeon.Room) bool {
+// Run after lethal hits and wipe resolution. A scheduled release stays
+// committed even if infection adds a zombie during an empty interval.
+func (w *World) advanceWave(room *dungeon.Room, empty bool) bool {
 	v := &w.wave
-	if w.Tick < v.NextTick {
-		return false
-	}
-	switch v.Phase {
-	case protocol.WavePause:
-		w.warnWave(room, 0)
-	case protocol.WaveWarning:
-		plan := room.Waves[v.Number-1]
-		points := w.freePoints(v.Warnings, len(plan.Kinds))
-		if len(points) < len(plan.Kinds) {
-			w.warnWave(room, w.waveRetries+1)
-			return false
-		}
-		for i, k := range plan.Kinds {
-			w.spawnEnemy(room, dungeon.Spawn{Kind: k, Position: points[i]})
-		}
-		v.Phase, v.Warnings, v.NextTick = protocol.WaveActive, nil, 0
-	case protocol.WaveActive:
-		if v.Number == v.Total {
+	if v.Number == v.Total {
+		if empty {
 			v.Phase = protocol.WaveComplete
-			return true
 		}
-		v.Number++
+		return empty
+	}
+	if empty && v.Phase == protocol.WaveActive {
 		v.Phase = protocol.WavePause
-		v.NextTick = w.Tick + config.HordeInterval - config.HordeWarning
+		v.NextTick = min(v.NextTick, w.Tick+room.Waves[v.Number-1].Pause)
+	}
+	if w.Tick >= v.NextTick {
+		w.releaseWave(room)
 	}
 	return false
+}
+
+// Only the encounter itself is public, never the schedule or remaining count.
+func (w *World) publicWave() protocol.WaveState {
+	v := protocol.WaveState{RoomID: w.wave.RoomID, Phase: w.wave.Phase}
+	if v.Phase == protocol.WavePause {
+		v.Phase = protocol.WaveActive
+	}
+	return v
 }

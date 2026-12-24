@@ -9,7 +9,7 @@ import (
 	"dungeonforge/internal/protocol"
 )
 
-const GeneratorVersion = 3
+const GeneratorVersion = 4
 
 // Keep v2 geometry, groups, decor and horde streams identical.
 const layoutStreamVersion = 2

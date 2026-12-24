@@ -29,7 +29,7 @@ func impactAt(s protocol.Snapshot, hit protocol.HitEffect) swordImpact {
 			continue
 		}
 		switch e.Kind {
-		case protocol.SkeletonWarrior:
+		case protocol.SkeletonWarrior, protocol.Spearman:
 			metal, height, radius = true, 1.29, .33
 		case protocol.Morgrave:
 			metal, height, radius = true, 1.55, .52
@@ -99,6 +99,7 @@ func (r *Renderer) drawHitEffects3D(snapshot protocol.Snapshot) {
 			continue
 		}
 		if _, player := LocalPlayer(snapshot, hit.TargetID); player {
+			r.geometry.spearImpact(snapshot, hit, age)
 			drawPlayerSparks(hit, age)
 			continue
 		}

@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 37
+	Version       = 38
 	TickRate      = 30
 	SnapshotEvery = 2
 )
@@ -391,6 +391,8 @@ type SwordContact struct {
 	Kill      bool
 }
 
+const Emerging = "emerging"
+
 type WavePhase string
 
 const (
@@ -421,6 +423,11 @@ const (
 	Approach  KingAction = "approach"
 	Sweep     KingAction = "sweep"
 	Shockwave KingAction = "shockwave"
+	Roar      KingAction = "roar"
+	Hook      KingAction = "hook"
+	Pull      KingAction = "pull"
+	Brace     KingAction = "brace"
+	Shoulder  KingAction = "shoulder"
 	Ritual    KingAction = "ritual"
 	Recover   KingAction = "recover"
 	Exposed   KingAction = "exposed"
@@ -440,6 +447,8 @@ type KingState struct {
 	Direction           Vec2
 	Length              float32
 	Wave                *KingWave
+	Flanks              []KingWave `json:",omitempty"`
+	Hooked              EntityID   `json:",omitempty"`
 	Spawns              []Vec2
 }
 

@@ -1,14 +1,13 @@
 package dungeon
 
 import (
-	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
 	"fmt"
 	"math/rand/v2"
 	"slices"
 )
 
-const MazeVersion = 9
+const MazeVersion = 10
 
 // Version 2 only adds gates to springs. Keep every v1 random stream.
 const mazeStreamVersion = 1
@@ -224,7 +223,7 @@ func mazeBase(seed int64, attempt int, cosmetic int64) Layout {
 			r.Role = RoleFinal
 			r.Spawns = []Spawn{{Kind: protocol.Morgrave, Position: p}}
 		case a == horde:
-			planWaves(r, seed, attempt, "maze/v1/points", config.MazeWaves)
+			planWaves(r, seed, attempt, "maze/v1/points")
 		case a == elite || a == cells[1]:
 			group = hardGroup
 		case a.y < 3:

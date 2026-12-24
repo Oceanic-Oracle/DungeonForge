@@ -13,7 +13,7 @@ type kingFight struct {
 	boss           *Enemy
 	nextRitual     uint64
 	combo, summons int
-	lastSweep      bool
+	sequence       int
 	struck         map[*Player]bool
 }
 
@@ -24,6 +24,8 @@ func (e *Enemy) immovable() bool {
 
 func (k *kingFight) snapshot() *protocol.KingState {
 	s := k.KingState
+	s.Flanks = append([]protocol.KingWave(nil), k.Flanks...)
+	s.Spawns = append([]protocol.Vec2(nil), k.Spawns...)
 	if s.Wave != nil {
 		v := *s.Wave
 		s.Wave = &v
@@ -36,6 +38,9 @@ func (k *kingFight) set(action protocol.KingAction, tick, duration uint64) {
 		k.LastAction, k.Contact = k.Action, tick
 	}
 	k.Action, k.Start, k.End = action, tick, tick+duration
+	if action != protocol.Pull && action != protocol.Hook {
+		k.Hooked = 0
+	}
 	k.boss.Velocity = protocol.Vec2{}
 }
 
@@ -111,8 +116,8 @@ func (w *World) kingPhase() {
 	w.removeAltar()
 	k.PhaseStart = w.Tick
 	k.Phase = phase
-	k.Wave = nil
-	k.combo = 0
+	k.Wave, k.Flanks, k.struck = nil, nil, nil
+	k.combo, k.sequence = 0, 0
 	k.nextRitual = w.Tick
 	k.set(protocol.Approach, w.Tick, config.KingAdvance)
 }
@@ -180,6 +185,10 @@ func (w *World) beginRitual() bool {
 	k.Altar = w.spawnEnemy(w.Dungeon.Room(k.boss.RoomID), dungeon.Spawn{Kind: protocol.SummonAltar, Position: sites[0]}).ID
 	k.Spawns = sites
 	k.summons = need
+	k.combo = 0
+	if k.Action == protocol.Shockwave {
+		k.Flanks = nil
+	}
 	k.set(protocol.Ritual, w.Tick, config.KingRitual)
 	return true
 }
@@ -236,30 +245,40 @@ func crossesKingWave(v *protocol.KingWave, start, end protocol.Vec2) bool {
 
 func (w *World) moveWave(waveStart map[*Player]protocol.Vec2) {
 	k := w.king
-	v := k.Wave
-	if v == nil {
+	if k.Action == protocol.Shockwave {
 		return
 	}
+	if k.Wave != nil && w.advanceFront(k.Wave, waveStart) {
+		k.Wave = nil
+	}
+	active := k.Flanks[:0]
+	for _, v := range k.Flanks {
+		if !w.advanceFront(&v, waveStart) {
+			active = append(active, v)
+		}
+	}
+	k.Flanks = active
+}
+
+func (w *World) advanceFront(v *protocol.KingWave, waveStart map[*Player]protocol.Vec2) bool {
+	k := w.king
 	for _, p := range w.targets() {
 		start, ok := waveStart[p]
-		if ok && !k.struck[p] && crossesKingWave(v, start, p.Position) {
+		if ok && !k.struck[p] && crossesKingWave(v, start, p.Position) && w.Dungeon.LineClear(v.Origin, p.Position) {
 			k.struck[p] = true
 			w.damagePlayerAlong(p, config.KingWaveDamage, v.Direction)
 		}
 	}
 	v.Distance = min(v.Length, v.Distance+kingWaveStep)
-	if v.Distance >= v.Length {
-		k.Wave = nil
-	}
+	return v.Distance >= v.Length
 }
 
 func (w *World) releaseKing() {
 	k := w.king
 	e := k.boss
-	k.lastSweep = k.Action == protocol.Sweep
-	if k.lastSweep {
+	if k.Action == protocol.Sweep {
 		for _, p := range w.targets() {
-			if kingSector(p.Position.Sub(e.Position), k.Direction) {
+			if kingSector(p.Position.Sub(e.Position), k.Direction) && w.Dungeon.LineClear(e.Position, p.Position) {
 				w.damagePlayerAlong(p, config.KingSweepDamage, p.Position.Sub(e.Position))
 			}
 		}
@@ -267,17 +286,7 @@ func (w *World) releaseKing() {
 		k.Wave = &protocol.KingWave{Origin: e.Position, Direction: k.Direction, Length: k.Length}
 		k.struck = make(map[*Player]bool)
 	}
-	if k.Phase == 3 {
-		k.combo++
-		if k.combo == 3 {
-			k.combo = 0
-			k.set(protocol.Exposed, w.Tick, config.KingExposed)
-		} else {
-			k.set(protocol.Recover, w.Tick, config.KingComboGap)
-		}
-	} else {
-		k.set(protocol.Recover, w.Tick, config.KingRecovery)
-	}
+	w.kingRecovery(false)
 }
 
 // Resolve only after all friendly damage so crossing a threshold on the
@@ -294,6 +303,10 @@ func (w *World) resolveKing(waveStart map[*Player]protocol.Vec2) {
 		return
 	}
 	if k.Phase == 2 && w.Tick >= k.nextRitual && w.beginRitual() {
+		return
+	}
+	if k.Action == protocol.Pull || k.Action == protocol.Shoulder {
+		w.moveKingAttack()
 		return
 	}
 	e := k.boss
@@ -321,22 +334,15 @@ func (w *World) resolveKing(waveStart map[*Player]protocol.Vec2) {
 			}
 			return
 		}
-		sweep := delta.Length() <= config.KingSweepRadius && !k.lastSweep
-		if k.Phase == 3 {
-			sweep = k.combo < 2
-		}
-		if sweep {
-			k.set(protocol.Sweep, w.Tick, config.KingSweepTicks)
-		} else {
-			k.Length = w.clipSegment(e.Position, e.Position.Add(dir.Mul(40))).Distance(e.Position)
-			k.set(protocol.Shockwave, w.Tick, config.KingWaveTicks)
-		}
+		w.windKing(target)
 		return
 	}
 	if w.Tick < k.End {
 		return
 	}
 	switch k.Action {
+	case protocol.Roar, protocol.Brace, protocol.Hook:
+		w.commitKing()
 	case protocol.Sweep, protocol.Shockwave:
 		w.releaseKing()
 	default:

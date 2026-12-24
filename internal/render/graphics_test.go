@@ -28,8 +28,16 @@ func TestGraphicsRoundTrip(t *testing.T) {
 	rl.SetConfigFlags(rl.FlagWindowHidden | rl.FlagMsaa4xHint)
 	rl.InitWindow(1100, 390, "DungeonForge render check")
 	defer rl.CloseWindow()
+	defer LoadUIFont()()
 	r := New()
 	defer r.Close()
+	if r.geometry.shader.ID == 0 {
+		t.Fatal("missing voxel shader")
+	}
+	graphicsRoundTrip(t, r)
+}
+
+func graphicsRoundTrip(t *testing.T, r *Renderer) {
 	r.InstallMap(0, dungeon.Standard())
 	r.camera = rl.Camera3D{Position: rl.Vector3{X: 1, Y: 3.3, Z: 6.4}, Target: rl.Vector3{Y: 1, Z: -1}, Up: rl.Vector3{Y: 1}, Fovy: 23}
 	var snap protocol.Snapshot
@@ -148,8 +156,8 @@ func TestGraphicsRoundTrip(t *testing.T) {
 			snap = protocol.Snapshot{Tick: 20}
 		}
 		snap.Wave = protocol.WaveState{Phase: protocol.WaveWarning, Number: 2, Total: 3, NextTick: 40, Warnings: []protocol.Vec2{{X: -1}, {X: 1}}}
-		if bytes.Equal(empty, frame("horde-"+string(r.Mode()))) {
-			t.Error("missing spawn warnings", r.Mode())
+		if !bytes.Equal(empty, frame("horde-"+string(r.Mode()))) {
+			t.Error("unexpected spawn warnings", r.Mode())
 		}
 		snap.Wave = protocol.WaveState{}
 		snap.Enemies = []protocol.EnemyState{{ID: 80, Kind: protocol.BoneRat, Position: protocol.Vec2{X: -1}, Aim: protocol.Vec2{Y: 1}}}
@@ -576,7 +584,6 @@ func TestGraphicsRoundTrip(t *testing.T) {
 				{Stat: "health"}, {Upgrade: protocol.Upgrade{Ability: protocol.Dash, Rarity: "Epic"}}, {Skill: protocol.Avatar},
 			}}
 			snap.WaitingForReward = true
-			unloadFont := LoadUIFont()
 			SetLanguage("ru")
 			menu := frame("fountain-menu")
 			originalChoice := snap.Players[1].Offer.Choices[0]
@@ -591,7 +598,6 @@ func TestGraphicsRoundTrip(t *testing.T) {
 			}
 			snap.WaitingForReward = false
 			SetLanguage("en")
-			unloadFont()
 			snap.Players = nil
 		}
 	}

@@ -1,7 +1,6 @@
 package dungeon
 
 import (
-	"dungeonforge/internal/config"
 	p "dungeonforge/internal/protocol"
 	"fmt"
 )
@@ -53,7 +52,7 @@ func TrainingLayout(seed int64) Layout {
 			switch 2*i + j {
 			case 0:
 				add(east, "warrior", "Скелет-воин", ex, side, 9, RoleCombat, w)
-				planWaves(add(south, "horde", "Орда · 3 волны", side, d, 9, RoleCombat), seed, 0, "training", config.MazeWaves)
+				planWaves(add(south, "horde", "Орда", side, d, 9, RoleCombat), seed, 0, "training")
 			case 1:
 				add(east, "archer", "Скелет-лучник", ex, side, 9, RoleCombat, a)
 				heavy := add(south, "chest", "Сундук · 5 скелетов", side, d, 9, RoleCombat, w, a, c, w, a)

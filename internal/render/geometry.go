@@ -18,19 +18,21 @@ type Geometry interface {
 	Draw(shape Shape, position, scale rl.Vector3, yaw float32, tint color.RGBA)
 }
 type PrimitiveGeometry struct {
-	ghoul, spirit [2][]rl.Mesh
-	cursedBasin   [2]rl.Mesh
-	outline       *wardOutline
-	king          [2][kingParts]rl.Mesh
-	swarm         [2]swarmKit
-	poses         map[protocol.EntityID]swarmPose
-	meshes        map[Shape]rl.Mesh
-	material      rl.Material
-	shader        rl.Shader
-	water         rl.Shader
-	mask          roomMask
-	waterTime     int32
-	skullGlow     int32
+	ghoul, spirit, spear [2][]rl.Mesh
+	spearStances         map[protocol.EntityID]spearPose
+	spearActions         map[protocol.EntityID]spearAction
+	cursedBasin          [2]rl.Mesh
+	outline              *wardOutline
+	king                 [2][kingParts]rl.Mesh
+	swarm                [2]swarmKit
+	poses                map[protocol.EntityID]swarmPose
+	meshes               map[Shape]rl.Mesh
+	material             rl.Material
+	shader               rl.Shader
+	water                rl.Shader
+	mask                 roomMask
+	waterTime            int32
+	skullGlow            int32
 }
 
 func NewPrimitiveGeometry() *PrimitiveGeometry {
@@ -72,7 +74,7 @@ func unloadMaterialPreservingShader(material rl.Material) {
 }
 
 func (g *PrimitiveGeometry) Close() {
-	for _, modes := range [][2][]rl.Mesh{g.ghoul, g.spirit} {
+	for _, modes := range [][2][]rl.Mesh{g.ghoul, g.spirit, g.spear} {
 		for _, parts := range modes {
 			for _, m := range parts {
 				releaseSculpture(m)

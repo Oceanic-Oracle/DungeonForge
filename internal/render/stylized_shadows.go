@@ -101,7 +101,7 @@ func (s *StylizedScene) RenderShadows(snapshot protocol.Snapshot, target rl.Vect
 				drawSpirit(geometry, enemy, swarmTime(snapshot), s)
 			}
 		} else if enemy.Kind == protocol.Spearman {
-			drawSpearman(geometry, enemy, swarmTime(snapshot), s)
+			drawSpearman(geometry, enemy, snapshot, s)
 		} else if enemy.Kind == protocol.Ghoul || enemy.Kind == protocol.Zombie {
 			drawUndead(geometry, enemy, swarmTime(snapshot), s)
 		} else {

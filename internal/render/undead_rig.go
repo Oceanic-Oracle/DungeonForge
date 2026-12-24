@@ -49,7 +49,11 @@ func rigFor(g *PrimitiveGeometry, s *StylizedScene, kit *[2][]rl.Mesh, build fun
 			kit[mode] = append(kit[mode], part.upload())
 		}
 	}
-	r := carvedRig{g, s, kit[mode], root, s != nil && s.shadowPass, 255}
+	return meshRig(g, s, kit[mode], root)
+}
+
+func meshRig(g *PrimitiveGeometry, s *StylizedScene, parts []rl.Mesh, root rl.Matrix) carvedRig {
+	r := carvedRig{g, s, parts, root, s != nil && s.shadowPass, 255}
 	if s != nil && !r.shadow {
 		s.setInt("useNormalMap", 0)
 		s.setFloat("actorLight", 1)

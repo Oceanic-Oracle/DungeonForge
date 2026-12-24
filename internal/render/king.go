@@ -19,11 +19,29 @@ func kingBar(s protocol.Snapshot) {
 		width := min(int32(480), int32(rl.GetScreenWidth())-344)
 		x := int32(rl.GetScreenWidth()) - width - 20
 		panel(x-6, 9, width+12, 51, uiBronze)
-		centerText(fmt.Sprintf("%s   %s   %.0f / %.0f", Text("Morgrave, King of the Fallen"), []string{"", "I", "II", "III"}[k.Phase], e.HP, e.MaxHP), x+width/2, 15, 16, gold)
+		centerText(fmt.Sprintf("%s   %s   %.0f / %.0f", Text("Morgrave, Death Knight"), []string{"", "I", "II", "III"}[k.Phase], e.HP, e.MaxHP), x+width/2, 15, 16, gold)
 		tint := rgb(0xd23b44)
-		if k.Action == protocol.Exposed {
+		var warning string
+		switch k.Action {
+		case protocol.Exposed:
 			tint = rl.Orange
 			centerText(Text("Exposed +30%"), x+width/2, 63, 18, gold)
+		case protocol.Roar:
+			warning = "Roar · Dash at the end"
+		case protocol.Hook:
+			warning = "Hook · Step aside"
+		case protocol.Pull:
+			warning = "Chain · Dash to break free"
+		case protocol.Brace:
+			warning = "Shoulder charge · Step aside"
+		case protocol.Shockwave:
+			warning = "Rifts · Leave the lanes"
+		}
+		if warning != "" {
+			w := width - 116
+			panel(x, 62, w, 32, uiBronze)
+			rewardLine(Text(warning), x+w/2, 66, w-12, 16, gold)
+			rl.DrawRectangle(x+4, 87, int32(float32(w-8)*kingProgress(s)), 4, rgb(0xff7946))
 		}
 		bar(x, 37, width, 16, e.HP, e.MaxHP, tint)
 		for _, f := range []float32{config.KingSecond, config.KingThird} {
@@ -62,9 +80,11 @@ func (r *Renderer) drawKingZones(s protocol.Snapshot) {
 		return
 	}
 	var origin protocol.Vec2
+	var moving bool
 	for _, e := range s.Enemies {
 		if e.ID == k.ID {
 			origin = e.Position
+			moving = e.Velocity.Length() > .1
 		}
 	}
 	room := r.dungeon.Room(r.dungeon.FindRoom(origin))
@@ -80,7 +100,7 @@ func (r *Renderer) drawKingZones(s protocol.Snapshot) {
 	}
 	danger := rgb(0xff5135)
 	t := kingProgress(s)
-	if v := k.Wave; v != nil {
+	front := func(v *protocol.KingWave) {
 		p := v.Origin.Add(v.Direction.Mul(v.Distance))
 		d := v.Direction.Perp().Mul(config.KingWaveHalf)
 		line(p.Sub(d), p.Add(d), .155, .082, danger)
@@ -95,7 +115,28 @@ func (r *Renderer) drawKingZones(s protocol.Snapshot) {
 			rl.DrawSphere(worldPosition(q, .17+.15*lift), .098, rl.Fade(rgb(0xdbc0a0), .43))
 		}
 	}
+	if k.Wave != nil {
+		front(k.Wave)
+	}
+	if k.Action != protocol.Shockwave {
+		for i := range k.Flanks {
+			front(&k.Flanks[i])
+		}
+	}
 	f := k.Direction
+	project := func(q point3) point3 { return worldPosition(origin.Add(f.Mul(q.Z)).Sub(f.Perp().Mul(q.X)), q.Y) }
+	if k.Action == protocol.Approach && moving {
+		tip := project(kingPose(s).along(kingBlade))
+		contact := protocol.Vec2{X: tip.X, Y: tip.Z}
+		line(contact, contact.Sub(f.Mul(.94)), .105, .032, rgb(0x271720))
+		line(contact, contact.Sub(f.Mul(.34)), .124, .016, rgb(0xff9a47))
+		for i := 0; i < 8; i++ {
+			u := frameTime(s)*3.6 + float32(i)*.27
+			u -= float32(math.Floor(float64(u)))
+			spark := contact.Sub(f.Mul(u * 1.19)).Add(f.Perp().Mul(u * .37 * kingCos(float32(i)*4)))
+			line(spark, spark.Sub(f.Mul(.11*(1-u))), .135+u*(1-u)*(.64+.17*float32(i%4)), .024*(1-u), rl.Fade(gold, 1-u))
+		}
+	}
 	if k.Action == protocol.Approach && k.End-k.Start == config.KingIntro {
 		ring(origin, .12, 1.66, rl.Fade(gold, t*.7))
 		for i := -1; i <= 1; i++ {
@@ -104,7 +145,7 @@ func (r *Renderer) drawKingZones(s protocol.Snapshot) {
 		}
 	}
 	if k.Action == protocol.Sweep || (k.LastAction == protocol.Sweep && s.Tick <= k.Contact+6) {
-		var prev point3
+		var prev, inner point3
 		for i := 0; i <= 4; i++ {
 			sample := s
 			if s.Tick < uint64(i)+k.Start && k.Action == protocol.Sweep {
@@ -114,13 +155,13 @@ func (r *Renderer) drawKingZones(s protocol.Snapshot) {
 			if k.LastAction == protocol.Sweep && sample.Tick < k.Contact {
 				copy := *k
 				copy.Action = protocol.Sweep
-				copy.Start = k.Contact - config.KingSweepTicks
+				copy.Start = k.Contact - config.KingWindup(k.Phase, config.KingSweepTicks)
 				copy.End = k.Contact
 				sample.King = &copy
 			}
 			pose := kingPose(sample)
-			project := func(q point3) point3 { return worldPosition(origin.Add(f.Mul(q.Z)).Sub(f.Perp().Mul(q.X)), q.Y) }
-			tip := project(pose.along(2.2))
+			tip := project(pose.along(kingBlade))
+			base := project(pose.along(1.24))
 			if i == 0 && k.Action == protocol.Sweep {
 				a, b := project(pose.grip), tip
 				a.Y = .14
@@ -128,29 +169,42 @@ func (r *Renderer) drawKingZones(s protocol.Snapshot) {
 				rl.DrawCylinderEx(a, b, .055, .16, 6, rl.Fade(rl.Black, .25+.69*t))
 			}
 			if i > 0 && rl.Vector3Distance(prev, tip) > .07 {
-				rl.DrawCylinderEx(prev, tip, .05, .031, 6, rl.Fade(gold, 1-float32(i)*.19))
+				alpha := 1 - float32(i)*.19
+				rl.DrawCylinderEx(prev, tip, .05, .031, 6, rl.Fade(gold, alpha))
+				for _, tri := range [][3]point3{{prev, inner, base}, {prev, base, tip}} {
+					trail := rl.Fade(rgb(0xff773f), alpha*.32)
+					rl.DrawTriangle3D(tri[0], tri[1], tri[2], trail)
+					rl.DrawTriangle3D(tri[2], tri[1], tri[0], trail)
+				}
 			}
-			prev = tip
+			prev, inner = tip, base
 		}
 	}
-	switch k.Action {
-	case protocol.Shockwave:
+	rift := func(f protocol.Vec2, length float32) {
 		off := f.Perp().Mul(config.KingWaveHalf)
-		end := origin.Add(f.Mul(k.Length))
+		end := origin.Add(f.Mul(length))
 		for _, d := range []protocol.Vec2{off, off.Mul(-1)} {
 			line(origin.Add(d), end.Add(d), .14, .054, danger)
 		}
 		line(end.Sub(off), end.Add(off), .14, .054, danger)
 		last := origin
-		for a := float32(.38); a < k.Length+.38; a += .38 {
-			q := origin.Add(f.Mul(min(a, k.Length))).Add(off.Mul(.21 * kingSin(a*13)))
+		for a := float32(.38); a < length+.38; a += .38 {
+			q := origin.Add(f.Mul(min(a, length))).Add(off.Mul(.21 * kingSin(a*13)))
 			line(last, q, .124, .066, rgb(0x231821))
-			if a <= k.Length*t+.38 {
+			if a <= length*t+.38 {
 				line(last, q, .169, .018+.03*t, rl.Orange)
 			}
 			branch := q.Sub(f.Mul(.31)).Add(off.Mul(.57 * kingCos(7*a)))
 			line(q, branch, .13, .025, rl.Fade(danger, .31+.64*t))
 			last = q
+		}
+	}
+	drawKingSpecial(s, origin, line)
+	switch k.Action {
+	case protocol.Shockwave:
+		rift(f, k.Length)
+		for _, v := range k.Flanks {
+			rift(v.Direction, v.Length)
 		}
 	case protocol.Sweep:
 		half := math.Acos(config.KingSweepCos)

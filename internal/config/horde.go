@@ -3,18 +3,20 @@ package config
 import "dungeonforge/internal/protocol"
 
 const (
-	HordeFirst    = 3
-	HordeLast     = 5
-	HordeInterval = 3 * protocol.TickRate
-	HordeWarning  = protocol.TickRate
-	HordeRetries  = 2
+	HordeFirst       = 3
+	HordeLast        = 5
+	HordeMinWaves    = 2
+	HordeMaxWaves    = 5
+	HordeMinInterval = 12 * protocol.TickRate
+	HordeMaxInterval = 20 * protocol.TickRate
+	HordeMinPause    = 2 * protocol.TickRate
+	HordeMaxPause    = 4 * protocol.TickRate
+	HordeRise        = protocol.TickRate
 )
 
+func HordeBudget(party int) int { return 24 + 8*(party-1) }
+
 func HordeRadius() float32 {
-	return max(Monsters[protocol.BoneRat].Radius, Monsters[protocol.ExplodingSkull].Radius)
+	return max(Monsters[protocol.BoneRat].Radius, Monsters[protocol.ExplodingSkull].Radius,
+		Monsters[protocol.Ghoul].Radius, Monsters[protocol.Spirit].Radius, Monsters[protocol.Spearman].Radius)
 }
-
-type WaveSize struct{ Rats, Skulls int }
-
-var MazeWaves = []WaveSize{{5, 1}, {6, 2}, {8, 3}}
-var HordeWaves = []WaveSize{{4, 0}, {5, 1}, {6, 2}}

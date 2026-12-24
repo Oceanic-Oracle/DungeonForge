@@ -201,9 +201,14 @@ func measureWaves(t *testing.T, seed int64, layout dungeon.Layout, party []proto
 		t.Fatal("missing horde")
 	}
 	if baseline {
-		for j, n := range config.HordeWaves {
+		for len(r.Waves) < 3 {
+			r.Waves = append(r.Waves, r.Waves[0])
+		}
+		r.Waves = r.Waves[:3]
+		for j, n := range []struct{ Rats, Skulls int }{{4, 0}, {5, 1}, {6, 2}} {
 			plan := &r.Waves[j]
 			plan.Kinds = nil
+			plan.Count = [3]int{n.Rats + n.Skulls, n.Rats + n.Skulls, n.Rats + n.Skulls}
 			for range n.Rats {
 				plan.Kinds = append(plan.Kinds, protocol.BoneRat)
 			}
@@ -227,8 +232,8 @@ func measureWaves(t *testing.T, seed int64, layout dungeon.Layout, party []proto
 	var b battleSample
 	heroes := w.sortedPlayers()
 	var last, peakBytes, peakPackets int
-	var damage [3]float32
-	var dashes, ticks [3]int
+	var damage [config.HordeMaxWaves]float32
+	var dashes, ticks [config.HordeMaxWaves]int
 	hp := func() float32 {
 		var total float32
 		for _, h := range heroes {
@@ -277,7 +282,7 @@ func measureWaves(t *testing.T, seed int64, layout dungeon.Layout, party []proto
 		if int(w.wave.Number) > last {
 			last = int(w.wave.Number)
 		}
-		if !compare && len(party) == 3 && last == 3 && w.wave.Phase == protocol.WaveActive && w.Tick%2 == 0 {
+		if !compare && len(party) == 3 && last == len(r.Waves) && w.wave.Phase == protocol.WaveActive && w.Tick%2 == 0 {
 			saveSwarmFrame(t, w, "maze")
 		}
 	}
@@ -288,7 +293,7 @@ func measureWaves(t *testing.T, seed int64, layout dungeon.Layout, party []proto
 		}
 	}
 	t.Log(seed, baseline, party, last, r.State, alive, w.Tick, damage, dashes, ticks, peakBytes, peakPackets, elapsed.Microseconds()/int64(w.Tick))
-	if !w.Defeat && (last != 3 || r.State != dungeon.RoomCleared) {
+	if !w.Defeat && (last != len(r.Waves) || r.State != dungeon.RoomCleared) {
 		t.Error("incomplete encounter")
 	}
 }

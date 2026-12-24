@@ -33,6 +33,10 @@ var orders = map[string]costume{
 }
 
 func (o costume) mask() rl.Mesh {
+	return o.headMesh(nil)
+}
+
+func (o costume) headMesh(helmet func(*sculpture)) rl.Mesh {
 	var b sculpture
 	zero := point3{}
 	b.loft(soot, zero, 10, section{-.245, .085, .089, -.025}, section{-.07, .072, .077, 0}, section{.04, .073, .08, 0})
@@ -65,7 +69,9 @@ func (o costume) mask() rl.Mesh {
 		}
 		b.rod(o.trim, v3(0, .121, .113), v3(0, -.139, .145), .012, .007, 5)
 	}
-	if o.heavy {
+	if helmet != nil {
+		helmet(&b)
+	} else if o.heavy {
 		b.loft(o.plate, zero, 12, section{.032, .138, .146, -.01}, section{.124, .126, .138, -.017}, section{.179, .055, .076, -.023}, section{.194, .01, .025, -.03})
 		b.loft(o.trim, zero, 12, section{.032, .142, .15, -.01}, section{.05, .142, .15, -.01})
 		for _, s := range []float32{-1, 1} {

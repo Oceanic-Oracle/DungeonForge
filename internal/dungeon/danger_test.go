@@ -1,7 +1,6 @@
 package dungeon
 
 import (
-	"dungeonforge/internal/config"
 	"reflect"
 	"slices"
 	"testing"
@@ -78,7 +77,7 @@ func TestWaveDanger(t *testing.T) {
 		scores []int
 		total  int
 	}{
-		{[]Wave{wave(waveKinds(config.HordeWaves[0])...), wave(waveKinds(config.HordeWaves[1])...), wave(waveKinds(config.HordeWaves[2])...)}, []int{4, 8, 12}, 15},
+		{[]Wave{wave(W), wave(W, W), wave(W, W, W)}, []int{4, 8, 12}, 15},
 		{[]Wave{wave(A), wave(A), wave(protocol.BoneRat)}, []int{5, 5, 1}, 7},
 		{[]Wave{wave(W, A, C), wave(C), wave(A)}, []int{17, 4, 5}, 20},
 	} {

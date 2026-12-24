@@ -153,20 +153,21 @@ func TestTraining(t *testing.T) {
 	}
 	enter("horde")
 	repeat()
-	for i := 1; i <= 3; i++ {
+	for i := 1; i <= len(w.Dungeon.Room("horde").Waves); i++ {
 		for j := 0; j < 600 && w.wave.Phase != p.WaveActive; j++ {
 			w.Step(config.FixedDelta)
 		}
 		if w.wave.Number != i || len(w.Enemies) == 0 {
 			t.Fatal("wave", i)
 		}
+		swarmSteps(w, config.HordeRise)
 		clearRoom()
 	}
 	if w.wave.Phase != p.WaveComplete {
 		t.Fatal("horde")
 	}
 	repeat()
-	if w.wave.Total != 3 || w.wave.Number != 1 {
+	if w.wave.Total != len(w.Dungeon.Room("horde").Waves) || w.wave.Number != 1 {
 		t.Fatal(w.wave)
 	}
 	for _, kind := range []p.Relic{p.Feather, p.StoneSeal, p.AmberVessel, p.WindSpurs, p.HunterTip} {

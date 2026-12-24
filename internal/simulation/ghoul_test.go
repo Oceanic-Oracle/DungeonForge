@@ -335,7 +335,7 @@ func TestZombieReconnectRewardAndFountain(t *testing.T) {
 func TestInfectionWavePauseIsNotClear(t *testing.T) {
 	w, r, e := ghoulArena(t, p.Guardian)
 	r.Waves = w.Dungeon.Room("horde").Waves
-	w.wave = p.WaveState{RoomID: r.ID, Number: 1, Total: len(r.Waves), Phase: p.WaveActive}
+	w.wave = p.WaveState{RoomID: r.ID, Number: 1, Total: len(r.Waves), Phase: p.WaveActive, NextTick: 500}
 	w.applyCondition(w.Players[1], p.Infection, e.ID, 2)
 	w.damageEnemy(e, 100, 1)
 	stepTo(w, 2)

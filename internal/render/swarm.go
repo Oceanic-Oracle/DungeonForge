@@ -101,7 +101,8 @@ func drawSwarm(g *PrimitiveGeometry, e protocol.EnemyState, tick float64, s *Sty
 	}
 	pose := g.swarmFacing(e, tick)
 	// raymath MatrixRotateY sets M8=-sin(angle). modelTransform negates yaw.
-	root := modelTransform(worldPosition(e.Position, 0), v3(1, 1, 1), pose.yaw)
+	lift := hordeLift(e, tick)
+	root := modelTransform(worldPosition(e.Position, lift), v3(1, 1, 1), pose.yaw)
 	mat := g.material
 	if shadow {
 		mat = s.depthMaterial
@@ -246,8 +247,8 @@ func drawSwarm(g *PrimitiveGeometry, e protocol.EnemyState, tick float64, s *Sty
 	draw(skullBone, rl.MatrixIdentity(), rl.White)
 	draw(skullJaw, mul(rl.MatrixRotateX(-.12-.69*progress), tr(0, -.2, .047)), rl.White)
 	glow(skullHeat, .35+progress*(1.4+2*progress), rl.MatrixIdentity())
-	if !shadow {
-		drawSkullFire(e, h, phase, progress)
+	if !shadow && h+lift > 0 {
+		drawSkullFire(e, h+lift, phase, progress)
 	}
 }
 func swarmDebris(e protocol.EnemyState, tick float64) {
