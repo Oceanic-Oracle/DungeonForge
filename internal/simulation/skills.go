@@ -78,6 +78,9 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 			w.Areas[cast].Path = []protocol.Vec2{aim}
 		}
 		if id == protocol.Shout {
+			// Instant gameplay is unchanged; stamp the already-authoritative
+			// contact tick on its cosmetic area for buffered foot animation.
+			w.Areas[cast].CastTick = w.Tick
 			for _, ally := range w.Players {
 				if ally == p || (a.Legendary && !ally.Dead && visible(ally.Position)) {
 					ally.HasteUntil = max(ally.HasteUntil, w.Time+a.Duration)

@@ -102,7 +102,7 @@ func makeCryptRig(name string, m rl.Model) *cryptRig {
 	return r
 }
 
-func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position point3, yaw float32, tint color.RGBA, throwing, released bool, progress, bowRun float32) {
+func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position point3, yaw float32, tint color.RGBA, throwing, released bool, progress, bowRun float32, stamp guardianStomp, head *point3) {
 	poses := s.poseTransforms[name]
 	var motion bladeMotion
 	// Dash copies use the same rig, but never own sockets or blade effects.
@@ -123,7 +123,7 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 	if rig.dead || tint.A == 255 {
 		reaction = s.reaction.local(yaw)
 	}
-	pos := func(id int) point3 {
+	basePos := func(id int) point3 {
 		p := rl.Vector3Scale(poses[id].Translation, scale)
 		if id == rig.legs[0][2] || id == rig.legs[1][2] {
 			return p
@@ -141,6 +141,37 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 		}
 		return reaction.joint(rig, id, p)
 	}
+	// The animation mixer remains untouched. Apply the stomp only in the
+	// final socket/limb presentation, after ordinary gait, sword poses and
+	// their transition state have already been sampled. A shadow pass and
+	// the colour pass independently produce the same physical stance.
+	var stompBody stompBody
+	if stamp.weight > 0 {
+		var legs [2][3]point3
+		for i, leg := range rig.legs {
+			for j, joint := range leg {
+				legs[i][j] = basePos(joint)
+			}
+		}
+		stompBody = stamp.body(position, yaw, legs, .013)
+	}
+	pos := func(id int) point3 {
+		p := basePos(id)
+		if stamp.weight <= 0 {
+			return p
+		}
+		for i, leg := range rig.legs {
+			for j, joint := range leg {
+				if id == joint {
+					return stompBody.legs[i][j]
+				}
+			}
+		}
+		return stompBody.upper(p)
+	}
+	if head != nil {
+		*head = rl.Vector3Transform(rl.Vector3Add(pos(rig.head), v3(0, .40, 0)), base)
+	}
 	middle := func(i, j int) point3 { return rl.Vector3Lerp(pos(i), pos(j), .5) }
 	draw := func(part int, mat rl.Matrix) {
 		s.drawSculpture(rig.parts[part], rl.MatrixMultiply(mat, base), tint)
@@ -149,6 +180,19 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 		tr := poses[joint]
 		tr.Translation = p
 		tr.Rotation = reaction.rotate(rig, joint, tr.Rotation)
+		if stamp.weight > 0 {
+			if joint == rig.legs[0][2] || joint == rig.legs[1][2] {
+				// The boot's bind-axis sole is flat on the floor at contact.
+				// Only the lifted right foot flexes before the strike.
+				flat := bind[joint].Rotation
+				if joint == rig.legs[1][2] && stamp.lift > 0 {
+					flat = rl.QuaternionMultiply(rl.QuaternionFromAxisAngle(v3(1, 0, 0), -.35*stamp.lift/.43), flat)
+				}
+				tr.Rotation = rl.QuaternionSlerp(tr.Rotation, flat, stompBody.plant)
+			} else {
+				tr.Rotation = stompBody.orient(tr.Rotation)
+			}
+		}
 		mat := attachmentPoseMatrix(tr, bind[joint])
 		draw(part, rl.MatrixMultiply(rl.MatrixTranslate(offset.X, offset.Y, offset.Z), mat))
 	}
@@ -177,6 +221,9 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 		s.setFloat("armorTime", motion.now)
 		chest := poses[rig.chest]
 		chest.Translation = shoulders
+		if stamp.weight > 0 {
+			chest.Rotation = stompBody.orient(chest.Rotation)
+		}
 		plate := rl.MatrixMultiply(attachmentPoseMatrix(chest, bind[rig.chest]), base)
 		for i, z := range []float32{.18, -.18} {
 			s.effects.aura.roots[4+i] = rl.Vector3Transform(v3(0, -.31, z), plate)
@@ -186,6 +233,9 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 	fixed(beltPart, rig.hip, pelvis, point3{})
 	grip := poses[rig.grip]
 	grip.Translation = pos(rig.grip)
+	if stamp.weight > 0 {
+		grip.Rotation = stompBody.orient(grip.Rotation)
+	}
 	angle := float32(math.Pi / 2)
 	if name == "skeleton_warrior" || name == "skeleton_cleric" {
 		angle = 0
@@ -195,6 +245,10 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 	}
 	if weight > 0 {
 		target, dir := motion.grip(motion.age)
+		if stamp.weight > 0 {
+			target = stompBody.upper(target)
+			dir = stompBody.direction(dir)
+		}
 		grip.Translation = rl.Vector3Lerp(grip.Translation, target, weight)
 		q := rl.QuaternionFromVector3ToVector3(v3(-1, 0, 0), dir)
 		grip.Rotation = rl.QuaternionSlerp(grip.Rotation, q, weight)

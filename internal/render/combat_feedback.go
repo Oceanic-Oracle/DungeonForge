@@ -18,18 +18,18 @@ func hitAge(s protocol.Snapshot, tick uint64) float32 {
 // Enemy boss motion uses a buffered server clock. Damage numbers, sparks
 // and reactions for those confirmed hits must use that exact same clock.
 func combatHitAge(s protocol.Snapshot, h protocol.HitEffect) float32 {
-	kingTarget := false
-	if s.King != nil && h.TargetID == s.King.ID {
-		kingTarget = true
+	bossTarget := false
+	if s.King != nil && h.TargetID == s.King.ID || s.Lich != nil && h.TargetID == s.Lich.ID {
+		bossTarget = true
 	} else {
 		for _, e := range s.Enemies {
-			if e.ID == h.TargetID && e.Kind == protocol.Morgrave {
-				kingTarget = true
+			if e.ID == h.TargetID && (e.Kind == protocol.Morgrave || e.Kind == protocol.Lich || e.Kind == protocol.LichAnchor) {
+				bossTarget = true
 				break
 			}
 		}
 	}
-	if !h.Boss && !kingTarget {
+	if !h.Boss && !bossTarget {
 		return hitAge(s, h.Tick)
 	}
 	// Lead is the exact fractional tick at which the swept blade (or

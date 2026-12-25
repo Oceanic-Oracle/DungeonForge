@@ -285,6 +285,7 @@ func TestPassiveLifetime(t *testing.T) {
 	}
 	h.passive.hits = 2
 	h.RoomID = "altar1"
+	clearedAltarGuardFixture(t, w, w.Dungeon.Room(h.RoomID))
 	h.Position = w.Dungeon.Room(h.RoomID).Bounds.Center()
 	h.awakening.Used[0] = "altar2"
 	a := w.awakeningFor(h)

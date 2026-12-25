@@ -32,7 +32,7 @@ func TestSpearContact(t *testing.T) {
 		distance    float32
 		hit         bool
 	}{
-		{"thrust", "thrust", 2.5, true}, {"side", "thrust", 2, false}, {"rear", "sweep", 1, false}, {"close", "sweep", 1, true}, {"long", "spear_lunge", 3.69, true}, {"wall", "thrust", 2, false}, {"dash", "thrust", 2, false}, {"brace", "brace", 3, true}, {"withdraw", "brace", 3, false}, {"immune", "brace", 3, false},
+		{"thrust", "thrust", 2.5, true}, {"side", "thrust", 2, false}, {"graze", "thrust", 2, true}, {"rear", "sweep", 1, false}, {"close", "sweep", 1, true}, {"long", "spear_lunge", 3.69, true}, {"wall", "thrust", 2, false}, {"dash", "thrust", 2, false}, {"brace", "brace", 3, true}, {"withdraw", "brace", 3, false}, {"immune", "brace", 3, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, h, e, m := spearArena(t)
@@ -50,7 +50,9 @@ func TestSpearContact(t *testing.T) {
 			hp := h.Resources.HP
 			switch tc.name {
 			case "side":
-				h.Position.X += .65
+				h.Position.X += 1.05 // entire body clears the real blade
+			case "graze":
+				h.Position.X += .65 // old centre-line test falsely missed this physical overlap
 			case "rear":
 				h.Position = e.Position.Sub(dir)
 			case "wall":

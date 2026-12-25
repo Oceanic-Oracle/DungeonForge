@@ -5,6 +5,7 @@ import (
 	"dungeonforge/internal/dungeon"
 	"dungeonforge/internal/protocol"
 	"math"
+	"slices"
 	"testing"
 )
 
@@ -28,6 +29,39 @@ func kingArena(t *testing.T, classes ...protocol.ClassID) *World {
 	}
 	for _, r := range w.Dungeon.Rooms {
 		if r.Role == dungeon.RoleFinal {
+			// Keep the exact accepted v11 seed-15 test arena (22 x 20 m
+			// and its two original corner props) for the historical
+			// isolated Morgrave combat comparisons. The v12 Lich crypt
+			// has a new 24 m floor and different environment; that must
+			// not silently change these earlier Morgrave fixture inputs.
+			// The actual campaign Morgrave route/gates are tested separately.
+			before := r.Bounds
+			center := before.Center()
+			half := protocol.Vec2{X: 11, Y: 10}
+			r.Bounds = dungeon.Rect{Min: center.Sub(half), Max: center.Add(half)}
+			w.Dungeon.Props = slices.DeleteFunc(w.Dungeon.Props, func(q dungeon.Prop) bool { return before.Contains(q.Position) })
+			w.Dungeon.Props = append(w.Dungeon.Props, dungeon.Prop{Kind: dungeon.Brazier, Position: center.Add(protocol.Vec2{X: 9, Y: -8}), Radius: .35, Yaw: 2.7934864}, dungeon.Prop{Kind: dungeon.Cage, Position: center.Add(protocol.Vec2{X: -9, Y: 8}), Radius: .6})
+			for _, edge := range w.Dungeon.Neighbors(r.ID) {
+				gate := w.Dungeon.Doors[edge.Exit]
+				distance := float32(2)
+				if gate.Inward.X != 0 {
+					distance = 1
+				}
+				gate.Position = gate.Position.Add(gate.Inward.Mul(distance))
+				corridor := &w.Dungeon.Corridors[edge.Corridor]
+				switch {
+				case gate.Inward.X > 0:
+					corridor.Max.X = gate.Position.X
+				case gate.Inward.X < 0:
+					corridor.Min.X = gate.Position.X
+				case gate.Inward.Y > 0:
+					corridor.Max.Y = gate.Position.Y
+				case gate.Inward.Y < 0:
+					corridor.Min.Y = gate.Position.Y
+				}
+			}
+			r.Spawns = []dungeon.Spawn{{Kind: protocol.Morgrave, Position: r.Bounds.Center()}}
+			clearedBossApproachFixture(t, w, r)
 			w.Players[1].Position = r.Bounds.Center().Add(protocol.Vec2{Y: 6})
 			w.Step(config.FixedDelta)
 			if w.king == nil {
@@ -105,6 +139,8 @@ func playKing(t *testing.T, w *World) {
 		t.Log(p.Class, p.Resources.MaxHP, p.RewardHistory)
 	}
 	hp := w.king.boss.MaxHP
+	room := w.Dungeon.Room(w.king.boss.RoomID)
+	expectVictory := room.Role == dungeon.RoleFinal || w.practice != nil && room.ID == "king"
 	taken := make([]float32, len(heroes))
 	for w.king != nil && w.Tick-start < 3600 {
 		k := w.king
@@ -187,7 +223,7 @@ func playKing(t *testing.T, w *World) {
 		}
 	}
 	t.Logf("HP %.0f, %.2fs damage %v victory %v", hp, float64(w.Tick-start)/30, taken, w.Victory)
-	if !w.Victory || w.Defeat {
+	if w.Victory != expectVictory || w.Defeat || room.State != dungeon.RoomCleared {
 		t.Fatal("playthrough failed")
 	}
 }

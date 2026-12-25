@@ -99,5 +99,14 @@ func (w *World) claim(hero *Player, a p.Action) error {
 	hero.pending = slices.Delete(hero.pending, i, i+1)
 	receiveRelic(r, drop, a.Choice)
 	r.LastTick = w.Tick
+	// Only the successful, authenticated claim opens the shared prop.
+	// A duplicate shard is also a claim; each other participant's pending
+	// drop remains untouched. Snapshot() already copies this chest list.
+	for i := range w.chests {
+		if w.chests[i].Room == drop.Room {
+			w.chests[i].Opened = true
+			break
+		}
+	}
 	return nil
 }

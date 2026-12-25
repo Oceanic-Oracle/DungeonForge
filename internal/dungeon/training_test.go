@@ -16,7 +16,7 @@ func TestTrainingLayout(t *testing.T) {
 	if len(d.Neighbors("hub")) != 4 {
 		t.Fatal("exits")
 	}
-	for id, kind := range map[protocol.RoomID]protocol.EnemyKind{"warrior": protocol.SkeletonWarrior, "archer": protocol.SkeletonArcher, "cleric": protocol.SkeletonCleric, "rat": protocol.BoneRat, "skull": protocol.ExplodingSkull, "king": protocol.Morgrave} {
+	for id, kind := range map[protocol.RoomID]protocol.EnemyKind{"warrior": protocol.SkeletonWarrior, "archer": protocol.SkeletonArcher, "cleric": protocol.SkeletonCleric, "rat": protocol.BoneRat, "skull": protocol.ExplodingSkull, "king": protocol.Morgrave, "lich": protocol.Lich} {
 		sp := d.Room(id).Spawns
 		if len(sp) != 1 || sp[0].Kind != kind || sp[0].Elite {
 			t.Fatal(id)
@@ -36,7 +36,7 @@ func TestTrainingLayout(t *testing.T) {
 			}
 		}
 	}
-	if fights != 16 {
+	if fights != 17 || d.Room("lich").Role != RoleFinal || d.Neighbors("lich")[0].To != "spring1" {
 		t.Fatal(fights)
 	}
 }

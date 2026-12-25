@@ -15,8 +15,8 @@ import (
 	"testing"
 )
 
-// Seeded maze entry (not the training shortcut): capture both live phases,
-// simultaneous party visibility, and the post-victory animation. Discovery is
+// Seeded maze miniboss entry (not the training shortcut): capture both live phases,
+// simultaneous party visibility, and the post-clear animation. Discovery is
 // event-driven, so changing a provisional windup does not relabel old frames.
 func TestKingFrames(t *testing.T) {
 	if os.Getenv("DUNGEONFORGE_RENDER_TEST") != "1" {
@@ -63,13 +63,13 @@ func TestKingFrames(t *testing.T) {
 		r.Run.Mode, r.Run.Seed = "maze", 15
 		var final *dungeon.Room
 		for _, room := range w.Dungeon.Rooms {
-			if room.Role == dungeon.RoleFinal {
+			if room.Role == dungeon.RoleMiniboss {
 				final = room
 				break
 			}
 		}
 		if final == nil {
-			t.Fatal("no final arena")
+			t.Fatal("no Morgrave side arena")
 		}
 		h := w.Players[1]
 		h.Position = final.Bounds.Center().Add(protocol.Vec2{Y: 6})
@@ -112,17 +112,17 @@ func TestKingFrames(t *testing.T) {
 				w.Enemies[k.ID].HP = 0
 				w.Enemies[k.ID].Dead = true
 				w.Step(config.FixedDelta)
-				if !w.Victory {
-					t.Fatal("missing finale victory")
+				if w.Victory || final.State != dungeon.RoomCleared {
+					t.Fatal("miniboss must clear side room without finale victory")
 				}
 				for j := 0; j < 20; j++ {
 					w.Step(config.FixedDelta)
 				}
-				frame("victory", w.Snapshot())
+				frame("cleared", w.Snapshot())
 				break
 			}
 		}
-		if !out["victory"] {
+		if !out["cleared"] {
 			t.Fatal("missing maze stages", out)
 		}
 		r.Close()

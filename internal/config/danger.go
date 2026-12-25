@@ -16,6 +16,8 @@ func DangerBase(kind protocol.EnemyKind) (int, bool) {
 	switch kind {
 	case protocol.Morgrave:
 		return DangerHigh, true
+	case protocol.Lich:
+		return DangerHigh * 2, true
 	case protocol.SkeletonWarrior:
 		return 4, true
 	case protocol.SkeletonArcher:

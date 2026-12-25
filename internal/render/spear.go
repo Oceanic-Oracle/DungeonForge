@@ -24,9 +24,10 @@ func drawSpearman(g *PrimitiveGeometry, e p.EnemyState, snapshot p.Snapshot, s *
 	var pose spearPose
 	var fall float32
 	if e.Dead {
+		delete(g.spearGaits, e.ID)
 		pose, fall = g.spearDeath(s, e, tick)
 	} else {
-		pose = poseSpear(e, action, tick, enemyReaction(snapshot, e).local(yaw))
+		pose = poseSpearFeet(e, action, tick, enemyReaction(snapshot, e).local(yaw), g.spearFeet(e, action, tick, yaw))
 		if g.spearStances == nil {
 			g.spearStances = make(map[p.EntityID]spearPose)
 		}
@@ -48,7 +49,12 @@ func drawSpearman(g *PrimitiveGeometry, e p.EnemyState, snapshot p.Snapshot, s *
 		rig.draw(mantlePart, mantle, 0)
 		rig.limb(upperArmPart, arm, pose.elbows[i], 0)
 		rig.limb(forearmPart, pose.elbows[i], pose.hands[i], 0)
-		rig.draw(glovePart, jointAt(pose.hands[i], k*.32, .16), 0)
+		if i == 0 {
+			// The gauntlet's long axis follows the exact held shaft.
+			rig.draw(glovePart, kingAxis(pose.hands[0], rl.Vector3Subtract(pose.tip, pose.hands[0]), 1, 1), 0)
+		} else {
+			rig.draw(glovePart, pose.shield, 0)
+		}
 		rig.limb(thighPart, pose.thighs[i], pose.knees[i], 0)
 		rig.limb(shinPart, pose.knees[i], pose.feet[i], 0)
 		foot := pose.feet[i]

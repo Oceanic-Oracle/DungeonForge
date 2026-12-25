@@ -137,6 +137,10 @@ var SwordChain = [...]struct {
 }
 
 var Monsters = map[protocol.EnemyKind]Monster{
+	protocol.Lich:            {MaxHP: LichHP, Radius: LichRadius},
+	protocol.LichCrystal:     {MaxHP: LichCrystalHP, Radius: LichCrystalRadius},
+	protocol.LichPrison:      {MaxHP: LichPrisonHP, Radius: LichPrisonBody},
+	protocol.LichAnchor:      {MaxHP: LichAnchorHP, Radius: LichAnchorRadius},
 	protocol.Morgrave:        {MaxHP: KingHP, Radius: .56, Speed: KingSpeed},
 	protocol.SummonAltar:     {MaxHP: AltarHP, Radius: .52},
 	protocol.BoneRat:         {MaxHP: 15, Speed: 6.4, Damage: 4, Radius: .28},

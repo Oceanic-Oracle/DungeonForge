@@ -25,16 +25,32 @@ func TestAltarPassage(t *testing.T) {
 			e := w.Dungeon.Neighbors(id)[0]
 			guard := w.Dungeon.Room(e.To)
 			gate := w.Dungeon.Doors[e.Entry]
+			if guard.Role == d.RoleMiniboss {
+				clearedBossApproachFixture(t, w, guard)
+			}
 			h.Position, h.RoomID = guard.Bounds.Center(), guard.ID
 			w.Step(config.FixedDelta)
 			if !w.inCombat() || !gate.Blocked() || w.Dungeon.CanOccupy(gate.Position, config.PlayerRadius) {
 				t.Fatal("unguarded passage")
 			}
 			w.damagePlayer(ally, 10000)
-			clear(w.Enemies)
-			w.checkCombatEnd()
-			if gate.Blocked() || len(w.chests) != 1 || w.chests[0].Room != guard.ID || len(h.pending) != 1 || len(ally.pending) != 1 {
-				t.Fatal("missing shared chest")
+			expected := 1
+			if guard.Role == d.RoleMiniboss {
+				expected = 0 // no special reward lurks behind the mini-boss
+				if w.king == nil {
+					t.Fatal("missing Morgrave guard")
+				}
+				w.damageEnemy(w.king.boss, 99999, h.ID)
+				w.Step(config.FixedDelta)
+				if w.Victory {
+					t.Fatal("mini-boss cleared the dungeon")
+				}
+			} else {
+				clear(w.Enemies)
+				w.checkCombatEnd()
+			}
+			if gate.Blocked() || len(w.chests) != expected || expected > 0 && w.chests[0].Room != guard.ID || len(h.pending) != expected || len(ally.pending) != expected {
+				t.Fatal("wrong ordinary guard chest policy")
 			}
 			checkpoint := w.Checkpoint
 			for visit := 0; visit < 2; visit++ {
@@ -46,14 +62,14 @@ func TestAltarPassage(t *testing.T) {
 					t.Fatal("altar effects", h.Resources)
 				}
 				checkValue(t, h.Resources.Mana, float32(w.Tick-tick)*config.FixedDelta*config.Classes[h.Class].ManaRegen)
-				if visit == 0 && len(h.pending) != 1 {
+				if visit == 0 && len(h.pending) != expected {
 					t.Fatal("lost deferred drop")
 				}
 				mazeCross(t, w, h, guard)
-				if visit == 0 {
+				if visit == 0 && expected > 0 {
 					collectNow(t, w, h)
 				}
-				if w.combatClears != 1 || len(h.pending) != 0 || len(ally.pending) != 1 || len(w.chests) != 1 || !ally.Dead {
+				if w.combatClears != expected || len(h.pending) != 0 || len(ally.pending) != expected || len(w.chests) != expected || !ally.Dead {
 					t.Fatal("duplicate or lost reward")
 				}
 			}

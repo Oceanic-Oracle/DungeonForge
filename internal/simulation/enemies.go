@@ -92,7 +92,7 @@ func (w *World) selectTarget(e *Enemy) *Player {
 	// An active Morgrave encounter owns one arena. Apply that bound at
 	// every selection path, including a cached target, taunt, and decoys.
 	eligible := func(h *Player) bool {
-		return h != nil && !h.Dead && (e.Kind != protocol.Morgrave || h.RoomID == e.RoomID)
+		return h != nil && !h.Dead && ((e.Kind != protocol.Morgrave && e.Kind != protocol.Lich && !w.lichOwns(e)) || h.RoomID == e.RoomID)
 	}
 	if e.TauntUntil > w.Time {
 		if p := w.Players[e.Taunter]; eligible(p) {

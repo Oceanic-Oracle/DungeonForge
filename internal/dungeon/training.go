@@ -29,11 +29,16 @@ func TrainingLayout(seed int64) Layout {
 		return r
 	}
 	hub := add(nil, "hub", "Центр", 0, 0, 8, RoleStart)
-	add(hub, "king", "Моргрейв", -25, 0, 12, RoleFinal, p.Morgrave)
+	add(hub, "king", "Моргрейв", -25, 0, 12, RoleCombat, p.Morgrave)
 	north := hub
 	for i := 1; i <= 2; i++ {
 		id := p.RoomID(fmt.Sprintf("spring%d", i))
 		north = add(north, id, "Фонтан", 0, -18*float32(i), 7, RoleRest)
+		if i == 1 {
+			// A second independent boss leaf, not a detour through Morgrave.
+			// Players may also jump here directly from the hub's training panel.
+			add(north, "lich", "Лич", -54, -18, 14, RoleFinal, p.Lich)
+		}
 		pos := north.Bounds.Center()
 		l.Fountains = append(l.Fountains, Fountain{ID: string(id), Position: pos})
 		l.Props = append(l.Props, Prop{Kind: Basin, Position: pos, Radius: 1.28})
@@ -82,5 +87,6 @@ func TrainingLayout(seed int64) Layout {
 	add(east, "spears", "Два копейщика", 83, -17, 9, RoleCombat, p.Spearman, p.Spearman)
 	add(east, "spirits", "Два блуждающих духа", 103, 0, 9, RoleCombat, p.Spirit, p.Spirit)
 	add(south, "heal", "Клирик и раненый", 0, 99, 9, RoleCombat, c, w)
+	l.styleBossArenas()
 	return l
 }

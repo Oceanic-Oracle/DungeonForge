@@ -1,6 +1,7 @@
 package render
 
 import (
+	"dungeonforge/internal/config"
 	"os"
 	"path/filepath"
 	"time"
@@ -23,7 +24,7 @@ func captureFramebuffer() *rl.Image {
 
 func finishFrame() {
 	finishUI()
-	if rl.IsKeyPressed(rl.KeyF10) {
+	if BindPressed(config.BindScreenshot, false) {
 		dir := "screenshots"
 		// The client is also commonly launched with bin as its working directory.
 		if cwd, err := os.Getwd(); err == nil && filepath.Base(cwd) == "bin" {
@@ -43,5 +44,6 @@ func finishFrame() {
 			rl.UnloadImage(im)
 		}
 	}
+	bindingCaptureSuppress = false
 	rl.EndDrawing()
 }

@@ -41,7 +41,7 @@ func (m *Menu) trainingContents(s p.Snapshot, hero p.PlayerState, send func(p.Ac
 		return
 	}
 	choicePanel(x, y, 736, h, uiBronze)
-	title := Text("Training   ·   T")
+	title := Text("Training") + "   ·   " + BindLabel(config.BindTraining)
 	if s.Defeat {
 		title += Text("   /   Defeat")
 	} else if s.Victory {
@@ -51,7 +51,7 @@ func (m *Menu) trainingContents(s p.Snapshot, hero p.PlayerState, send func(p.Ac
 	if hub && !hero.Dead {
 		for i, v := range []struct{ cmd, label string }{
 			{"conditions", altarText("Test effects", "Тест эффектов")},
-			{"stun", altarText("Stun", "Оглушить")},
+			{"stun", altarText("Stun self", "Оглушить себя")},
 			{"cleanse", altarText("Cleanse", "Очистить")},
 		} {
 			if button("training."+v.cmd, x+194+int32(i)*159, y+7, 152, 32, v.label, false) {
@@ -99,14 +99,14 @@ func (m *Menu) trainingContents(s p.Snapshot, hero p.PlayerState, send func(p.Ac
 		if hero.RoomID == "yard" && button("training.wound", x+246, y+96, 224, 36, Text("Wound allies"), false) {
 			act(p.Action{Command: "wound"})
 		}
-		drawText(altarText("Return to the hub to edit your build or boss phase.", "Вернитесь в центр для настройки сборки и фазы Моргрейва."), x+18, y+145, 16, mist)
+		drawText(altarText("Return to the hub to change your build or choose a boss.", "Вернитесь в центр для настройки сборки или выбора босса."), x+18, y+145, 16, mist)
 		return
 	}
 	if m.trainingClass != hero.Class {
 		m.ResetTrainingPassive()
 		m.trainingClass = hero.Class
 	}
-	for i, label := range []string{Text("Hero and boss"), Text("Skills"), Text("Relics"), altarText("Passives", "Пассивки")} {
+	for i, label := range []string{Text("Hero and bosses"), Text("Skills"), Text("Relics"), altarText("Passives", "Пассивки")} {
 		if button(fmt.Sprint("training.tab.", i), x+[]int32{234, 394, 502, 614}[i], y+96, []int32{154, 102, 106, 112}[i], 36, label, m.trainingPage == i) {
 			m.trainingPage = i
 		}
@@ -116,22 +116,30 @@ func (m *Menu) trainingContents(s p.Snapshot, hero p.PlayerState, send func(p.Ac
 		m.trainingPassives(x, y, hero, act)
 	case 0:
 		for i, c := range []p.ClassID{p.Guardian, p.Ranger, p.Cleric} {
-			if button("training.class."+string(c), x+16+int32(i)*236, y+155, 228, 40, Text(config.Classes[c].Name), c == hero.Class) {
+			if button("training.class."+string(c), x+16+int32(i)*236, y+143, 228, 38, Text(config.Classes[c].Name), c == hero.Class) {
 				act(p.Action{Command: "class", Class: c})
 			}
 		}
-		drawText(Text("Morgrave   /   starting phase"), x+18, y+216, 19, gold)
+		drawText(Text("Morgrave   /   starting phase"), x+18, y+190, 18, gold)
 		for i, label := range []string{Text("Full fight"), Text("Transformation"), Text("Phase II")} {
-			if button(fmt.Sprint("training.boss.", i), x+16+int32(i)*236, y+246, 228, 40, label, t.Boss == i) {
+			if button(fmt.Sprint("training.boss.", i), x+16+int32(i)*236, y+214, 228, 36, label, t.Boss == i) {
 				act(p.Action{Command: "boss", Choice: i})
+			}
+		}
+		drawText(Text("Lich   /   start fight"), x+18, y+259, 18, gold)
+		for i, label := range []string{Text("I · Full fight"), Text("Phase II"), Text("Phase III")} {
+			if button(fmt.Sprint("training.lich.", i+1), x+16+int32(i)*236, y+283, 228, 36, label, t.LichPhase == i+1) {
+				act(p.Action{Command: "lich", Choice: i + 1})
+				m.TrainingOpen = false
+				return
 			}
 		}
 		r := hero.Resources
 		for i, label := range []string{fmt.Sprintf("HP   %.0f", r.MaxHP), fmt.Sprintf(Text("Ordinary   %d"), r.MaxOrdinary), fmt.Sprintf(Text("Heavy   %d"), r.MaxHeavy)} {
 			left := x + 16 + int32(i)*236
-			centerText(label, left+112, y+328, 18, white)
+			centerText(label, left+112, y+347, 18, white)
 			for j, label := range []string{"-", "+"} {
-				if button(fmt.Sprint("training.resource.", i, j), left+int32(j)*185, y+318, 40, 38, label, false) {
+				if button(fmt.Sprint("training.resource.", i, j), left+int32(j)*185, y+338, 40, 36, label, false) {
 					act(p.Action{Command: []string{"health", "ordinary", "heavy"}[i], Choice: 2*j - 1})
 				}
 			}
@@ -149,14 +157,14 @@ func (m *Menu) trainingContents(s p.Snapshot, hero p.PlayerState, send func(p.Ac
 			top := y + 173 + int32(i)*42
 			name := Text(config.Classes[hero.Class].Abilities[id].Name)
 			if i == 0 {
-				name = Text("LMB")
+				name = Text("Attack") + " · " + bindPrimary(config.BindAttack)
 			} else if i == 1 {
 				name = Text("Dash")
 			}
 			rewardLine(name, x+108, top+8, 185, 18, white)
 			if i >= 2 {
 				for j, k := range []p.AbilitySlot{"Q", "E", "R"} {
-					if button("bind."+string(id)+string(k), x+211+int32(j)*52, top, 46, 35, string(k), hero.Skills[k] == id) {
+					if button("bind."+string(id)+string(k), x+211+int32(j)*52, top, 46, 35, bindPrimary(skillBind(k)), hero.Skills[k] == id) {
 						act(p.Action{Command: "bind", Slot: k, Upgrade: p.Upgrade{Ability: id}})
 					}
 				}
@@ -245,11 +253,11 @@ func (m *Menu) trainingPassives(x, y int32, hero p.PlayerState, act func(p.Actio
 }
 
 func (r *Renderer) trainingHints(s p.Snapshot, hero p.PlayerState) {
-	label := "T  ·  " + Text("Training")
+	label := BindLabel(config.BindTraining) + "  ·  " + Text("Training")
 	if s.Training.Immortal {
 		label += Text("   /   Immortal")
 	}
-	drawText(label, int32(rl.GetScreenWidth())-34-textWidth(label, 17), 88, 17, gold)
+	drawText(label, int32(rl.GetScreenWidth())-34-textWidth(label, 17), max(88, lichHintY(s, 64)+24), 17, gold)
 	for _, edge := range r.dungeon.Transitions {
 		for _, side := range []struct {
 			id   p.RoomID
@@ -272,12 +280,12 @@ func (r *Renderer) trainingHints(s p.Snapshot, hero p.PlayerState) {
 			pos := rl.GetWorldToScreen(worldPosition(g.Position, 2.4), r.camera)
 			name := roomName(room.Name)
 			if room.ID == "spring1" && edge.From == "hub" {
-				name = altarText("Fountains, skills & altar", "Фонтаны, навыки и алтарь")
+				name = altarText("Fountains, altar & Lich", "Фонтаны, алтарь и Лич")
 			}
 			if room.ID == "spring2" && edge.From == "spring1" {
 				name = altarText("Fountain & altar", "Фонтан и алтарь")
 			}
-			if room.ID == "king" {
+			if room.ID == "king" || room.ID == "lich" {
 				name += "  ·  T"
 			}
 			width := textWidth(name, 16) + 20
@@ -294,7 +302,7 @@ var trainingRooms = [...]p.RoomID{
 	"hub", "spring1", "spring2", "yard",
 	"warrior", "archer", "cleric", "rat", "skull", "ghoul", "spirits", "spears",
 	"horde", "chest", "curse", "trail", "thunder", "command", "heal",
-	"king", "altar",
+	"king", "altar", "lich",
 }
 
 func (r *Renderer) trainingMap(hero p.PlayerState) {
@@ -304,7 +312,7 @@ func (r *Renderer) trainingMap(hero p.PlayerState) {
 	for _, c := range r.dungeon.Corridors {
 		m.drawRect(c, uiBronze, uiBronze, 1)
 	}
-	drawText(Text("Training   /   M"), 26, 23, 22, gold)
+	drawText(Text("Training")+"   /   "+BindLabel(config.BindMap), 26, 23, 22, gold)
 	for _, room := range r.dungeon.Rooms {
 		edge := mist
 		if room.ID == hero.RoomID {

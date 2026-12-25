@@ -69,8 +69,27 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 		height := float32(2.1)
 		label := ""
 		switch enemy.Kind {
-		case protocol.Morgrave:
+		case protocol.Morgrave, protocol.Lich:
 			continue
+		case protocol.LichCrystal:
+			label = altarText("Ward crystal", "Кристалл защиты")
+			height = 1.65
+		case protocol.SkeletonCleric:
+			if isLichHealer(snapshot, enemy) {
+				label = altarText("Cleric", "Клирик")
+				if enemy.State == "heal" && enemy.HealTargetID == snapshot.Lich.ID {
+					label = altarText("Healing the Lich", "Лечит Лича")
+				}
+			}
+		case protocol.LichAnchor:
+			if !isLichThreadTarget(snapshot, enemy) {
+				continue
+			}
+			label = altarText("Soul anchor", "Якорь души")
+			height = 1.65
+		case protocol.LichPrison:
+			label = altarText("Prison clasp", "Замок тюрьмы")
+			height = 1.75
 		case protocol.SummonAltar:
 			label = ""
 			height = 1.65
@@ -78,10 +97,7 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 			height = .85
 			label = Text("Bone rat")
 		case protocol.Spearman:
-			label = altarText("Spearman", "Копейщик")
-			if enemy.State == "brace" {
-				label = altarText("Brace", "Упор")
-			}
+			label = spearHUDLabel(enemy, swarmTime(snapshot))
 		case protocol.Spirit:
 			height = 2.7
 			label = altarText("Spirit", "Дух")
@@ -110,6 +126,13 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 			label = Text("Exploding skull")
 		}
 		point := rl.GetWorldToScreen(worldPosition(enemy.Position, height), r.camera)
+		if enemy.Kind == protocol.LichCrystal || enemy.Kind == protocol.LichAnchor || enemy.Kind == protocol.LichPrison || isLichHealer(snapshot, enemy) {
+			var visible bool
+			point, visible = lichObjectBarPoint(snapshot, enemy, float32(textWidth(label, 13)), height, float32(rl.GetScreenWidth()), float32(rl.GetScreenHeight()), r.camera)
+			if !visible {
+				continue
+			}
+		}
 		if enemy.Kind == protocol.Spirit {
 			// Leave room for the party and room panels at the top corners.
 			if point.Y < 122 && (point.X < 352 || point.X > float32(rl.GetScreenWidth())-322) {
@@ -201,12 +224,12 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 	}
 	if snapshot.WaitingHost == 0 {
 		if !snapshot.Victory && !snapshot.Defeat && !local.Dead {
-			drawBadges(local, frameTime(snapshot), !r.HideInteraction && !motion.unfocused)
+			drawBadges(local, frameTime(snapshot), !r.HideInteraction && !motion.unfocused, snapshot)
 			r.drawAbilities(local, frameTime(snapshot))
 		}
 		if !snapshot.Defeat && !snapshot.Victory {
-			hint := Text("M - Map")
-			drawText(hint, int32(rl.GetScreenWidth())-34-textWidth(hint, 17), 64, 17, mist)
+			hint := BindLabel(config.BindMap) + " - " + altarText("Map", "Карта")
+			drawText(hint, int32(rl.GetScreenWidth())-34-textWidth(hint, 17), lichHintY(snapshot, 64), 17, mist)
 		}
 	}
 	messageY := int32(abilityPanel().Y) - 26
@@ -232,6 +255,9 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 	if text := visitedRoomLabel(snapshot, spectator(snapshot, local).RoomID); snapshot.King != nil {
 		kingBar(snapshot)
 		r.ritualHUD(snapshot, spectator(snapshot, local))
+	} else if snapshot.Lich != nil {
+		lichBar(snapshot)
+		r.drawLichWardMarkers(snapshot, spectator(snapshot, local))
 	} else if text != "" {
 		w := textWidth(text, 18) + 36
 		x := int32(rl.GetScreenWidth()) - w - 16
@@ -278,7 +304,7 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 	}
 	if snapshot.Victory {
 		for _, e := range snapshot.Enemies {
-			if e.Kind == protocol.Morgrave && snapshot.Tick < e.PhaseTick+45 {
+			if (e.Kind == protocol.Morgrave || e.Kind == protocol.Lich) && e.Dead && snapshot.Tick < e.PhaseTick+45 {
 				centerText(Text("DUNGEON COMPLETED"), cx, 112, 26, gold)
 				return
 			}
@@ -289,10 +315,10 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 func runNotice(msg string) string {
 	text := eventText(msg)
 	if strings.HasSuffix(msg, " gained a level") {
-		return text + altarText("   /   I   Build", "   /   I   Сборка")
+		return text + "   /   " + BindLabel(config.BindInventory) + "   " + altarText("Build", "Сборка")
 	}
 	if strings.HasSuffix(msg, " revived at the fountain") {
-		return text + altarText("   /   M   Map", "   /   M   Карта")
+		return text + "   /   " + BindLabel(config.BindMap) + "   " + altarText("Map", "Карта")
 	}
 	return text
 }

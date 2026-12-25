@@ -129,7 +129,7 @@ func (m *Menu) drawSkillPanel(p protocol.PlayerState, x, y, width int32, send fu
 			rl.DrawRectangle(left+1, y+79, w-2, 98, rl.Fade(gold, .15))
 			rl.DrawRectangle(left, y+175, w, 3, gold)
 		}
-		centerText(string(slot), mid, y+83, 19, gold)
+		caption(BindLabel(skillBind(slot)), mid, y+83, w-10, 19, gold)
 		name := Text("Empty")
 		if id := p.Skills[slot]; id != "" {
 			name = Text(a.Name)

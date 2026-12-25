@@ -20,9 +20,17 @@ type chestArt struct {
 	closed           float64
 	from             float32
 	seen             map[p.RoomID]float64
+	permanent        map[p.RoomID]chestLid
 	clock            func() float64
 	impact, click    float64
 	struck, clicked  bool
+}
+
+// Shared lid opening is monotonically animated from the last preview pose.
+// A reconnect/late discovery begins at from=1 instead of replaying the opening.
+type chestLid struct {
+	from float32
+	at   float64
 }
 
 func makeChest() chestArt {
@@ -30,9 +38,23 @@ func makeChest() chestArt {
 	const iron = 0x47454a
 	const brass = 0xd29947
 	const oak = 0x84401e
-	box.box(0x331e18, v3(0, .35, 0), 1.52, .68, .89)
+	// Four actual side walls and a recessed floor instead of a solid block.
+	// The unchanged exterior footprint fits all existing chest sites.
+	box.box(0x331e18, v3(0, .085, 0), 1.52, .17, .89)
 	for i := 0; i < 4; i++ {
-		box.box(oak+uint32(i%3)*0x100b06, v3(0, .12+.162*float32(i), 0), 1.56, .151, .93)
+		y := .12 + .162*float32(i)
+		c := oak + uint32(i%3)*0x100b06
+		for _, k := range []float32{-1, 1} {
+			box.box(0x3e241a, v3(k*.715, y, 0), .13, .162, .93)
+			box.box(c, v3(k*.777, y, 0), .033, .151, .93)
+			box.box(0x3e241a, v3(0, y, k*.4), 1.31, .162, .13)
+			box.box(c, v3(0, y, k*.462), 1.56, .151, .033)
+		}
+	}
+	box.box(0x291913, v3(0, .18, 0), 1.26, .028, .65)
+	for _, k := range []float32{-1, 1} {
+		box.box(0x66412a, v3(k*.623, .195, 0), .036, .035, .66)
+		box.box(0x66412a, v3(0, .195, k*.314), 1.25, .035, .036)
 	}
 	// Local origin is the rear hinge axis.
 	for i := 0; i < 6; i++ {
@@ -45,14 +67,27 @@ func makeChest() chestArt {
 		}
 	}
 	for _, k := range []float32{-1, 1} {
-		box.box(iron, v3(0, .36+k*.286, 0), 1.62, .105, .99)
-		box.box(iron, v3(k*.58, .35, 0), .14, .68, .99)
-		box.rod(brass, v3(k*.58-.13, .7, -.48), v3(k*.58+.13, .7, -.48), .068, .068, 8)
+		// Open rectangular iron rims, not horizontal plates over the cavity.
+		for _, y := range []float32{.074, .646} {
+			box.box(iron, v3(0, y, k*.443), 1.62, .105, .104)
+			box.box(iron, v3(k*.757, y, 0), .104, .105, .79)
+		}
+		for _, j := range []float32{-1, 1} {
+			box.box(iron, v3(k*.58, .35, j*.494), .14, .68, .046)
+			box.box(iron, v3(j*.796, .35, k*.31), .044, .68, .10)
+		}
+		// Fixed pin and rotating hinge leaf share the exact lid axis.
+		box.rod(brass, v3(k*.58-.13, .7, -.48), v3(k*.58+.13, .7, -.48), .066, .066, 10)
+		lid.box(iron, v3(k*.58, .045, .113), .18, .065, .23)
+		lid.box(0x4a2d20, v3(k*.58, -.014, .48), .11, .028, .83)
 		for _, y := range []float32{.18, .53} {
-			box.box(brass, v3(k*.58, y, .5), .052, .052, .04)
+			box.box(brass, v3(k*.58, y, .523), .052, .052, .028)
 		}
 	}
-	box.box(0x271815, v3(0, .691, 0), 1.34, .016, .72)
+	// Keyhole plate is fixed to the front wall; keeper rotates with the lid.
+	box.box(brass, v3(0, .56, .515), .275, .25, .068)
+	box.box(0x241914, v3(0, .54, .556), .058, .103, .013)
+	lid.box(brass, v3(0, .067, .961), .275, .125, .065)
 
 	return chestArt{base: box.upload(), lid: lid.upload()}
 }
@@ -80,17 +115,7 @@ func (r *Renderer) drawChests(s p.Snapshot, hero p.PlayerState) {
 			}
 		}
 		open := c.progress(ch.Room, now)
-		claimed := false
-		if hero.Relics != nil {
-			for _, item := range hero.Relics.History {
-				if item.Room == ch.Room {
-					open = 1
-					claimed = true
-					break
-				}
-			}
-		}
-		angle := 1.68 * swingEase((open-.16)/.68)
+		_, sharedOpen := c.permanent[ch.Room]
 		draw := func(mesh rl.Mesh, m rl.Matrix) {
 			if r.stylized != nil {
 				r.stylized.drawSculpture(mesh, m, rl.White)
@@ -112,23 +137,34 @@ func (r *Renderer) drawChests(s p.Snapshot, hero p.PlayerState) {
 		}
 		body := rl.MatrixMultiply(rl.MatrixScale(scale, scale, scale), rl.MatrixTranslate(pos.X, lift, pos.Z))
 		draw(c.base, body)
-		latch := rl.Vector3Transform(v3(0, .56-.23*swingEase(open/.2), .53), body)
-		r.geometry.Draw(ShapeCube, latch, rl.Vector3Scale(v3(.28, .29, .085), scale), 0, rgb(0xe4ac4f))
-		latch.Z += .055 * scale
-		r.geometry.Draw(ShapeCube, latch, rl.Vector3Scale(v3(.067, .13, .025), scale), 0, ink)
-		if open > 0 && !claimed && !c.pending {
-			glow := rl.Vector3Add(pos, v3(0, lift+.705, 0))
-			r.geometry.Draw(ShapeCube, glow, v3(1.31, .025, .68), 0, rl.Fade(rgb(0xff982f), .56*swingEase(open/.35)))
-			if ch.Room == c.room && !c.pending {
+		bolt := rl.Vector3Transform(v3(0, .691-.122*swingEase(open/.16), .56), body)
+		r.geometry.Draw(ShapeCube, bolt, rl.Vector3Scale(v3(.104, .17, .06), scale), 0, rgb(0xe4ac4f))
+		// An empty shared chest stays open and unlit. Another player's personal
+		// remaining reward can still glow while their own claim UI is open.
+		if open > 0 && (!sharedOpen || ch.Room == c.room) && !c.pending {
+			glow := rl.Vector3Transform(v3(0, .205, 0), body)
+			r.geometry.Draw(ShapeCube, glow, rl.Vector3Scale(v3(1.12, .02, .53), scale), 0, rl.Fade(rgb(0xff982f), .48*swingEase(open/.35)))
+			if ch.Room == c.room {
 				u := swingEase((open - .49) / .5)
-				glow.Y += .95 * u
-				rl.DrawSphereEx(glow, .29*u, 6, 9, rl.Fade(gold, .28))
-				rl.DrawSphereEx(glow, .16*u, 4, 5, rgb(0xffedac))
+				glow.Y += (1.42 * u) * scale
+				rl.DrawSphereEx(glow, .29*u*scale, 6, 9, rl.Fade(gold, .28))
+				rl.DrawSphereEx(glow, .16*u*scale, 4, 5, rgb(0xffedac))
 			}
 		}
-		draw(c.lid, rl.MatrixMultiply(rl.MatrixMultiply(rl.MatrixRotateX(-angle), rl.MatrixTranslate(0, .7, -.48)), body))
+		draw(c.lid, chestLidMatrix(body, open))
 	}
 }
+
+// The lid mesh starts at its rear hinge and extends towards positive Z.
+// raylib-go's Go MatrixRotateX maps local +Z towards +Y for POSITIVE
+// angles (M9=sin, M6=-sin). A negative angle folds the lid into the box.
+// Keep the hinge at body(0,.7,-.48) throughout the rotation: release the
+// front edge upwards and past vertical, to 103 degrees behind the hinge.
+func chestLidMatrix(body rl.Matrix, open float32) rl.Matrix {
+	angle := float32(1.80) * swingEase((open-.16)/.68)
+	return rl.MatrixMultiply(rl.MatrixMultiply(rl.MatrixRotateX(angle), rl.MatrixTranslate(0, .7, -.48)), body)
+}
+
 func (r *Renderer) OpenChest(hero p.PlayerState) bool {
 	v := hero.Relics
 	if hero.Dead || v == nil || v.Locked || v.OfferToken == 0 || r.chest.pending {
@@ -144,6 +180,10 @@ func (r *Renderer) OpenChest(hero p.PlayerState) bool {
 	c.refused = false
 	c.clicked = false
 	c.click = start + .055
+	if _, shared := c.permanent[c.room]; shared {
+		// Opening the personal offer doesn't move a shared, opened latch.
+		c.clicked, c.click = true, 0
+	}
 	return true
 }
 func (r *Renderer) LidRaised() bool {
@@ -174,6 +214,11 @@ func (r *Renderer) RejectChest() {
 }
 func (r *Renderer) ChestOpen(s p.Snapshot, h p.PlayerState) bool {
 	c, v := &r.chest, h.Relics
+	if s.RunID == r.runID {
+		// Process a receipt before clearing the local preview. The lid must
+		// never dip into the cancel animation between the two operations.
+		c.observeLids(s, h)
+	}
 	if c.room != "" && (c.refused || c.pending) && v != nil && c.token == v.OfferToken && c.revision != v.Revision {
 		c.refused = true
 		c.slot = -1
@@ -437,6 +482,9 @@ func (c *chestArt) time() float64 {
 	return rl.GetTime()
 }
 func (c *chestArt) progress(room p.RoomID, now float64) float32 {
+	if lid, ok := c.permanent[room]; ok {
+		return min(1, lid.from+max(0, float32((now-lid.at)/.52)))
+	}
 	if room == c.room {
 		return min(1, max(0, float32((now-c.opened)/.52)))
 	}
@@ -450,9 +498,39 @@ func (c *chestArt) age(room p.RoomID, now float64) (float32, bool) {
 	return float32(now - born), ok && born >= 0 && now-born < .5
 }
 
+// The authoritative Opened flag is monotonic for this run/training epoch.
+// Old normal-maze servers omit it; their original local history fallback
+// remains useful because a room has only one chest per run. Training can
+// reuse room IDs while keeping inventory history, so never use that fallback
+// there (the normal ResetRunWindows already clears the rig on epoch change).
+func (c *chestArt) observeLids(s p.Snapshot, h p.PlayerState) {
+	now := c.time()
+	for _, ch := range s.Chests {
+		if _, ok := c.permanent[ch.Room]; ok {
+			continue
+		}
+		confirmed := ch.Opened
+		if !confirmed && s.Training.Epoch == 0 && h.Relics != nil {
+			confirmed = slices.ContainsFunc(h.Relics.History, func(item p.RelicDrop) bool { return item.Room == ch.Room })
+		}
+		if !confirmed {
+			continue
+		}
+		from := c.progress(ch.Room, now)
+		if _, seen := c.seen[ch.Room]; !seen || h.Position.Distance(ch.Position) > 23 {
+			from = 1 // Reconnect/first discovery of an opened chest, no replay.
+		}
+		if c.permanent == nil {
+			c.permanent = make(map[p.RoomID]chestLid)
+		}
+		c.permanent[ch.Room] = chestLid{from: from, at: now}
+	}
+}
+
 // Seed the first snapshot silently, including on reconnect. Observe even
 // distant rooms so a camera move cannot replay the landing.
 func (c *chestArt) observe(s p.Snapshot, h p.PlayerState, voices *ratChorus) {
+	c.observeLids(s, h)
 	now := c.time()
 	first := c.seen == nil
 	if first {
@@ -464,7 +542,7 @@ func (c *chestArt) observe(s p.Snapshot, h p.PlayerState, voices *ratChorus) {
 			continue
 		}
 		c.seen[ch.Room] = -1
-		if first || ch.Position.Distance(h.Position) > 23 {
+		if first || ch.Opened || ch.Position.Distance(h.Position) > 23 {
 			continue
 		}
 		c.seen[ch.Room] = now
@@ -490,5 +568,5 @@ func (c *chestArt) observe(s p.Snapshot, h p.PlayerState, voices *ratChorus) {
 		}
 	}
 	play(&voices[6], c.impact, &c.struck, c.impact > 0)
-	play(&voices[4], c.click, &c.clicked, c.room != "")
+	play(&voices[4], c.click, &c.clicked, c.room != "" && c.click > 0)
 }

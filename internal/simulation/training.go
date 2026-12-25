@@ -177,6 +177,33 @@ func (w *World) trainingAction(hero *Player, a p.Action) error {
 		t.altarRevision++
 	case "class":
 		return w.resetTraining(hero, "class", a.Class)
+	case "lich":
+		// Presets are server-authoritative practice shortcuts, never accepted in
+		// ordinary lobbies, mid-combat or while a reward is pending. Re-enter
+		// through normal room activation so gates and checkpoints work as usual.
+		if a.Choice < 1 || a.Choice > 3 || w.Victory || w.Defeat || w.waitingForReward() || w.Dungeon.FindRoom(hero.Position) != "hub" {
+			return invalid
+		}
+		room := w.Dungeon.Room("lich")
+		edges := w.Dungeon.Neighbors("lich")
+		if room == nil || room.Visited || len(edges) != 1 {
+			return invalid
+		}
+		door := w.Dungeon.Opening(edges[0])
+		// Start on the entrance side, within sight of the caster even at the
+		// default zoom on an 800×540 window. Physical entry still uses the door.
+		pos := room.Bounds.Center().Sub(door.Inward.Mul(6.5))
+		if !w.Dungeon.CanOccupy(pos, config.PlayerRadius) || !w.clearOfDoors(pos, room) {
+			return invalid
+		}
+		// Cutting to the arena is a scene change: discard input queued for the
+		// hub and snap the client camera instead of flying through two walls.
+		t.Epoch++
+		t.LichPhase = a.Choice
+		hero.Position, hero.RoomID = pos, room.ID
+		hero.Velocity, hero.Input.Move = p.Vec2{}, p.Vec2{}
+		hero.Aim = room.Bounds.Center().Sub(pos).Normalize()
+		hero.Input.Aim = hero.Aim
 	case "boss":
 		if a.Choice < 0 || a.Choice > 3 {
 			return invalid

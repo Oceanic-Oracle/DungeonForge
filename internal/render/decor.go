@@ -29,6 +29,10 @@ func (r *Renderer) drawVoxelProps() {
 		switch p.Kind {
 		case dungeon.Brazier:
 			r.drawBrazier(p.Position)
+		case dungeon.SoulObelisk, dungeon.KnightMemorial:
+			mat := r.geometry.material
+			mat.GetMap(rl.MapDiffuse).Color = rl.White
+			rl.DrawMesh(r.gates.themeProp(p.Kind), mat, modelTransform(worldPosition(p.Position, 0), v3(1, 1, 1), p.Yaw))
 		case dungeon.Cage:
 			r.geometry.Draw(ShapeCylinder, worldPosition(p.Position, .93), v3(.84, 1.66, .84), 0, rgb(0x675345))
 		case dungeon.Sarcophagus, dungeon.Throne:

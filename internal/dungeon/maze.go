@@ -7,7 +7,11 @@ import (
 	"slices"
 )
 
-const MazeVersion = 10
+const MazeVersion = 12
+
+// Keep the v11 altar/guardian selection stream exactly; v12 only changes
+// the two boss-room environments and runtime entrance seals.
+const mazeMorgravePlacementVersion = 11
 
 // Version 2 only adds gates to springs. Keep every v1 random stream.
 const mazeStreamVersion = 1
@@ -143,7 +147,16 @@ var hardGroup = []protocol.EnemyKind{W, W, A, C}
 
 func mazeLayout(seed int64, attempt int, cosmetic int64) Layout {
 	l := mazeBase(seed, attempt, cosmetic)
-	l.addAltars(seed)
+	l.addAltars(seed, attempt)
+	// Keep mazeBase available for the historical v1-v10 wire-layout tests.
+	// The main v11 route swaps the final encounter only after generating the
+	// new side branch, so there is never a duplicated Morgrave.
+	for _, r := range l.Rooms {
+		if r.Role == RoleFinal {
+			r.Spawns = []Spawn{{Kind: protocol.Lich, Position: r.Bounds.Center()}}
+		}
+	}
+	l.styleBossArenas()
 	return l
 }
 

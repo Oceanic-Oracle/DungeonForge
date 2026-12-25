@@ -276,7 +276,7 @@ func mazeRoutes(t *testing.T, class protocol.ClassID) {
 			}
 			explore(spring)
 			beforeFinal := view.Discover(d, w.Snapshot(), p.ID)
-			if len(beforeFinal.Rooms) != 69 || len(beforeFinal.Exits) == 0 ||
+			if len(beforeFinal.Rooms) != len(d.Rooms)-1 || len(beforeFinal.Exits) == 0 ||
 				len(beforeFinal.Links)+len(beforeFinal.Exits) != len(d.Transitions) ||
 				len(beforeFinal.Springs) != len(p.Used) {
 				t.Fatal("incomplete discoveries before final encounter")
@@ -290,26 +290,54 @@ func mazeRoutes(t *testing.T, class protocol.ClassID) {
 				t.Fatal("missing choices", p.Level)
 			}
 		}
-		q := []*dungeon.Room{spring}
-		parent := map[protocol.RoomID]*dungeon.Room{spring.ID: nil}
-		for i := 0; i < len(q); i++ {
-			r := q[i]
-			if r.Role == dungeon.RoleFinal {
-				var path []*dungeon.Room
-				for ; r != spring; r = parent[r.ID] {
-					path = append(path, r)
+		// The topology still allows reaching the crypt's approach without
+		// visiting the optional curse branch, but the campaign key now
+		// comes only from the actual knight encounter. Navigate genuine
+		// corridors to Morgrave, physically collect the drop, then route
+		// onwards to the final boss (no altar awakening required).
+		pathTo := func(goal func(*dungeon.Room) bool) []*dungeon.Room {
+			origin := d.Room(p.RoomID)
+			q := []*dungeon.Room{origin}
+			parent := map[protocol.RoomID]*dungeon.Room{origin.ID: nil}
+			for i := 0; i < len(q); i++ {
+				r := q[i]
+				if goal(r) {
+					var path []*dungeon.Room
+					for ; r != origin; r = parent[r.ID] {
+						path = append(path, r)
+					}
+					slices.Reverse(path)
+					return path
 				}
-				slices.Reverse(path)
-				travel(path)
-				break
+				for _, edge := range d.Neighbors(r.ID) {
+					next := d.Room(edge.To)
+					if _, ok := parent[next.ID]; ok || (!long && next == branch) || next.Role == dungeon.RoleAltar || next.Role == dungeon.RoleFinal && !goal(next) {
+						continue
+					}
+					parent[next.ID] = r
+					q = append(q, next)
+				}
 			}
-			for _, e := range d.Neighbors(r.ID) {
-				if _, ok := parent[e.To]; !ok {
-					parent[e.To] = r
-					q = append(q, d.Room(e.To))
+			t.Fatal("missing required campaign route", p.RoomID)
+			return nil
+		}
+		if key := w.Snapshot().CryptKey; key == nil || !key.Collected {
+			travel(pathTo(func(r *dungeon.Room) bool { return r.Role == dungeon.RoleMiniboss }))
+			if key := w.Snapshot().CryptKey; key == nil {
+				t.Fatal("routed Morgrave defeat produced no key")
+			} else if !key.Collected {
+				walkGraphHero(t, w, p, key.Position)
+				if !w.Snapshot().CryptKey.Collected {
+					t.Fatal("actual walk did not collect crypt key")
 				}
+				walkGraphHero(t, w, p, d.Room(p.RoomID).Bounds.Center())
 			}
 		}
+		if !w.Snapshot().CryptKey.Collected || d.Room("morgrave").State != dungeon.RoomCleared {
+			t.Fatal("final route skipped genuine key prerequisite")
+		}
+		travel(pathTo(func(r *dungeon.Room) bool { return r.Role == dungeon.RoleFinal }))
+
 		expectedDrops := 0
 		for _, room := range d.Rooms {
 			danger, err := room.InitialDanger()
@@ -331,12 +359,12 @@ func mazeRoutes(t *testing.T, class protocol.ClassID) {
 		if branch.Visited != long {
 			t.Fatal("optional branch", branch.ID)
 		}
-		if !w.Victory || !long && detour[0].Visited || len(w.Enemies) != 1 || w.Snapshot().Enemies[0].Kind != protocol.Morgrave {
+		if !w.Victory || !long && detour[0].Visited || len(w.Enemies) != 1 || w.Snapshot().Enemies[0].Kind != protocol.Lich {
 			t.Fatal("wrong outcome", len(w.Enemies))
 		}
 		if long {
 			complete := view.Discover(d, w.Snapshot(), p.ID)
-			if len(complete.Rooms) != 70 || len(complete.Links) != 82 || len(complete.Exits) != 0 {
+			if len(complete.Rooms) != len(d.Rooms) || len(complete.Links) != len(d.Transitions) || len(complete.Exits) != 0 {
 				t.Fatal("incomplete map after long route")
 			}
 		}

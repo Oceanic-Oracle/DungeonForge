@@ -130,8 +130,9 @@ func (m *gateMotion) step(closed bool, dt float32) bool {
 }
 
 type gateSet struct {
-	arch, leaf rl.Mesh
-	motion     map[string]gateMotion
+	arch, leaf                   rl.Mesh
+	bossArch, bossLeaf, bossProp [2]rl.Mesh
+	motion                       map[string]gateMotion
 }
 
 func (r *Renderer) updateGates(doors []protocol.DoorState, dt float32) {
@@ -172,6 +173,17 @@ func gateTransforms(layout *dungeon.Dungeon, d protocol.DoorState, open float32)
 }
 
 func (r *Renderer) drawVoxelDoor(d protocol.DoorState) {
+	if theme := r.dungeon.DoorTheme(d.ID); theme != "" {
+		mat := r.geometry.material
+		mat.GetMap(rl.MapDiffuse).Color = rl.White
+		transform := modelTransform(worldPosition(d.Position, 0), v3(d.Width/4, 1, 1), gateArchYaw(r.dungeon, d))
+		rl.DrawMesh(r.gates.arch, mat, transform)
+		rl.DrawMesh(r.gates.themeArch(theme), mat, transform)
+		for _, leaf := range gateTransforms(r.dungeon, d, r.gates.motion[d.ID].angle) {
+			rl.DrawMesh(r.gates.themeLeaf(theme), mat, leaf)
+		}
+		return
+	}
 	// Inset the hinges so the open leaves clear the flat corridor walls.
 	const inset = .25
 	yaw := gateYaw(r.gates.motion[d.ID].angle)

@@ -13,6 +13,7 @@ import (
 type battleSample struct {
 	ticks, loss, timeout, roar, rush, exposed, ordinary, heavy, casts int
 	damage, mana                                                      float32
+	lichII, lichIII, lichCollapse                                     int
 }
 
 func (b *battleSample) bot(w *World, h *Player, interrupt bool) {
@@ -25,11 +26,22 @@ func (b *battleSample) bot(w *World, h *Player, interrupt bool) {
 		target = k.boss
 	} else {
 		for _, e := range w.Enemies {
-			if e.Dead {
+			if e.Dead || (w.lich != nil && w.lich.Immune && e == w.lich.boss) {
 				continue
 			}
 			dist := e.Position.Distance(h.Position)
 			if target == nil || dist < target.Position.Distance(h.Position) || dist == target.Position.Distance(h.Position) && e.ID < target.ID {
+				target = e
+			}
+		}
+	}
+	if l := w.lich; l != nil {
+		for _, e := range w.Enemies {
+			if e.Kind == p.LichPrison && !e.Dead && h.conditions[p.Root].Source == e.ID {
+				target = e
+				break
+			}
+			if e.Kind == p.LichCrystal && !e.Dead && l.Immune && (target == nil || target.Kind != p.LichPrison && (target.Kind != p.LichCrystal || e.Position.Distance(h.Position) < target.Position.Distance(h.Position))) {
 				target = e
 			}
 		}
@@ -59,6 +71,22 @@ func (b *battleSample) bot(w *World, h *Player, interrupt bool) {
 			if v < 1.6 && v > -1.6 {
 				h.Input.Move = side
 			}
+		}
+	}
+	if l := w.lich; l != nil && interrupt {
+		for _, z := range l.zones {
+			if z.Kind != p.LichCurse && z.Kind != p.LichCollapse && z.Kind != p.LichReap && z.Kind != p.LichPrisonCast {
+				continue
+			}
+			if h.Position.Distance(z.Position) >= z.Radius+.25 {
+				continue
+			}
+			away := h.Position.Sub(z.Position).Normalize()
+			if away == (p.Vec2{}) {
+				away = l.Direction.Perp()
+			}
+			h.Input.Move = away
+			break
 		}
 	}
 	if delta.Length() >= config.Classes[h.Class].AttackRange+target.Radius {
@@ -139,6 +167,17 @@ func (m *mazeStudy) battle(t *testing.T, party []p.ClassID, path []*d.Room, from
 					b.rush = 1
 				}
 			}
+			if l := w.lich; l != nil {
+				if l.Phase >= 2 {
+					b.lichII = 1
+				}
+				if l.Phase >= 3 {
+					b.lichIII = 1
+				}
+				if l.collapsed > 0 {
+					b.lichCollapse = 1
+				}
+			}
 			for _, h := range heroes {
 				b.bot(w, h, interrupt)
 			}
@@ -202,14 +241,14 @@ func TestMazeBattles(t *testing.T) {
 			}
 		}
 		for k, row := range rows {
-			var sum [11]float64
+			var sum [14]float64
 			for _, x := range row {
-				for col, v := range []float64{float64(x.loss), float64(x.timeout), float64(x.ticks) / 30, float64(x.damage), float64(x.mana), float64(x.ordinary), float64(x.heavy), float64(x.casts), float64(x.roar), float64(x.rush), float64(x.exposed)} {
+				for col, v := range []float64{float64(x.loss), float64(x.timeout), float64(x.ticks) / 30, float64(x.damage), float64(x.mana), float64(x.ordinary), float64(x.heavy), float64(x.casts), float64(x.roar), float64(x.rush), float64(x.exposed), float64(x.lichII), float64(x.lichIII), float64(x.lichCollapse)} {
 					sum[col] += v
 				}
 			}
 			n := float64(len(row))
-			t.Logf("|%d %d|%d/%.0f/%.0f/%.0f|%.1f/%.1f|%.1f/%.1f/%.1f/%.1f|%.0f/%.0f/%.0f|", i, k, len(row), n-sum[0]-sum[1], sum[0], sum[1], sum[2]/n, sum[3]/n, sum[4]/n, sum[5]/n, sum[6]/n, sum[7]/n, sum[8], sum[9], sum[10])
+			t.Logf("|%d %d|%d/%.0f/%.0f/%.0f|%.1f/%.1f|%.1f/%.1f/%.1f/%.1f|%.0f/%.0f/%.0f|lich %.0f/%.0f/%.0f|", i, k, len(row), n-sum[0]-sum[1], sum[0], sum[1], sum[2]/n, sum[3]/n, sum[4]/n, sum[5]/n, sum[6]/n, sum[7]/n, sum[8], sum[9], sum[10], sum[11], sum[12], sum[13])
 		}
 	}
 }

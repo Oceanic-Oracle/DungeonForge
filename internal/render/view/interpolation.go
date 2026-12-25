@@ -71,6 +71,8 @@ func (i *Interpolator) Sample(localID protocol.EntityID, now time.Time) protocol
 	result.SwarmTick = float64(i.previous.Tick) + float64(alpha)*float64(i.latest.Tick-i.previous.Tick)
 	result.Enemies = interpolateEnemies(i.previous.Enemies, i.latest.Enemies, alpha, i.previous.Tick, i.latest.Tick)
 	sampleMorgrave(i.previous, i.latest, &result, alpha)
+	sampleLich(i.previous, i.latest, &result, alpha)
+	sampleLichPrisons(i.previous, &result, result.SwarmTick)
 	sampleBossShoves(i.previous, i.latest, &result)
 	sampleKingHits(&result)
 	// Sample the moving preview on the same clock as its target. Never blend
@@ -91,6 +93,8 @@ func (i *Interpolator) Sample(localID protocol.EntityID, now time.Time) protocol
 		}
 	}
 	result.Projectiles = interpolateProjectiles(i.previous.Projectiles, i.latest.Projectiles, alpha, i.previous.Players, i.previous.Enemies)
+	sampleLichBolts(i.previous, i.latest, &result)
+	sampleShoutAreas(i.previous, &result)
 	return result
 }
 func lerp(a, b protocol.Vec2, t float32) protocol.Vec2 { return a.Add(b.Sub(a).Mul(t)) }
@@ -100,6 +104,10 @@ func interpolateEnemies(old, current []protocol.EnemyState, alpha float32, start
 		for _, before := range old {
 			if before.ID == result[index].ID {
 				e := &result[index]
+				if e.Kind == protocol.Spearman && before.Kind == e.Kind && end > start && !before.Dead {
+					sampleSpearman(before, e, alpha, start, end)
+					break
+				}
 				if (e.Kind == protocol.Ghoul || e.Kind == protocol.Spirit) && before.Kind == e.Kind && end > start && !before.Dead {
 					sampleUndead(before, e, alpha, start, end)
 					break
@@ -114,16 +122,7 @@ func interpolateEnemies(old, current []protocol.EnemyState, alpha float32, start
 				result[index].Position = lerp(before.Position, result[index].Position, alpha)
 				result[index].Velocity = lerp(before.Velocity, result[index].Velocity, alpha)
 				result[index].Aim = lerp(before.Aim, result[index].Aim, alpha)
-				if e.Kind == protocol.Spearman && !e.Dead && end > start {
-					now := float64(start) + float64(alpha)*float64(end-start)
-					wind, n := config.SpearTiming(before.State)
-					if e.State == "recover" && n > 0 && now < float64(before.PhaseTick)+float64(wind+n) {
-						e.State, e.PhaseTick = before.State, before.PhaseTick
-						e.Aim = e.Position.Add(before.Aim.Sub(before.Position))
-					} else if _, active := config.SpearTiming(e.State); active > 0 {
-						e.Aim = e.Position.Add(current[index].Aim.Sub(current[index].Position))
-					}
-				}
+
 				if current[index].LungeLeft > 0 {
 					result[index].Aim = result[index].Position.Add(current[index].Aim.Sub(current[index].Position))
 				}

@@ -88,10 +88,13 @@ func (m *Menu) ResetOverlay() {
 	m.inventory, m.direct, m.confirm, m.options, m.drag, m.Resume = false, false, false, false, false, false
 	m.ResetSkillSelection()
 	m.CancelRelicSelection()
+	m.bindings = bindingPanel{}
 }
 func (m *Menu) OpenInventory(direct bool) { m.inventory = true; m.direct = direct }
 func (m *Menu) Back() {
 	switch {
+	case m.bindings.open:
+		m.bindings.back()
 	case m.confirm:
 		m.confirm = false
 	case m.options:

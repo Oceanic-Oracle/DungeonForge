@@ -54,7 +54,7 @@ func (s *Server) leave(id protocol.EntityID) {
 	}
 	p.world.RemovePlayer(id)
 	if len(p.members) == 0 {
-		if p.started && (p.meta.Mode == "training" || !p.world.Defeat && !p.world.Victory) {
+		if p.started && (p.meta.Mode == "training" || !p.world.Defeat && !p.world.Victory || p.hasClassCompletion()) {
 			p.emptySince = time.Now()
 			p.host = 0
 		} else {
@@ -94,7 +94,7 @@ func (s *Server) settings() protocol.LobbySettings {
 	if seed == 0 {
 		seed = 1
 	}
-	return protocol.LobbySettings{Mode: mode, Fixed: !s.autoSeed, Seed: seed}
+	return protocol.LobbySettings{Mode: mode, Fixed: !s.autoSeed, Seed: seed, ServerID: s.discoveryIdentity.String()}
 }
 
 func (s *Server) prepareLobby(info protocol.LobbyInfo) (*party, error) {
@@ -189,6 +189,7 @@ func (s *Server) admit(id protocol.EntityID, req protocol.Message, prepared *par
 		delete(p.pending, id)
 		p.roster[name] = class
 		snap := personalSnapshot(p.snapshot(), id)
+		snap.CompletedClass = p.completedClass(id)
 		return protocol.Message{Kind: protocol.MessageSnapshot, Snapshot: &snap}
 	}
 	if req.Hello == nil || req.Hello.Protocol != protocol.Version {
@@ -281,6 +282,7 @@ func (s *Server) admit(id protocol.EntityID, req protocol.Message, prepared *par
 		p.pending[id] = class
 		meta := p.meta
 		meta.ClientID, meta.PlayerID = id, id
+		meta.Class = class
 		return protocol.Message{Kind: protocol.MessageWelcome, Welcome: &meta, Map: p.description}
 	default:
 		return reject("Unknown request")

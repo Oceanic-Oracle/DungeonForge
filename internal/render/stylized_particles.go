@@ -117,7 +117,7 @@ func (s *StylizedScene) DrawHitAccents(snapshot protocol.Snapshot) {
 	for _, hit := range snapshot.Hits {
 		// The bash has a localized chest-height impact of its own. Do not
 		// paint an expanding floor ring under the confirmed punch.
-		if hit.Sword != nil || hit.Boss && hit.BossAction == protocol.KingBash {
+		if hit.Sword != nil || hit.Boss && hit.BossAction == protocol.KingBash || lichSuppressHitRing(snapshot, hit) {
 			continue
 		}
 		age := float32(snapshot.Tick-hit.Tick) / 30

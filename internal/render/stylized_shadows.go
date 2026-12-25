@@ -92,6 +92,14 @@ func (s *StylizedScene) RenderShadows(snapshot protocol.Snapshot, target rl.Vect
 		}
 		if enemy.Kind == protocol.Morgrave || enemy.Kind == protocol.SummonAltar {
 			drawKing(geometry, enemy, snapshot, s)
+		} else if enemy.Kind == protocol.Lich || enemy.Kind == protocol.LichCrystal || enemy.Kind == protocol.LichPrison {
+			if !enemy.Dead {
+				drawLich(geometry, enemy, snapshot, s)
+			}
+		} else if enemy.Kind == protocol.LichAnchor {
+			if !enemy.Dead {
+				drawLichAnchor(geometry, enemy, snapshot, s)
+			}
 		} else if enemy.Kind == protocol.BoneRat || enemy.Kind == protocol.ExplodingSkull {
 			if !enemy.Dead || enemy.Kind == protocol.BoneRat {
 				drawSwarm(geometry, enemy, swarmTime(snapshot), s)

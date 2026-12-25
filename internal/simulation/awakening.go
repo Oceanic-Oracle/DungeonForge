@@ -43,7 +43,7 @@ func (w *World) awakeningFor(h *Player) *p.Awakening {
 		return state
 	}
 	room := w.Dungeon.Room(h.RoomID)
-	if room == nil || room.Role != d.RoleAltar || slices.Contains(a.Used[:], room.ID) ||
+	if room == nil || room.Role != d.RoleAltar || !w.Dungeon.CampaignBossReady(room) || slices.Contains(a.Used[:], room.ID) ||
 		h.Position.Distance(room.Bounds.Center()) > config.AltarRadius ||
 		w.Dungeon.FindRoom(h.Position) != room.ID || w.inCombat() {
 		return state

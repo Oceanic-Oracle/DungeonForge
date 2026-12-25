@@ -40,6 +40,9 @@ func (r *Renderer) drawSkills(s protocol.Snapshot) {
 		case protocol.Cleave:
 			drawContacts(a, frameTime(s))
 			continue
+		case protocol.Shout:
+			r.drawShoutGround(s, a)
+			continue
 		case protocol.HolyFire:
 			continue
 		case protocol.PowerShot:
@@ -71,9 +74,6 @@ func (r *Renderer) drawSkills(s protocol.Snapshot) {
 		if p.ID == r.effects.aura.owner && p.Class == protocol.Guardian {
 			r.effects.aura.draw(p, frameTime(s), r.stylized == nil, &r.flames)
 		}
-		if p.HasteUntil > now {
-			ring(p.Position, .15, .78, rl.Orange)
-		}
 	}
 	for _, e := range s.Enemies {
 		if e.Dead {
@@ -83,11 +83,13 @@ func (r *Renderer) drawSkills(s protocol.Snapshot) {
 			drawSnare(e.Position)
 		}
 
-		if e.TauntUntil > now {
+		stunned := enemyStunVisible(s, e)
+		if e.TauntUntil > now && !stunned {
 			ring(e.Position, 1.98, .4, rl.Red)
 		}
-		if e.State == "stunned" {
-			ring(e.Position, 2.1, .48, gold)
+		if stunned {
+			at, scale := r.enemyStunHead(s, e)
+			drawStunStatus(at, swarmTime(s), e.ID, scale)
 		}
 		if e.SlowUntil > now {
 			ring(e.Position, .15, .8, rl.SkyBlue)

@@ -19,9 +19,13 @@ const (
 	RoleRest   RoomRole = "rest"
 	RoleAltar  RoomRole = "altar"
 	RoleFinal  RoomRole = "final"
+	// A private maze-side boss room. It clears like any ordinary battle.
+	RoleMiniboss RoomRole = "miniboss"
 )
 
-func (r *Room) Combat() bool { return r.Role == RoleCombat || r.Role == RoleFinal }
+func (r *Room) Combat() bool {
+	return r.Role == RoleCombat || r.Role == RoleFinal || r.Role == RoleMiniboss
+}
 
 // Transition is traversable in either direction. Empty Exit or Entry denotes a doorless opening
 // at the From or To end of the indexed corridor, respectively.
@@ -56,7 +60,7 @@ func (d *Dungeon) validateGraph(public bool) error {
 				return fmt.Errorf("multiple final rooms")
 			}
 			final = r
-		case RoleRest, RoleCombat, RoleAltar:
+		case RoleRest, RoleCombat, RoleAltar, RoleMiniboss:
 		default:
 			return fmt.Errorf("room %q: unknown role %q", r.ID, r.Role)
 		}
@@ -309,7 +313,9 @@ func (d *Dungeon) SetStartLocked(locked bool) {
 }
 
 // Reward locks are independent of lobby and encounter locks.
-func (door *Door) Blocked() bool { return door.Closed || door.rewardLocked }
+func (door *Door) Blocked() bool {
+	return door.Closed || door.rewardLocked || door.bossLocked || door.keyLocked
+}
 
 func (d *Dungeon) SetRewardLocks(waiting bool) {
 	for _, r := range d.Rooms {

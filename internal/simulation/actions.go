@@ -79,6 +79,8 @@ func (w *World) ApplyAction(id protocol.EntityID, action protocol.Action) error 
 	}
 	if err != nil {
 		w.reject(id, err)
+	} else {
+		w.markCombatAction(p, action.Kind)
 	}
 	return err
 }
@@ -151,6 +153,7 @@ func (w *World) dash(p *Player) error {
 	w.applyDash(p, path)
 	w.passiveDash(p)
 	p.Position = path[len(path)-1]
+	w.collectCryptKeyAlong(p, path)
 	w.DashEffects = append(w.DashEffects, protocol.DashEffect{EntityID: p.ID, From: path[0], To: p.Position, StartTick: w.Tick, Teleport: cleanse && p.Class == protocol.Cleric})
 	p.RoomID = w.Dungeon.FindRoom(p.Position)
 	p.Resources.Mana -= mana

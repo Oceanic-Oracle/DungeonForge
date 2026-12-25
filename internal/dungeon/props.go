@@ -13,6 +13,8 @@ const (
 	Sarcophagus
 	Throne
 	Basin
+	SoulObelisk
+	KnightMemorial
 )
 
 // Props are shared by both renderers and the authoritative movement simulation.

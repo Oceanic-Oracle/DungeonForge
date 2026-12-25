@@ -31,7 +31,7 @@ func (r *Renderer) drawSkeletonModel(enemy protocol.EnemyState, tick uint64) {
 		r.modelCube(base, yaw, 0, .62, 0, .68, .7, .45, color.RGBA{R: 35, G: 115, B: 90, A: 255})
 		r.modelCube(base, yaw, 0, 1.03, .18, .48, .5, .08, color.RGBA{R: 65, G: 155, B: 120, A: 255})
 		r.geometry.Draw(ShapeSphere, modelPoint(base, yaw, 0, 1.12, .28), rl.Vector3{X: .22, Y: .22, Z: .22}, 0, color.RGBA{R: 100, G: 255, B: 180, A: 255})
-		r.drawHealingStaff(gear, yaw, enemy.State == "heal")
+		r.drawHealingStaff(gear, yaw, enemy.State == "heal", lichWardHeal(r.effects.snapshot, enemy))
 	default:
 		metal := color.RGBA{R: 105, G: 80, B: 65, A: 255}
 		for _, side := range []float32{-.4, .4} {

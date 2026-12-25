@@ -6,6 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"time"
 
 	gameConfig "dungeonforge/internal/config"
@@ -20,12 +22,21 @@ import (
 var windowIcon []byte
 
 type connectResult struct {
-	reply  protocol.Message
-	kind   protocol.MessageKind
-	lobby  *network.Lobby
-	client *network.Client
-	err    error
+	generation uint64
+	endpoint   string
+	reply      protocol.Message
+	kind       protocol.MessageKind
+	lobby      *network.Lobby
+	client     *network.Client
+	err        error
 }
+type discoveryResult struct {
+	generation uint64
+	manual     string
+	rooms      []protocol.LobbyInfo
+	err        error
+}
+
 type notice struct {
 	text    string
 	expires time.Time
@@ -40,6 +51,21 @@ func (g *clickGuard) update(captured bool) bool {
 	return allowed
 }
 
+// A mouse button held when a menu or HUD captured it cannot turn into a
+// movement/dash/ability bind as the overlay disappears. Require release;
+// keyboard controls and fresh gameplay clicks remain unaffected.
+type mouseControlGuard struct{ latched bool }
+
+func (g *mouseControlGuard) allow(blocked, held bool) bool {
+	if blocked && held {
+		g.latched = true
+	}
+	if !held {
+		g.latched = false
+	}
+	return !blocked && !g.latched
+}
+
 func main() {
 	address := flag.String("server", "127.0.0.1:7777", "server address host:UDP-port (overrides client.json server)")
 	name := flag.String("name", fmt.Sprintf("Player%d", os.Getpid()), "player name")
@@ -51,12 +77,24 @@ func main() {
 	assetRoot := flag.String("assets", "assets/stylized", "optional stylized renderer resource directory")
 	mute := flag.Bool("mute", false, "disable game audio")
 	flag.Parse()
+	provided := make(map[string]bool)
+	flag.Visit(func(current *flag.Flag) { provided[current.Name] = true })
+	// A packaged Windows client may be launched from a shortcut whose
+	// working directory is not the package. Explicit flags win.
+	if runtime.GOOS == "windows" && !provided["config"] {
+		if _, err := os.Stat(*configPath); os.IsNotExist(err) {
+			if exe, err := os.Executable(); err == nil {
+				candidate := filepath.Join(filepath.Dir(exe), *configPath)
+				if _, err := os.Stat(candidate); err == nil {
+					*configPath = candidate
+				}
+			}
+		}
+	}
 	settings, settingsErr := gameConfig.LoadClientSettings(*configPath)
 	if settingsErr != nil {
 		fmt.Fprintln(os.Stderr, "Settings:", settingsErr)
 	}
-	provided := make(map[string]bool)
-	flag.Visit(func(current *flag.Flag) { provided[current.Name] = true })
 	if !provided["renderer"] {
 		*rendererFlag = settings.Renderer
 	}
@@ -73,7 +111,20 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	settings.Renderer, settings.Debug, settings.Assets = *rendererFlag, *debugFlag, *assetRoot
+	// Only resolve an asset path for this launch; keep explicit settings
+	// intact so packages remain movable.
+	if runtime.GOOS == "windows" && !provided["assets"] && !filepath.IsAbs(*assetRoot) {
+		if _, err := os.Stat(*assetRoot); os.IsNotExist(err) {
+			candidate := filepath.Join(filepath.Dir(*configPath), *assetRoot)
+			if _, err := os.Stat(candidate); err == nil {
+				*assetRoot = candidate
+			}
+		}
+	}
+	settings.Renderer, settings.Debug = *rendererFlag, *debugFlag
+	if provided["assets"] {
+		settings.Assets = *assetRoot
+	}
 	var selected protocol.ClassID
 	if *classFlag != "" {
 		class, err := protocol.ParseClass(*classFlag)
@@ -95,7 +146,42 @@ func main() {
 		rl.ToggleBorderlessWindowed()
 	}
 	rl.SetTargetFPS(int32(settings.FPS))
-	ui := gameRender.Menu{Settings: settings}
+	progressPath := gameConfig.ProgressionPath(*configPath)
+	progress, progressErr := gameConfig.LoadProgression(progressPath)
+	ui := gameRender.Menu{Settings: settings, Progression: progress}
+	if progressErr != nil {
+		fmt.Fprintln(os.Stderr, "Progression:", progressErr)
+		ui.Warning = "Could not read progression"
+	}
+	appCtx, cancelApp := context.WithCancel(context.Background())
+	defer cancelApp()
+	primaryAddress, primaryError := "", ""
+	if provided["server"] {
+		var err error
+		primaryAddress, err = network.NormalizeAddress(*address)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Server address:", err)
+			primaryError = "Invalid server address"
+		}
+	} else {
+		host, err := startLocalHost(appCtx)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Embedded server:", err)
+			primaryError = "Local server unavailable"
+		} else {
+			primaryAddress = host.Address
+			defer host.Close()
+		}
+	}
+	if provided["server"] || *address != "127.0.0.1:7777" {
+		ui.SetManualAddress(*address)
+	}
+	discovery, discoveryErr := network.StartDiscovery(appCtx)
+	if discoveryErr != nil {
+		fmt.Fprintln(os.Stderr, "LAN discovery:", discoveryErr)
+	}
+	defer discovery.Close()
+	gameRender.SetActiveBindings(settings.Bindings)
 	var renderer *gameRender.Renderer
 	var assetProblem error
 	var client *network.Client
@@ -116,13 +202,19 @@ func main() {
 	defer gameRender.CloseUI()
 	gameRender.SetLanguage(settings.Language)
 	var rejoin protocol.EntityID
+	var rejoinAddress, clientEndpoint, lobbyEndpoint string
+	var discoveryResults chan discoveryResult
+	var cancelConnect context.CancelFunc
+	var pendingGeneration uint64
+	var refreshDiscoveryAt time.Time
+	var soloStartSent, enteredGameplay bool
 	var results chan connectResult
 	installs := make(chan func())
-	install := func(ctx context.Context, meta protocol.Welcome, d *dungeon.Dungeon) error {
+	install := func(ctx context.Context, generation uint64, meta protocol.Welcome, d *dungeon.Dungeon) error {
 		done := make(chan error, 1)
 		select {
 		case installs <- func() {
-			if ctx.Err() != nil || !ui.NeedsServer() && rejoin == 0 {
+			if ctx.Err() != nil || generation != ui.FrontGeneration() || !ui.NeedsServer() && rejoin == 0 {
 				done <- context.Canceled
 				return
 			}
@@ -152,16 +244,49 @@ func main() {
 	dirty := false
 	var inputSequence, actionSequence uint32
 	var attackGuard clickGuard
+	var mouseGuard mouseControlGuard
 	lastInput := time.Now()
 	notices := make([]notice, 0, 8)
+	var failedCompletion gameConfig.Completion
+	var retryCompletionAt time.Time
+	var completionStatus string
+	recordCompletion := func(c gameConfig.Completion) {
+		if ui.Progression.Completed(c.Class) || c == failedCompletion && time.Now().Before(retryCompletionAt) {
+			return
+		}
+		wasUnlocked := ui.TrainingUnlocked()
+		next, err := gameConfig.RecordCompletion(progressPath, c)
+		// RecordCompletion can return valid class markers and an error
+		// from a different marker. Never discard independently completed
+		// classes because of an unrelated corrupt file.
+		ui.Progression.Guardian = ui.Progression.Guardian || next.Guardian
+		ui.Progression.Ranger = ui.Progression.Ranger || next.Ranger
+		ui.Progression.Cleric = ui.Progression.Cleric || next.Cleric
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Progression:", err)
+			if !next.Completed(c.Class) {
+				failedCompletion, retryCompletionAt = c, time.Now().Add(10*time.Second)
+				completionStatus = "Could not save completion"
+				notices = append(notices, notice{text: "Could not save completion", expires: time.Now().Add(10 * time.Second)})
+				return
+			}
+			notices = append(notices, notice{text: "Could not read progression", expires: time.Now().Add(10 * time.Second)})
+		}
+		completionStatus = fmt.Sprintf(gameRender.Text("Class completion saved (%d/3)"), ui.Progression.Count())
+		if !wasUnlocked && ui.TrainingUnlocked() {
+			completionStatus = "Training unlocked"
+			notices = append(notices, notice{text: "Training unlocked", expires: time.Now().Add(7 * time.Second)})
+		}
+	}
 	retry := func(reason string) {
 		attackGuard.captured = true
 		ui.Party = protocol.LobbyInfo{}
 		ui.Request = ""
 		ui.Selected = ""
-		ui.Lobbies = nil
+		soloStartSent = false
 		ui.Server = protocol.LobbySettings{}
 		status = reason
+		completionStatus = ""
 		reconnectAt = time.Now().Add(3 * time.Second)
 		dealToken = 0
 		fountainRequested = time.Time{}
@@ -175,6 +300,20 @@ func main() {
 		now := time.Now()
 		focused := rl.IsWindowFocused()
 		ui.BeginUIFrame(now, focused)
+		if results != nil && pendingGeneration != ui.FrontGeneration() && cancelConnect != nil {
+			cancelConnect()
+		}
+		if ui.BrowserOpen() && discoveryResults == nil && (ui.DiscoveryRefresh || !now.Before(refreshDiscoveryAt)) {
+			ui.DiscoveryRefresh = false
+			ui.DiscoveryBusy = true
+			discoveryResults = make(chan discoveryResult, 1)
+			go func(ch chan discoveryResult, generation uint64, manual string) {
+				ctx, cancel := context.WithTimeout(appCtx, 4*time.Second)
+				defer cancel()
+				rooms, err := discovery.Lobbies(ctx, *name, primaryAddress, manual)
+				ch <- discoveryResult{generation: generation, manual: manual, rooms: rooms, err: err}
+			}(discoveryResults, ui.FrontGeneration(), ui.ManualEndpoint)
+		}
 		if ui.Retry && client == nil && results == nil {
 			ui.Retry = false
 			if lobby != nil {
@@ -192,6 +331,7 @@ func main() {
 			ui.Leave = false
 			ui.Home()
 			rejoin = 0
+			rejoinAddress = ""
 			selected = ""
 			retry("")
 			reconnectAt = now
@@ -206,12 +346,13 @@ func main() {
 				rl.ToggleBorderlessWindowed()
 			}
 			if settings.Renderer != ui.Settings.Renderer {
-				renderer.ToggleMode(settings.Assets)
+				renderer.ToggleMode(*assetRoot)
 				assetProblem = renderer.ActorLoadError()
 			}
 			renderer.SetDebug(ui.Settings.Debug)
 			rl.SetTargetFPS(int32(ui.Settings.FPS))
 			settings = ui.Settings
+			gameRender.SetActiveBindings(settings.Bindings)
 			gameRender.SetLanguage(settings.Language)
 			dirty = true
 		}
@@ -238,42 +379,69 @@ func main() {
 				lobby = nil
 			}
 		}
-		if client == nil && results == nil && (ui.NeedsServer() || rejoin != 0) && !now.Before(reconnectAt) {
+		desired := frontEndpoint(primaryAddress, rejoinAddress, rejoin, ui.Request, ui.Target, ui.Party)
+		if client == nil && (ui.NeedsServer() || rejoin != 0) && desired == "" {
+			status = ""
+			ui.Request = ""
+			ui.LobbyError = primaryError
+		}
+		if client == nil && results == nil && desired != "" && (ui.NeedsServer() || rejoin != 0) && !now.Before(reconnectAt) {
 			kind, target := ui.Request, ui.Target
+			if lobby != nil && ui.Party.ID == 0 && lobbyEndpoint != desired {
+				lobby.Close()
+				lobby = nil
+			}
 			switch {
 			case lobby == nil:
 				kind = ""
 				status = "Connecting to server"
 			case rejoin != 0:
 				kind = protocol.MessageEnter
-				target = protocol.LobbyInfo{ID: rejoin}
+				target = protocol.LobbyInfo{ID: rejoin, Endpoint: desired}
 			case kind == "" && ui.Party.ID != 0 && ui.Selected != "":
 				kind = protocol.MessageHello
-			case kind == "" && !now.Before(refreshAt):
+			case kind == "" && !now.Before(refreshAt) && (ui.Server.Mode == "" || ui.Party.ID != 0):
 				kind = protocol.MessageList
 			}
 			if lobby == nil || kind != "" {
 				results = make(chan connectResult, 1)
 				pending := lobby
 				lobby = nil
-				if kind != "" && kind != protocol.MessageList {
+				pendingGeneration = ui.FrontGeneration()
+				ctx, cancel := context.WithTimeout(appCtx, 15*time.Second)
+				cancelConnect = cancel
+				if kind == protocol.MessageCreate {
+					switch {
+					case target.Training:
+						status = "Preparing training"
+					case target.Limit == 1:
+						status = "Preparing solo game"
+					default:
+						status = "Creating lobby"
+					}
+				} else if kind != "" && kind != protocol.MessageList {
 					status = "Joining the party"
+				}
+				if kind != "" && kind != protocol.MessageList {
 					ui.LobbyError = ""
 				}
-				go func(ch chan connectResult, class protocol.ClassID) {
-					ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+				go func(ch chan connectResult, class protocol.ClassID, generation uint64, endpoint string) {
 					defer cancel()
-					res := connectResult{kind: kind, lobby: pending}
+					res := connectResult{kind: kind, lobby: pending, generation: generation, endpoint: endpoint}
 					switch kind {
 					case "":
-						res.lobby, res.err = network.Dial(ctx, *address)
+						res.lobby, res.err = network.Dial(ctx, endpoint)
 					case protocol.MessageHello:
-						res.client, res.err = pending.JoinWithInstaller(ctx, *name, class, install)
+						res.client, res.err = pending.JoinWithInstaller(ctx, *name, class, func(ctx context.Context, meta protocol.Welcome, d *dungeon.Dungeon) error {
+							return install(ctx, generation, meta, d)
+						})
 					default:
+						stop := context.AfterFunc(ctx, pending.Close)
 						res.reply, res.err = pending.Request(ctx, kind, *name, target, "")
+						stop()
 					}
 					ch <- res
-				}(results, ui.Selected)
+				}(results, ui.Selected, pendingGeneration, desired)
 			}
 		}
 		if renderer == nil {
@@ -282,7 +450,7 @@ func main() {
 			if ui.Quit {
 				break
 			}
-			renderer = gameRender.New(gameRender.Options{DisableShadows: *noShadows, Renderer: settings.Renderer, Debug: settings.Debug, AssetRoot: settings.Assets})
+			renderer = gameRender.New(gameRender.Options{DisableShadows: *noShadows, Renderer: settings.Renderer, Debug: settings.Debug, AssetRoot: *assetRoot})
 			assetProblem = renderer.ActorLoadError()
 			if assetProblem != nil {
 				fmt.Fprintln(os.Stderr, "3D assets:", assetProblem)
@@ -301,8 +469,31 @@ func main() {
 		select {
 		case apply := <-installs:
 			apply()
+		case found := <-discoveryResults:
+			discoveryResults = nil
+			if found.generation == ui.FrontGeneration() && found.manual == ui.ManualEndpoint && ui.BrowserOpen() {
+				ui.DiscoveryBusy = false
+				ui.DiscoveryError = ""
+				ui.Lobbies = found.rooms
+				if found.err != nil {
+					fmt.Fprintln(os.Stderr, "Discovery:", found.err)
+					ui.DiscoveryError = "Network search incomplete"
+				}
+				refreshDiscoveryAt = now.Add(2 * time.Second)
+			} else if ui.BrowserOpen() {
+				ui.DiscoveryRefresh = true
+			}
 		case result := <-results:
 			results = nil
+			cancelConnect = nil
+			if result.generation != ui.FrontGeneration() || !ui.NeedsServer() && rejoin == 0 {
+				if result.client != nil {
+					result.client.Close()
+				} else if result.lobby != nil {
+					result.lobby.Close()
+				}
+				break
+			}
 			if result.kind != "" && result.kind != protocol.MessageList {
 				ui.Request = ""
 			}
@@ -310,40 +501,48 @@ func main() {
 			switch {
 			case result.err != nil:
 				if result.lobby == nil {
-					if ui.Request == protocol.MessageCreate {
+					if ui.Request == protocol.MessageCreate || ui.Request == protocol.MessageEnter {
 						ui.Request = ""
 						ui.LobbyError = "Server unavailable"
+						reconnectAt = now.Add(time.Second)
 						break
 					}
 					retry("Server unavailable")
 					break
 				}
-				lobby = result.lobby
+				if result.kind == protocol.MessageEnter && rejoin == 0 {
+					result.lobby.Close()
+					ui.LobbyError = result.err.Error()
+					ui.DiscoveryRefresh = true
+					break
+				}
+				lobby, lobbyEndpoint = result.lobby, result.endpoint
 				ui.Selected = ""
 				ui.LobbyError = result.err.Error()
-				rejoin = 0
+				rejoin, rejoinAddress = 0, ""
 				selected = ""
 				refreshAt = now
 			case result.client != nil:
 				client = result.client
+				clientEndpoint = result.lobby.Address()
 				epoch = 0
+				soloStartSent, enteredGameplay = false, false
 				ui.TrainingOpen = false
 				inputSequence, actionSequence = 0, 0
 				notices = notices[:0]
 			case result.kind == "":
-				lobby = result.lobby
+				lobby, lobbyEndpoint = result.lobby, result.endpoint
 				refreshAt = now
 			default:
-				lobby = result.lobby
+				lobby, lobbyEndpoint = result.lobby, result.endpoint
 				ui.Server = result.reply.Settings
 				ui.Party = result.reply.Lobby
-				if result.kind == protocol.MessageLeave && ui.AtHome() {
-					ui.Home()
+				if result.kind == protocol.MessageLeave {
+					ui.LeftParty()
 				}
-				ui.Lobbies = result.reply.Lobbies
 				refreshAt = now.Add(time.Second)
 				if result.kind != protocol.MessageList {
-					rejoin = 0
+					rejoin, rejoinAddress = 0, ""
 					ui.Selected = selected
 					selected = ""
 				}
@@ -355,8 +554,14 @@ func main() {
 			for {
 				select {
 				case snapshot := <-client.Snapshots():
+					if c, ok := gameConfig.CompletionFromSnapshot(client.Run, snapshot); ok {
+						recordCompletion(c)
+					}
 					renderer.AddSnapshot(snapshot)
 				case event := <-client.Events():
+					if c, ok := gameConfig.CompletionFromEvent(client.Run, event); ok {
+						recordCompletion(c)
+					}
 					if event.Kind == protocol.EventRejected && event.PlayerID == client.PlayerID() {
 						fountainRequested = time.Time{}
 						switch event.Text {
@@ -372,6 +577,7 @@ func main() {
 					notices = append(notices, notice{text: event.Text, expires: now.Add(7 * time.Second)})
 				case <-client.Errors():
 					rejoin = ui.Party.ID
+					rejoinAddress = clientEndpoint
 					selected = ui.Selected
 					client.Close()
 					client = nil
@@ -395,6 +601,7 @@ func main() {
 			ui.Front(loading)
 			if ui.AtHome() && rejoin != 0 {
 				rejoin = 0
+				rejoinAddress = ""
 				selected = ""
 			}
 			continue
@@ -412,6 +619,21 @@ func main() {
 		notices = active
 		localID := client.PlayerID()
 		snapshot := renderer.Current(localID)
+		if snapshot.WaitingHost != 0 && snapshot.LobbyLimit == 1 {
+			if shouldAutoStartSolo(snapshot, localID, soloStartSent) {
+				actionSequence++
+				soloStartSent = client.SendAction(protocol.Action{Kind: protocol.ActionStart, Sequence: actionSequence, Epoch: snapshot.Training.Epoch}) == nil
+			}
+			ui.Front(gameRender.Text("Starting the dungeon"))
+			continue
+		}
+		if !enteredGameplay {
+			// A stale front-end render texture must never fade back on
+			// top of a freshly entered world (notably Training).
+			ui.EnterGameplay()
+			attackGuard.captured = true
+			enteredGameplay = true
+		}
 		local, hasLocal := gameRender.LocalPlayer(snapshot, localID)
 		training := snapshot.Training.Epoch != 0 && snapshot.WaitingHost == 0
 		if epoch != snapshot.Training.Epoch {
@@ -440,9 +662,9 @@ func main() {
 			menu = false
 			captured = true
 		}
-		esc := focused && rl.IsKeyPressed(rl.KeyEscape)
+		esc := focused && !ui.BindingCaptureActive() && gameRender.PausePressed()
 		if training && !menu && dealToken == 0 && !renderer.AwaitingChest() && (!choosing || ui.TrainingOpen) {
-			if focused && rl.IsKeyPressed(rl.KeyT) || ui.TrainingOpen && esc {
+			if focused && gameRender.BindPressed(gameConfig.BindTraining, false) || ui.TrainingOpen && esc {
 				ui.ToggleTraining(esc)
 				captured = true
 			}
@@ -472,7 +694,7 @@ func main() {
 			dealToken = 0
 			practiceUI = true
 		} else if !choiceOpen && !mapInput {
-			keyI := focused && rl.IsKeyPressed(rl.KeyI)
+			keyI := focused && !ui.BindingCaptureActive() && gameRender.BindPressed(gameConfig.BindInventory, false)
 			switch {
 			case menu && esc:
 				ui.Back()
@@ -496,9 +718,11 @@ func main() {
 			continue
 		}
 		aim := renderer.MouseGround()
+		mouseBlocked := !focused || menu || practiceUI || choiceOpen || mapInput || choosing || dealToken != 0 || local.Dead || snapshot.Defeat || snapshot.Victory || gameRender.UIBlocksAttack() || renderer.OverHotbar() || gameRender.OverConditions(local, snapshot)
+		mouseAllowed := mouseGuard.allow(mouseBlocked, gameRender.AnyBindMouseDown())
 		move := protocol.Vec2{}
 		if focused && !practiceUI && !choiceOpen && !mapInput && !menu && !choosing && dealToken == 0 && !local.Dead && !snapshot.Defeat && !snapshot.Victory {
-			move = renderer.Movement()
+			move = renderer.Movement(mouseAllowed)
 		}
 		aimDirection := protocol.Vec2{Y: 1}
 		if !focused || practiceUI || choiceOpen || choosing || menu || mapInput || dealToken != 0 {
@@ -550,7 +774,7 @@ func main() {
 				if slot, choice := renderer.RewardInput(local); choice != 0 {
 					send(protocol.ActionUpgrade, slot, choice)
 				}
-			} else if rl.IsKeyPressed(rl.KeyF) && interaction != "" {
+			} else if gameRender.BindPressed(gameConfig.BindInteract, mouseAllowed) && interaction != "" {
 				attackGuard.captured = true
 				switch interaction {
 				case protocol.ActionAwaken:
@@ -566,20 +790,20 @@ func main() {
 					send(protocol.ActionFountain, "", 0)
 				}
 			} else if !local.Conditions.Active(protocol.Fear, snapshot.Tick) && !local.Conditions.Active(protocol.Stun, snapshot.Tick) {
-				if attackAllowed && !gameRender.UIBlocksAttack() && rl.IsMouseButtonPressed(rl.MouseButtonLeft) && !renderer.OverHotbar() && !gameRender.OverConditions(local, snapshot) {
+				if attackAllowed && !gameRender.UIBlocksAttack() && gameRender.BindPressed(gameConfig.BindAttack, mouseAllowed) {
 					send(protocol.ActionAttack, "", 0)
 				}
-				if rl.IsKeyPressed(rl.KeySpace) || rl.IsKeyPressed(rl.KeyLeftShift) || rl.IsKeyPressed(rl.KeyRightShift) {
+				if gameRender.BindPressed(gameConfig.BindDash, mouseAllowed) {
 					send(protocol.ActionDash, "", 0)
 				}
 				if !local.Conditions.Active(protocol.Silence, snapshot.Tick) {
-					if rl.IsKeyPressed(rl.KeyQ) {
+					if gameRender.BindPressed(gameConfig.BindSkillQ, mouseAllowed) {
 						send(protocol.ActionAbility, protocol.SlotQ, 0)
 					}
-					if rl.IsKeyPressed(rl.KeyE) {
+					if gameRender.BindPressed(gameConfig.BindSkillE, mouseAllowed) {
 						send(protocol.ActionAbility, protocol.SlotE, 0)
 					}
-					if rl.IsKeyPressed(rl.KeyR) {
+					if gameRender.BindPressed(gameConfig.BindSkillR, mouseAllowed) {
 						send(protocol.ActionAbility, protocol.SlotR, 0)
 					}
 				}
@@ -617,6 +841,10 @@ func main() {
 		renderer.WaitingWithoutCopy = !ui.CanCopySeed()
 		renderer.HideRunDialogs = menu || ui.TrainingOpen
 		renderer.HideInteraction = !fountainRequested.IsZero() || menu || mapInput || practiceUI || choiceOpen || dealToken != 0
-		renderer.Draw(snapshot, localID, aim, texts, overlay, status)
+		drawStatus := status
+		if snapshot.Victory && completionStatus != "" {
+			drawStatus = completionStatus
+		}
+		renderer.Draw(snapshot, localID, aim, texts, overlay, drawStatus)
 	}
 }

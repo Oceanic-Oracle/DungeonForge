@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"math"
 
+	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
 	"dungeonforge/internal/render/view"
 	rl "github.com/gen2brain/raylib-go/raylib"
@@ -35,13 +36,13 @@ func (r *Renderer) MapInput(blocked bool) bool {
 	if motion.unfocused {
 		return m.open
 	}
-	captured := m.capture(blocked, rl.IsKeyPressed(rl.KeyM), rl.IsKeyPressed(rl.KeyEscape))
+	captured := m.capture(blocked, BindPressed(config.BindMap, false), PausePressed())
 	if m.open {
 		delta := rl.Vector2{}
 		if rl.IsMouseButtonDown(rl.MouseButtonLeft) {
 			delta = rl.GetMouseDelta()
 		}
-		m.move(rl.GetMouseWheelMove(), delta, rl.IsKeyPressed(rl.KeyC), r.floorAxes())
+		m.move(rl.GetMouseWheelMove(), delta, BindPressed(config.BindMapCenter, false), r.floorAxes())
 	}
 	return captured
 }
@@ -90,9 +91,9 @@ func (r *Renderer) drawChart(c view.Chart) {
 		return en
 	}
 	drawText(tr("Expedition map", "Карта подземелья"), 34, 26, 26, gold)
-	closeHint := tr("M / Esc   Close", "M / Esc   Закрыть")
+	closeHint := BindLabel(config.BindMap) + " / Esc   " + tr("Close", "Закрыть")
 	drawText(closeHint, w-34-textWidth(closeHint, 18), 31, 18, mist)
-	centerText(tr("Wheel   Zoom       LMB + drag   Pan       C   Follow hero", "Колесо   Масштаб       ЛКМ + движение   Сдвиг       C   К герою"), w/2, h-48, 19, mist)
+	caption(tr("Wheel   Zoom       LMB + drag   Pan       ", "Колесо   Масштаб       ЛКМ + движение   Сдвиг       ")+BindLabel(config.BindMapCenter)+"   "+tr("Follow hero", "К герою"), w/2, h-48, w-48, 19, mist)
 	rl.BeginScissorMode(26, 62, right-26, h-124)
 	rl.DrawRectangle(26, 62, right-26, h-124, dark)
 	grid := color.RGBA{23, 36, 49, 255}
@@ -157,6 +158,20 @@ func (r *Renderer) drawChart(c view.Chart) {
 			rl.DrawRectangle(x-8, y-6, 16, 12, gold)
 			rl.DrawRectangle(x-8, y-2, 16, 2, ink)
 			rl.DrawRectangle(x-2, y-2, 4, 5, ink)
+		case 10: // Awakening altar: a lit stone between two steps.
+			rl.DrawRectangle(x-8, y+5, 16, 3, gold)
+			rl.DrawRectangle(x-5, y+2, 10, 3, uiBronze)
+			rl.DrawPoly(rl.Vector2{X: p.X, Y: p.Y - 3}, 4, 5, 0, rgb(0xb9f1cc))
+		case 11: // Morgrave's broad, single blade and crossguard.
+			a := rl.Vector2{X: p.X - 6, Y: p.Y + 7}
+			b := rl.Vector2{X: p.X + 6, Y: p.Y - 7}
+			line(a, b, 3, rgb(0x88cede))
+			line(rl.Vector2{X: p.X - 7, Y: p.Y + 1}, rl.Vector2{X: p.X, Y: p.Y + 7}, 2, gold)
+		case 12: // The Lich's spectral staff.
+			tint := rgb(0xc899ea)
+			line(rl.Vector2{X: p.X - 3, Y: p.Y + 8}, rl.Vector2{X: p.X + 1, Y: p.Y - 4}, 2, tint)
+			rl.DrawPoly(rl.Vector2{X: p.X + 2, Y: p.Y - 5}, 4, 5, 0, tint)
+			rl.DrawCircleV(rl.Vector2{X: p.X + 2, Y: p.Y - 5}, 2, dark)
 		case 8:
 			rl.DrawRectangle(x-9, y-2, 18, 4, gold)
 		case 6, 7:
@@ -179,6 +194,30 @@ func (r *Renderer) drawChart(c view.Chart) {
 	party := []rl.Vector2{hero}
 	for _, pos := range c.Allies {
 		party = append(party, point(pos))
+	}
+	drawLandmark := func(pos protocol.Vec2, kind int) {
+		b := point(pos)
+		// In combat the exclamation sits above center; landmarks sit below it.
+		b.Y += 4
+		for _, q := range party {
+			if rl.Vector2Distance(b, q) < 16 {
+				offset := rl.Vector2Add(b, rl.Vector2{X: -13, Y: 13})
+				line(b, offset, 1, mist)
+				b = offset
+				break
+			}
+		}
+		mark(int32(b.X), int32(b.Y), kind)
+	}
+	for _, pos := range c.Altars {
+		drawLandmark(pos, 10)
+	}
+	for _, boss := range c.Bosses {
+		kind := 11
+		if boss.Kind == protocol.Lich {
+			kind = 12
+		}
+		drawLandmark(boss.Position, kind)
 	}
 	for _, pos := range c.Chests {
 		b := point(pos)
@@ -224,15 +263,25 @@ func (r *Renderer) drawChart(c view.Chart) {
 		mark(int32(hero.X), int32(hero.Y), 0)
 	}
 	rl.EndScissorMode()
-	labels := []string{tr("You", "Вы"), tr("Ally", "Союзник"), tr("Safe", "Безопасно"), tr("Combat", "Бой"), tr("Unexplored", "Неизвестно"), tr("Locked", "Закрыто"), tr("Path", "Путь"), tr("Fountain", "Фонтан"), tr("Claimed", "Получено"), tr("Chest", "Сундук")}
+	labels := []string{tr("You", "Вы"), tr("Ally", "Союзник"), tr("Safe", "Безопасно"), tr("Combat", "Бой"), tr("Unexplored", "Неизвестно"), tr("Locked", "Закрыто"), tr("Path", "Путь"), tr("Fountain", "Фонтан"), tr("Claimed", "Получено"), tr("Chest", "Сундук"), tr("Altar", "Алтарь"), tr("Morgrave", "Моргрейв"), tr("Lich", "Лич")}
 	drawText(tr("Legend", "Легенда"), right+20, 73, 20, gold)
+	// Keep all 13 symbols and category headings apart even at 800×540.
+	step := min(int32(31), max(int32(20), (h-204)/13))
 	for i, label := range labels {
-		y := int32(112 + i*33)
+		y := int32(108) + int32(i)*step
 		if i >= 7 {
-			y += 35
+			y += 24
 		}
-		mark(right+28, y, [...]int{0, 1, 2, 3, 4, 5, 8, 6, 7, 9}[i])
-		drawText(label, right+46, y-10, 18, rl.RayWhite)
+		if i >= 11 {
+			y += 24
+		}
+		if i == 7 {
+			drawText(tr("Rewards", "Награды"), right+20, y-29, 17, gold)
+		}
+		if i == 11 {
+			drawText(tr("Bosses", "Боссы"), right+20, y-29, 17, gold)
+		}
+		mark(right+28, y, [...]int{0, 1, 2, 3, 4, 5, 8, 6, 7, 9, 10, 11, 12}[i])
+		drawText(label, right+46, y-9, 17, rl.RayWhite)
 	}
-	drawText(tr("Rewards", "Награды"), right+20, 335, 20, gold)
 }

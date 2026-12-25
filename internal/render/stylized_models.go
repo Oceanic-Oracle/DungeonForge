@@ -16,6 +16,8 @@ type modelPlacement struct {
 }
 
 type actorPose struct {
+	stomp                      guardianStomp
+	head                       point3
 	markFrame                  float32
 	bowRun, previousBowRun     float32
 	guardianSwing              uint8
@@ -416,7 +418,15 @@ func (s *StylizedScene) drawActorModelMotionTint(name string, id protocol.Entity
 		defer s.setFloat("actorLight", 0)
 	}
 	if rig := s.cryptActors[name]; rig != nil && hasClip {
-		s.drawCryptActor(name, rig, position, yaw, tint, clipName == "Throw", pose.netReleased, progress, pose.bowRun)
+		stamp := guardianStomp{}
+		var head *point3
+		if !copyPose && !rig.dead && tint.A == 255 {
+			head = &pose.head
+			if name == "guardian" {
+				stamp = pose.stomp
+			}
+		}
+		s.drawCryptActor(name, rig, position, yaw, tint, clipName == "Throw", pose.netReleased, progress, pose.bowRun, stamp, head)
 		return true
 	} else if !s.drawModel(name, position, rl.Vector3{X: 1, Y: 1, Z: 1}, yaw, tint) {
 		return false

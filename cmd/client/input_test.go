@@ -10,3 +10,12 @@ func TestMenuClickGuard(t *testing.T) {
 		}
 	}
 }
+
+func TestReboundMouseNoClickThrough47a(t *testing.T) {
+	var g mouseControlGuard
+	for i, step := range []struct{ blocked, held, allowed bool }{{false, false, true}, {true, true, false}, {false, true, false}, {false, true, false}, {false, false, true}, {false, true, true}, {true, true, false}, {true, false, false}, {false, true, true}} {
+		if g.allow(step.blocked, step.held) != step.allowed {
+			t.Fatal(i)
+		}
+	}
+}

@@ -29,6 +29,7 @@ func TestAwakeningOrders(t *testing.T) {
 				w.EnableCurse(true)
 				w.curse.Open = true // A distant fountain is not a conflicting modal.
 				visit := func(id p.RoomID) *p.Awakening {
+					clearedAltarGuardFixture(t, w, w.Dungeon.Room(id))
 					h.RoomID = id
 					h.Position = w.Dungeon.Room(id).Bounds.Center()
 					return w.awakeningFor(h)

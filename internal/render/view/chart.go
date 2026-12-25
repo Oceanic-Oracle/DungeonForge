@@ -9,6 +9,8 @@ import (
 // references back to the full layout cross the drawing boundary.
 type Chart struct {
 	Chests  []protocol.Vec2
+	Altars  []protocol.Vec2
+	Bosses  []ChartBoss
 	Rooms   []ChartRoom
 	Links   []dungeon.Rect
 	Exits   []ChartExit
@@ -16,6 +18,10 @@ type Chart struct {
 	Springs []ChartSpring
 	Hero    protocol.Vec2
 	Allies  []protocol.Vec2
+}
+type ChartBoss struct {
+	Position protocol.Vec2
+	Kind     protocol.EnemyKind
 }
 type ChartRoom struct {
 	Bounds   dungeon.Rect
@@ -59,6 +65,13 @@ func Discover(d *dungeon.Dungeon, s protocol.Snapshot, local protocol.EntityID) 
 	for _, r := range s.Rooms {
 		if room := d.Room(r.ID); r.Visited && room != nil {
 			seen[r.ID] = true
+			if room.Role == dungeon.RoleAltar {
+				c.Altars = append(c.Altars, room.Bounds.Center())
+			}
+			// Don't infer boss identity from stable room IDs or unseen layout data.
+			if r.Boss == protocol.Morgrave || r.Boss == protocol.Lich {
+				c.Bosses = append(c.Bosses, ChartBoss{room.Bounds.Center(), r.Boss})
+			}
 			c.Rooms = append(c.Rooms, ChartRoom{room.Bounds, r.State == dungeon.RoomActive})
 		}
 	}

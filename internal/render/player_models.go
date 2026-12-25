@@ -34,8 +34,14 @@ func (r *Renderer) drawPlayerModel(player protocol.PlayerState, tick uint64) {
 	if player.RootedUntil > float32(tick)/30 {
 		drawSnare(player.Position)
 	}
-	if player.StunnedUntil > float32(tick)/30 {
-		rl.DrawCircle3D(rl.Vector3Add(base, rl.Vector3{Y: 2.05}), .45, rl.Vector3{X: 1}, 90, color.RGBA{R: 250, G: 200, B: 65, A: 255})
+	clock := protocol.Snapshot{Tick: tick}
+	if r.effects.snapshot.Tick != 0 {
+		clock = r.effects.snapshot
+	}
+	if !player.Dead && player.StunnedUntil > frameTime(clock) {
+		stamp := r.effects.guardianStomp(player)
+		at := rl.Vector3Add(base, v3(0, 2.18-stamp.dip, 0))
+		drawStunStatus(at, swarmTime(clock), player.ID)
 	}
 }
 func (r *Renderer) drawGuardianModel(base, shift rl.Vector3, yaw float32, tint color.RGBA, player protocol.PlayerState) {
@@ -48,10 +54,24 @@ func (r *Renderer) drawGuardianModel(base, shift rl.Vector3, yaw float32, tint c
 	if swinging {
 		cut = swordArc(player.SwordStep, progress)
 	}
+	stamp := r.effects.guardianStomp(player)
+	if r.ghost {
+		stamp = guardianStomp{}
+	}
+	base.Y *= 1 - stamp.weight
 	origin, aim := base, yaw
-	base = rl.Vector3Add(origin, rl.Vector3Transform(cut.shift, rl.MatrixRotateY(-aim)))
+	var stampBody stompBody
+	var bodyShift point3
+	if stamp.weight > 0 {
+		stampBody = stamp.body(origin, aim, stompVoxelLegs(player.Velocity, player.ID, .1), .07)
+		bodyShift = rl.Vector3Transform(stampBody.shift, rl.MatrixRotateY(-aim))
+	}
+	base = rl.Vector3Add(rl.Vector3Add(origin, bodyShift), rl.Vector3Transform(cut.shift, rl.MatrixRotateY(-aim)))
 	belt := base
 	base = rl.Vector3Add(base, shift)
+	// The old cut equations remain intact; carry the same body offset into
+	// the independent swing-hand calculation to retain its grip/trajectory.
+	shift = rl.Vector3Add(shift, bodyShift)
 	yaw += cut.yaw
 	headYaw := aim + .42*cut.yaw
 	beltYaw := aim
@@ -70,7 +90,17 @@ func (r *Renderer) drawGuardianModel(base, shift rl.Vector3, yaw float32, tint c
 	}
 	metal := color.RGBA{R: 85, G: 115, B: 150, A: 255}
 	darkMetal := color.RGBA{R: 45, G: 55, B: 70, A: 255}
-	r.drawModelLegs(origin, aim, player.Velocity, player.ID, darkMetal, .1)
+	if stamp.weight > 0 {
+		r.drawStompVoxelLegs(origin, aim, .1, darkMetal, stampBody)
+		if motion.heat > 0 && !r.ghost {
+			mat := modelTransform(origin, v3(1, 1, 1), aim)
+			for i, leg := range stampBody.legs {
+				a.roots[6+i] = rl.Vector3Transform(rl.Vector3Lerp(leg[0], leg[1], .68), mat)
+			}
+		}
+	} else {
+		r.drawModelLegs(origin, aim, player.Velocity, player.ID, darkMetal, .1)
+	}
 	r.modelCube(base, yaw, 0, 1.03, 0, .8, .72, .5, tint)
 	r.modelCube(belt, beltYaw, 0, .76, .02, .84, .13, .53, color.RGBA{R: 160, G: 125, B: 65, A: 255})
 	for _, side := range []float32{-.49, .49} {

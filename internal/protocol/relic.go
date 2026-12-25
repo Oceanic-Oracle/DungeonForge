@@ -25,6 +25,8 @@ type RelicDrop struct {
 type Chest struct {
 	Room     RoomID
 	Position Vec2
+	// Shared physical lid state; personal eligibility remains in Relics.
+	Opened bool `json:",omitempty"`
 }
 
 type Relics struct {

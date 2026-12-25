@@ -46,10 +46,14 @@ type Lobby struct {
 	conn    quic.Connection
 	stream  quic.Stream
 	current protocol.EntityID
+	address string
 }
 
 func (l *Lobby) Done() <-chan struct{} { return l.conn.Context().Done() }
 func (l *Lobby) Close()                { _ = l.conn.CloseWithError(0, "left lobby") }
+
+// Address is the actual peer endpoint, not an untrusted lobby payload.
+func (l *Lobby) Address() string { return l.address }
 
 func Dial(ctx context.Context, address string) (*Lobby, error) {
 	connection, err := quic.DialAddr(ctx, address, clientTLSConfig(), &quic.Config{MaxIdleTimeout: 15 * time.Second, KeepAlivePeriod: 5 * time.Second, EnableDatagrams: true})
@@ -61,7 +65,7 @@ func Dial(ctx context.Context, address string) (*Lobby, error) {
 		_ = connection.CloseWithError(1, "stream failed")
 		return nil, err
 	}
-	return &Lobby{conn: connection, stream: stream}, nil
+	return &Lobby{conn: connection, stream: stream, address: connection.RemoteAddr().String()}, nil
 }
 
 // Request and Join run serially on one reliable stream. Rejections leave it usable.
@@ -72,6 +76,9 @@ func (l *Lobby) Request(ctx context.Context, kind protocol.MessageKind, name str
 	}
 	_ = l.stream.SetDeadline(deadline)
 	defer l.stream.SetDeadline(time.Time{})
+	// Endpoint/identity are client-side labels of verified transport; they
+	// must not influence the server's admission decision.
+	info.Endpoint, info.ServerID = "", ""
 	req := protocol.Message{Kind: kind, Lobby: info, Hello: &protocol.Hello{Protocol: protocol.Version, Name: name, Class: string(class)}}
 	if err := protocol.WriteMessage(l.stream, req); err != nil {
 		l.Close()
@@ -87,6 +94,12 @@ func (l *Lobby) Request(ctx context.Context, kind protocol.MessageKind, name str
 	}
 	if reply.Kind == protocol.MessageLobbies {
 		l.current = reply.Lobby.ID
+		if reply.Lobby.ID != 0 {
+			reply.Lobby.Endpoint, reply.Lobby.ServerID = l.Address(), reply.Settings.ServerID
+		}
+		for i := range reply.Lobbies {
+			reply.Lobbies[i].Endpoint, reply.Lobbies[i].ServerID = l.Address(), reply.Settings.ServerID
+		}
 	}
 	return reply, nil
 }

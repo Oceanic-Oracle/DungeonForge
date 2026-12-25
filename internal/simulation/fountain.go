@@ -163,6 +163,8 @@ func (w *World) inCombat() bool {
 }
 
 func (w *World) syncRewardLocks() {
+	w.Dungeon.SetCampaignBossLocks()
+	w.enforceCampaignBossThresholds()
 	waiting := w.waitingForReward()
 	w.Dungeon.SetRewardLocks(waiting)
 	if waiting {

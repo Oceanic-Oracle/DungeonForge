@@ -55,9 +55,12 @@ func drawInteractionHint(kind p.ActionKind) {
 		label, accent = "Inspect deal", rgb(0xdcacf9)
 	}
 	panel(x-143, y, 286, 38, accent)
-	panel(x-134, y+5, 29, 28, accent)
-	centerText("F", x-120, y+8, 19, accent)
-	centerText(Text(label), x+3, y+8, 19, white)
+	key := bindPrimary(config.BindInteract)
+	keyW := max(int32(29), min(int32(105), textWidth(key, 16)+12))
+	panel(x-134, y+5, keyW, 28, accent)
+	caption(key, x-134+keyW/2, y+8, keyW-3, 17, accent)
+	labelLeft, labelRight := x-134+keyW+8, x+96
+	caption(Text(label), (labelLeft+labelRight)/2, y+8, labelRight-labelLeft, 19, white)
 	x += 119
 	y += 19
 	switch kind {

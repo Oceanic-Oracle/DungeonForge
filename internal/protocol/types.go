@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 43
+	Version       = 49
 	TickRate      = 30
 	SnapshotEvery = 2
 )
@@ -170,6 +170,7 @@ type Welcome struct {
 	MapHash                    [32]byte
 	Schema, Generator, Attempt int
 	Mode                       string
+	Class                      ClassID // Actual class accepted at join; independent of menu selection.
 	Fallback                   bool
 	ClientID                   EntityID
 	PlayerID                   EntityID
@@ -249,6 +250,10 @@ type EnemyKind string
 
 const (
 	Morgrave        EnemyKind = "morgrave"
+	Lich            EnemyKind = "lich"
+	LichCrystal     EnemyKind = "lich_crystal"
+	LichPrison      EnemyKind = "lich_prison"
+	LichAnchor      EnemyKind = "lich_anchor"
 	SummonAltar     EnemyKind = "summon_altar"
 	BoneRat         EnemyKind = "bone_rat"
 	Ghoul           EnemyKind = "ghoul"
@@ -318,6 +323,7 @@ const (
 	Bolt       ProjectileKind = "bolt"
 	FireBolt   ProjectileKind = "fire_bolt"
 	SpiritOrb  ProjectileKind = "spirit_orb"
+	LichBolt   ProjectileKind = "lich_bolt"
 	PowerArrow ProjectileKind = "power_arrow"
 	Net        ProjectileKind = "net"
 )
@@ -343,13 +349,15 @@ type TrapState struct {
 }
 
 type DoorState struct {
-	ID       string
-	Position Vec2
-	Width    float32
-	Closed   bool
+	KeyLocked bool `json:",omitempty"` // Campaign crypt seal: missing the shared key. Closed includes all independent locks.
+	ID        string
+	Position  Vec2
+	Width     float32
+	Closed    bool
 }
 
 type RoomState struct {
+	Boss        EnemyKind `json:",omitempty"`
 	Visited     bool
 	ID          RoomID
 	Name        string
@@ -373,7 +381,7 @@ type DashEffect struct {
 type HitEffect struct {
 	BossAction KingAction `json:",omitempty"` // move that caused a Morgrave hit
 	BossPush   Vec2       `json:",omitempty"` // actual wall-clipped bash displacement from Position
-	Boss       bool       `json:",omitempty"` // authoritative Morgrave contact; align presentation to buffered body clock
+	Boss       bool       `json:",omitempty"` // authoritative timed contact; align presentation to buffered body clock
 	BossLead   float32    `json:",omitempty"` // contact occurred this fraction of a tick before Tick
 	// Incoming points along the blow, from source to player. Zero for
 	// periodic damage or a hit with no well-defined direction.
@@ -491,11 +499,12 @@ type KingState struct {
 }
 
 type TrainingState struct {
-	Epoch    uint64
-	Immortal bool
-	Boss     int
-	Drop     Relic
-	Rank     uint8
+	LichPhase int `json:",omitempty"`
+	Epoch     uint64
+	Immortal  bool
+	Boss      int
+	Drop      Relic
+	Rank      uint8
 }
 
 // LightPulse records resolved contacts, including the final tick of a zone.
@@ -513,12 +522,25 @@ type LightContact struct {
 	At Vec2
 }
 
+// CryptKeyState is the shared campaign key, born only at Morgrave's
+// genuine defeat. A collected key remains acknowledged for the whole run;
+// it is never an inventory item or consumed by another player/reconnect.
+type CryptKeyState struct {
+	RoomID      RoomID
+	Position    Vec2
+	DropTick    uint64
+	Collected   bool   `json:",omitempty"`
+	CollectTick uint64 `json:",omitempty"`
+}
+
 type Snapshot struct {
-	LightPulses      []LightPulse `json:",omitempty"`
-	SwarmTick        float64      `json:"-"` // Client-only clock shared with interpolated actor positions.
+	CryptKey         *CryptKeyState `json:",omitempty"`
+	LightPulses      []LightPulse   `json:",omitempty"`
+	SwarmTick        float64        `json:"-"` // Client-only clock shared with interpolated actor positions.
 	Training         TrainingState
 	FrameOffset      float32    `json:"-"` // Client-only seconds between snapshots.
 	King             *KingState `json:",omitempty"`
+	Lich             *LichState `json:",omitempty"`
 	Thresholds       []Threshold
 	Scenery          []Threshold
 	Chests           []Chest
@@ -543,6 +565,7 @@ type Snapshot struct {
 	Rooms            []RoomState
 	Fountains        []FountainState
 	Victory          bool
+	CompletedClass   ClassID `json:",omitempty"` // Server-personalized proof of this run's eligible class completion.
 }
 
 // RewardOpen controls both the modal and input capture. An offer can be
@@ -554,19 +577,22 @@ func (s Snapshot) RewardOpen(p PlayerState) bool {
 type EventKind string
 
 const (
-	EventInfo         EventKind = "info"
-	EventCombatStart  EventKind = "combat_start"
-	EventCombatEnd    EventKind = "combat_end"
-	EventDeath        EventKind = "death"
-	EventRespawn      EventKind = "respawn"
-	EventFountain     EventKind = "fountain"
-	EventUpgradeOffer EventKind = "upgrade_offer"
-	EventRejected     EventKind = "rejected"
-	EventVictory      EventKind = "victory"
-	EventDefeat       EventKind = "defeat"
+	EventInfo           EventKind = "info"
+	EventCombatStart    EventKind = "combat_start"
+	EventCombatEnd      EventKind = "combat_end"
+	EventDeath          EventKind = "death"
+	EventRespawn        EventKind = "respawn"
+	EventFountain       EventKind = "fountain"
+	EventUpgradeOffer   EventKind = "upgrade_offer"
+	EventRejected       EventKind = "rejected"
+	EventVictory        EventKind = "victory"
+	EventClassCompleted EventKind = "class_completed"
+	EventDefeat         EventKind = "defeat"
 )
 
 type Event struct {
+	RunID              uint64  `json:",omitempty"` // Stamped by server for personal class completion.
+	CompletedClass     ClassID `json:",omitempty"`
 	Kind               EventKind
 	Text               string
 	Tick               uint64
@@ -577,11 +603,14 @@ type Event struct {
 const MaxParty = 3
 
 type LobbySettings struct {
-	Mode  string
-	Fixed bool
-	Seed  int64
+	ServerID string `json:",omitempty"`
+	Mode     string
+	Fixed    bool
+	Seed     int64
 }
 type LobbyInfo struct {
+	Endpoint     string `json:",omitempty"`
+	ServerID     string `json:",omitempty"`
 	Training     bool
 	HasSeed      bool
 	Seed         int64

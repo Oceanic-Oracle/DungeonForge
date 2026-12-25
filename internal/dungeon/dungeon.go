@@ -48,6 +48,8 @@ type Door struct {
 	Width        float32
 	Closed       bool
 	rewardLocked bool
+	bossLocked   bool
+	keyLocked    bool
 }
 
 type Fountain struct {
@@ -57,15 +59,19 @@ type Fountain struct {
 }
 
 type Dungeon struct {
-	maze        bool
-	training    bool
-	Transitions []Transition
-	Props       []Prop
-	Rooms       []*Room
-	Corridors   []Rect
-	Doors       map[string]*Door
-	Fountains   []Fountain
-	Start       protocol.Vec2
+	maze              bool
+	training          bool
+	bossPrepared      bool
+	cryptKeyCollected bool
+	bossAccessCount   int
+	bossAccess        [2]bossApproach
+	Transitions       []Transition
+	Props             []Prop
+	Rooms             []*Room
+	Corridors         []Rect
+	Doors             map[string]*Door
+	Fountains         []Fountain
+	Start             protocol.Vec2
 }
 
 func (d *Dungeon) IsMaze() bool { return d.maze }

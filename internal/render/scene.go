@@ -25,6 +25,7 @@ var (
 type Renderer struct {
 	disableShadows     bool
 	fracture           kingFractureFX
+	shoutGround        shoutRippleFX
 	landing            kingLandingFX
 	kingWake           kingWakeFX
 	outline            wardOutline
@@ -39,6 +40,7 @@ type Renderer struct {
 	remains            [2][3]rl.Mesh
 	altar              altarWindow
 	chest              chestArt
+	cryptKey           cryptKeyArt
 	awakening          awakeningArt
 	rats               ratChorus
 	melee              meleeAudio
@@ -111,6 +113,7 @@ func (r *Renderer) Close() {
 	r.outline.close()
 	r.flames.close()
 	r.chest.close()
+	r.cryptKey.close()
 	r.awakening.close()
 	r.melee.close()
 	r.rats.close()
@@ -122,6 +125,7 @@ func (r *Renderer) Close() {
 	}
 	releaseSculpture(r.gates.arch)
 	releaseSculpture(r.gates.leaf)
+	r.gates.closeBossEnvironment()
 	for _, m := range r.traps {
 		releaseSculpture(m)
 	}
@@ -178,6 +182,7 @@ func (r *Renderer) ResetRunWindows() {
 	r.rewardFX.resetWindow()
 }
 func (r *Renderer) ResetSession() {
+	r.shoutGround = shoutRippleFX{}
 	r.hud = hudMotion{}
 	r.effects = skillFrame{}
 	r.flames.items = r.flames.items[:0]
@@ -188,6 +193,7 @@ func (r *Renderer) ResetSession() {
 	if r.geometry != nil {
 		r.geometry.poses = nil
 		r.geometry.spearActions = nil
+		r.geometry.spearGaits = nil
 		r.geometry.spearStances = nil
 	}
 	r.interpolation = view.NewInterpolator()
@@ -334,23 +340,29 @@ func (r *Renderer) floorAxes() floorAxes {
 	return floorAxes{forward, forward.Perp()}
 }
 
-func (r *Renderer) Movement() protocol.Vec2 {
-	return r.movement(rl.IsKeyDown)
+func (r *Renderer) Movement(mouse ...bool) protocol.Vec2 {
+	allowMouse := len(mouse) > 0 && mouse[0]
+	return r.movementActions(func(a config.BindAction) bool { return BindDown(a, allowMouse) })
 }
 
+// Keep the injectable keyboard path used by deterministic camera tests;
+// it resolves exactly the same active mapping as live controls.
 func (r *Renderer) movement(down func(int32) bool) protocol.Vec2 {
+	return r.movementActions(func(a config.BindAction) bool { return bindingActive(activeBindings, a, false, down, nil) })
+}
+func (r *Renderer) movementActions(down func(config.BindAction) bool) protocol.Vec2 {
 	axes := r.floorAxes()
 	move := protocol.Vec2{}
-	if down(rl.KeyW) {
+	if down(config.BindForward) {
 		move = move.Add(axes.forward)
 	}
-	if down(rl.KeyS) {
+	if down(config.BindBackward) {
 		move = move.Sub(axes.forward)
 	}
-	if down(rl.KeyD) {
+	if down(config.BindRight) {
 		move = move.Add(axes.right)
 	}
-	if down(rl.KeyA) {
+	if down(config.BindLeft) {
 		move = move.Sub(axes.right)
 	}
 	return move.Normalize()
@@ -386,8 +398,9 @@ func rewardScene(snapshot protocol.Snapshot, localID protocol.EntityID) (protoco
 }
 
 func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, aim protocol.Vec2, messages []string, overlay func(), status string) {
-	snapshot = r.interpolation.KingStunPresentation(snapshot)
+	snapshot = r.interpolation.PlayerStunPresentation(snapshot)
 	snapshot = r.interpolation.KingWeaponPresentation(snapshot)
+	snapshot = r.interpolation.LichHitPresentation(snapshot)
 	snapshot, local, choosing := rewardScene(snapshot, localID)
 	r.deal.observe(snapshot, local)
 	cards := choosing && !r.HideRunDialogs && (r.reward.token != local.Offer.Token || r.reward.choice == 0)
@@ -436,6 +449,7 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	r.drawAwakening(local.Position)
 	r.drawRemains(snapshot, local.Position)
 	r.drawChests(snapshot, local)
+	r.drawCryptKey(snapshot, local)
 	accent := float32(0)
 	if snapshot.Victory {
 		for _, e := range snapshot.Enemies {
@@ -462,6 +476,7 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	r.drawWards(snapshot, local.Position)
 	r.fires(snapshot)
 	r.drawKingEffects(snapshot)
+	r.drawLichEffects(snapshot)
 	r.drawHitEffects3D(snapshot)
 	if r.stylized != nil {
 		r.stylized.DrawHitAccents(snapshot)
@@ -492,6 +507,7 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 		}
 		r.drawDamageNumbers(snapshot, localID)
 		r.drawHUD(snapshot, localID, messages, status)
+		r.drawCryptKeyHUD(snapshot, local)
 		if !r.HideRunDialogs && !local.Dead && !snapshot.Victory && !snapshot.Defeat && snapshot.WaitingHost == 0 {
 			r.rewardFX.flight.draw(motion.now)
 		}
@@ -623,7 +639,7 @@ func (r *Renderer) roomWalls(room *dungeon.Room) {
 func (r *Renderer) drawTelegraphs(snapshot protocol.Snapshot) {
 	for _, enemy := range snapshot.Enemies {
 		// His pounce shares a state name with other enemies, but has no floor arrow.
-		if enemy.Kind == protocol.Morgrave {
+		if enemy.Kind == protocol.Morgrave || enemy.Kind == protocol.Lich || enemy.Kind == protocol.LichCrystal || enemy.Kind == protocol.LichPrison || enemy.Kind == protocol.LichAnchor {
 			continue
 		}
 		if enemy.Kind == protocol.Spirit {
@@ -637,10 +653,6 @@ func (r *Renderer) drawTelegraphs(snapshot protocol.Snapshot) {
 		}
 		origin := worldPosition(enemy.Position, .12)
 		switch enemy.State {
-		case "spear_lunge", "thrust", "brace", "sweep":
-			if enemy.Kind == protocol.Spearman {
-				drawSpearWarning(enemy, swarmTime(snapshot))
-			}
 		case "bite_ready", "leap":
 			drawGhoulWarning(enemy, swarmTime(snapshot))
 		case "devour":
@@ -658,10 +670,11 @@ func (r *Renderer) drawTelegraphs(snapshot protocol.Snapshot) {
 		case "stun_attack":
 			rl.DrawCircle3D(origin, 1.15, rl.Vector3{X: 1}, 90, color.RGBA{R: 250, G: 190, B: 55, A: 240})
 		case "heal":
+			if lichWardHeal(snapshot, enemy) {
+				continue
+			}
 			rl.DrawCircle3D(origin, 1.1, rl.Vector3{X: 1}, 90, color.RGBA{R: 80, G: 230, B: 145, A: 220})
 			rl.DrawCircle3D(worldPosition(enemy.Aim, .15), 1.2, rl.Vector3{X: 1}, 90, color.RGBA{R: 110, G: 250, B: 170, A: 220})
-		case "stunned":
-			rl.DrawCircle3D(origin, 1, rl.Vector3{X: 1}, 90, color.RGBA{R: 90, G: 170, B: 250, A: 255})
 		}
 	}
 }
@@ -703,11 +716,17 @@ func (r *Renderer) drawEntities(snapshot protocol.Snapshot) {
 		r.drawProjectile(projectile)
 	}
 	for _, enemy := range snapshot.Enemies {
-		if enemy.State == protocol.Emerging {
+		if enemy.State == protocol.Emerging && enemy.Kind != protocol.Lich {
 			drawHordeDebris(enemy, swarmTime(snapshot))
 		}
 		if enemy.Kind == protocol.Morgrave || enemy.Kind == protocol.SummonAltar {
 			drawKing(r.geometry, enemy, snapshot, r.stylized)
+		} else if enemy.Kind == protocol.Lich || enemy.Kind == protocol.LichCrystal || enemy.Kind == protocol.LichPrison {
+			drawLich(r.geometry, enemy, snapshot, r.stylized)
+		} else if enemy.Kind == protocol.LichAnchor {
+			if !enemy.Dead {
+				drawLichAnchor(r.geometry, enemy, snapshot, r.stylized)
+			}
 		} else if enemy.Kind == protocol.BoneRat || enemy.Kind == protocol.ExplodingSkull {
 			drawSwarm(r.geometry, enemy, swarmTime(snapshot), r.stylized)
 		} else if enemy.Kind == protocol.Spirit {
@@ -748,6 +767,7 @@ func (r *Renderer) drawEntities(snapshot protocol.Snapshot) {
 		if player.Dead && transformed(snapshot, player.ID) {
 			continue
 		}
+		player = withoutPrisonNet(snapshot, player)
 		var outline *wardOutline
 		if r.effects.shields[player.ID] != nil && r.dungeon.Lit(player.Position) && r.dungeon.LineClear(r.outline.viewer, player.Position) {
 			outline = &r.outline
@@ -764,6 +784,9 @@ func (r *Renderer) drawEntities(snapshot protocol.Snapshot) {
 	}
 }
 func (r *Renderer) drawProjectile(projectile protocol.ProjectileState) {
+	if projectile.Kind == protocol.LichBolt {
+		return // drawn in the shared Lich spell batch
+	}
 	tint := color.RGBA{R: 235, G: 195, B: 95, A: 255}
 	if projectile.Hostile {
 		tint = color.RGBA{R: 245, G: 85, B: 55, A: 255}

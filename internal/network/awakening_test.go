@@ -2,6 +2,7 @@ package network
 
 import (
 	"dungeonforge/internal/config"
+	"dungeonforge/internal/dungeon"
 	p "dungeonforge/internal/protocol"
 	"dungeonforge/internal/simulation"
 	"testing"
@@ -24,6 +25,17 @@ func checkAltarQUIC(t *testing.T, real bool) {
 	visit := func(id p.RoomID) {
 		pause(a, func(l *party) {
 			w := l.world
+			// This isolated fixture tests personal altar offers, not the boss
+			// fight (the genuine route QUIC test defeats Morgrave). Honor the
+			// new protected altar exit before entering it directly.
+			if room := w.Dungeon.Room(id); room.Role == dungeon.RoleAltar {
+				for _, edge := range w.Dungeon.Neighbors(id) {
+					if guard := w.Dungeon.Room(edge.To); guard.Role == dungeon.RoleMiniboss {
+						guard.Visited, guard.State = true, dungeon.RoomCleared
+					}
+				}
+				w.Dungeon.SetCampaignBossLocks()
+			}
 			for _, h := range w.Players {
 				h.Position = w.Dungeon.Room(id).Bounds.Center()
 				h.RoomID = id

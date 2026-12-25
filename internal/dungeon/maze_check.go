@@ -141,7 +141,7 @@ func CheckMaze(l Layout) (MazeStats, error) {
 			}
 		}
 		if r.Role == RoleFinal {
-			if !matchesGroup(r, []protocol.EnemyKind{protocol.Morgrave}) || r.Spawns[0].Elite {
+			if !matchesGroup(r, []protocol.EnemyKind{protocol.Lich}) || r.Spawns[0].Elite {
 				return s, fmt.Errorf("final group")
 			}
 			s.Distance, s.OnPath = dist[r.ID], rewards[r.ID]
@@ -194,7 +194,7 @@ func checkArena(d *Dungeon, r *Room) error {
 		if s.Trait != "" && !(s.Kind == W && s.Trait == protocol.BurningTrail || s.Kind == A && s.Trait == protocol.ThunderMark || s.Kind == C && s.Trait == protocol.Commander) {
 			return fmt.Errorf("invalid trait %s", r.ID)
 		}
-		if s.Kind == protocol.SummonAltar || (s.Kind == protocol.Morgrave) != (r.Role == RoleFinal) {
+		if s.Kind == protocol.SummonAltar || s.Kind == protocol.LichCrystal || s.Kind == protocol.LichPrison || s.Kind == protocol.LichAnchor || (s.Kind == protocol.Morgrave) != (r.Role == RoleMiniboss) || (s.Kind == protocol.Lich) != (r.Role == RoleFinal) {
 			return fmt.Errorf("invalid boss plan %s", r.ID)
 		}
 		def, ok := config.Monsters[s.Kind]
@@ -208,6 +208,12 @@ func checkArena(d *Dungeon, r *Room) error {
 		}
 	}
 	for _, w := range r.Waves {
+		for _, kind := range w.Kinds {
+			switch kind {
+			case protocol.Morgrave, protocol.Lich, protocol.LichCrystal, protocol.LichPrison, protocol.LichAnchor, protocol.SummonAltar:
+				return fmt.Errorf("invalid boss in wave %s", r.ID)
+			}
+		}
 		for _, p := range w.Points {
 			if !inside(b, p, 4) {
 				return fmt.Errorf("wave near entrance")

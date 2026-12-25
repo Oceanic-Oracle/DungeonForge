@@ -35,6 +35,8 @@ func (s *StylizedScene) DrawPlayer(player protocol.PlayerState, tick uint64) {
 	}
 	pose := s.actorPoses[player.ID]
 	pose.syncAttack(player)
+	pose.stomp = s.effects.guardianStomp(player)
+	pose.head = rl.Vector3Add(base, v3(0, 2.18-pose.stomp.dip, 0))
 	moving := player.Velocity.Length() > .1
 	if !s.drawActorModelMotion(modelName, player.ID, clip, loop, moving, base, yaw) && !s.drawActorModelMotion("player", player.ID, clip, loop, moving, base, yaw) {
 		switch player.Class {
@@ -52,8 +54,12 @@ func (s *StylizedScene) DrawPlayer(player protocol.PlayerState, tick uint64) {
 	if player.RootedUntil > float32(tick)/30 {
 		drawSnare(player.Position)
 	}
-	if player.StunnedUntil > float32(tick)/30 {
-		rl.DrawCircle3D(rl.Vector3Add(base, rl.Vector3{Y: 2.05}), .45, rl.Vector3{X: 1}, 90, color.RGBA{R: 250, G: 200, B: 65, A: 255})
+	clock := protocol.Snapshot{Tick: tick}
+	if s.effects != nil && s.effects.snapshot.Tick != 0 {
+		clock = s.effects.snapshot
+	}
+	if !player.Dead && player.StunnedUntil > frameTime(clock) {
+		drawStunStatus(pose.head, swarmTime(clock), player.ID)
 	}
 }
 
@@ -80,9 +86,23 @@ func (s *StylizedScene) drawStyledGuardian(base rl.Vector3, yaw float32, tint co
 	steel := color.RGBA{R: 126, G: 151, B: 176, A: 255}
 	gold := color.RGBA{R: 190, G: 145, B: 65, A: 255}
 	s.draw(styledCape, materialCloth, base, rl.Vector3{X: .95, Y: 1, Z: 1}, yaw, color.RGBA{R: 30, G: 55, B: 92, A: 255})
-	s.styledLegs(base, yaw, player.Velocity, player.ID, materialMetal, darkMetal, .12)
-	for _, side := range []float32{-.16, .16} {
-		s.draw(styledSphere, materialMetal, modelPoint(base, yaw, side, .4, .08), rl.Vector3{X: .25, Y: .22, Z: .18}, yaw, steel)
+	stamp := s.effects.guardianStomp(player)
+	if stamp.weight > 0 {
+		body := stamp.body(base, yaw, stompVoxelLegs(player.Velocity, player.ID, .12), .084)
+		mat := modelTransform(base, v3(1, 1, 1), yaw)
+		for _, leg := range body.legs {
+			hip, knee, foot := rl.Vector3Transform(leg[0], mat), rl.Vector3Transform(leg[1], mat), rl.Vector3Transform(leg[2], mat)
+			s.segment(hip, knee, .216, materialMetal, darkMetal)
+			s.segment(knee, foot, .186, materialMetal, darkMetal)
+			s.draw(styledSphere, materialMetal, knee, v3(.25, .22, .18), yaw, steel)
+			s.draw(styledBlock, materialLeather, foot, v3(.288, .168, .456), yaw, styledWood)
+		}
+		base = rl.Vector3Add(base, rl.Vector3Transform(body.shift, rl.MatrixRotateY(-yaw)))
+	} else {
+		s.styledLegs(base, yaw, player.Velocity, player.ID, materialMetal, darkMetal, .12)
+		for _, side := range []float32{-.16, .16} {
+			s.draw(styledSphere, materialMetal, modelPoint(base, yaw, side, .4, .08), rl.Vector3{X: .25, Y: .22, Z: .18}, yaw, steel)
+		}
 	}
 	base = rl.Vector3Add(base, s.reaction.shoulders)
 	s.draw(styledCylinder, materialMetal, modelPoint(base, yaw, 0, 1.04, 0), rl.Vector3{X: .9, Y: .68, Z: .62}, yaw, tint)

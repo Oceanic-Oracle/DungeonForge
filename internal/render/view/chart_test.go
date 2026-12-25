@@ -137,3 +137,66 @@ func TestPersonalChestOnChart(t *testing.T) {
 		t.Fatal("personal chest claim")
 	}
 }
+
+func TestOnlyDiscoveredLandmarksReachMazeChart(t *testing.T) {
+	l, err := dungeon.GenerateMaze(15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := simulation.NewWorldWithLayout(15, l.Layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := w.Snapshot()
+	pub, err := w.Dungeon.Public().Install()
+	if err != nil {
+		t.Fatal(err)
+	}
+	marks := func() Chart { return Discover(pub, s, 1) }
+	if c := marks(); len(c.Bosses) != 0 || len(c.Altars) != 0 {
+		t.Fatal("hidden landmark", c)
+	}
+	for i, rs := range s.Rooms {
+		room := w.Dungeon.Room(rs.ID)
+		if room.Role == dungeon.RoleAltar {
+			s.Rooms[i].Visited = true
+		}
+		for _, spawn := range room.Spawns {
+			if spawn.Kind != protocol.Lich && spawn.Kind != protocol.Morgrave {
+				continue
+			}
+			s.Rooms[i].Boss = spawn.Kind
+		}
+	}
+	// Even a snapshot claiming a boss identity may not bypass fog.
+	if c := marks(); len(c.Bosses) != 0 || len(c.Altars) != 3 {
+		t.Fatal(c.Bosses, c.Altars)
+	}
+	for i, r := range s.Rooms {
+		if r.Boss != "" {
+			s.Rooms[i].Visited = true
+		}
+	}
+	c := marks()
+	if len(c.Bosses) != 2 || c.Bosses[0].Kind == c.Bosses[1].Kind || len(c.Altars) != 3 {
+		t.Fatal(c.Bosses, c.Altars)
+	}
+	// The production server marks them by encounter plan only after reveal.
+	// Reconstruct through its snapshot and the installed (role-masked) map;
+	// no live boss entities remain, just like revisiting after a clear.
+	before := w.Snapshot()
+	for _, rs := range before.Rooms {
+		if rs.Boss != "" {
+			t.Fatal("server leaked an unseen boss", rs)
+		}
+	}
+	for _, room := range w.Dungeon.Rooms {
+		room.Visited = true
+		room.State = dungeon.RoomCleared
+	}
+	s = w.Snapshot()
+	c = marks()
+	if len(c.Bosses) != 2 || c.Bosses[0].Kind == c.Bosses[1].Kind || len(c.Altars) != 3 {
+		t.Fatal("late map lost post-encounter markers", c.Bosses, c.Altars)
+	}
+}

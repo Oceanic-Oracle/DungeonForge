@@ -21,9 +21,12 @@ type PrimitiveGeometry struct {
 	ghoul, spirit, spear [2][]rl.Mesh
 	spearStances         map[protocol.EntityID]spearPose
 	spearActions         map[protocol.EntityID]spearAction
+	spearGaits           map[protocol.EntityID]spearGait
 	cursedBasin          [2]rl.Mesh
 	outline              *wardOutline
 	king                 [2][kingParts]rl.Mesh
+	lich                 [2][lichParts]rl.Mesh
+	lichAnchor           [2][2]rl.Mesh
 	swarm                [2]swarmKit
 	poses                map[protocol.EntityID]swarmPose
 	meshes               map[Shape]rl.Mesh
@@ -84,6 +87,20 @@ func (g *PrimitiveGeometry) Close() {
 	for _, m := range g.cursedBasin {
 		if m.VertexCount != 0 {
 			releaseSculpture(m)
+		}
+	}
+	for _, kit := range g.lich {
+		for _, m := range kit {
+			if m.VertexCount != 0 {
+				releaseSculpture(m)
+			}
+		}
+	}
+	for _, kit := range g.lichAnchor {
+		for _, m := range kit {
+			if m.VertexCount != 0 {
+				releaseSculpture(m)
+			}
 		}
 	}
 	for _, kit := range g.king {

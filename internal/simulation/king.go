@@ -22,7 +22,13 @@ type kingFight struct {
 
 }
 
-func (e *Enemy) anchored() bool { return e.Kind == protocol.Morgrave || e.Kind == protocol.SummonAltar }
+func (e *Enemy) anchored() bool {
+	switch e.Kind {
+	case protocol.Morgrave, protocol.SummonAltar, protocol.Lich, protocol.LichCrystal, protocol.LichPrison, protocol.LichAnchor:
+		return true
+	}
+	return false
+}
 func (e *Enemy) immovable() bool {
 	return e.anchored() || e.fusing() || e.Kind == protocol.BoneRat && e.ImpactTick != 0
 }

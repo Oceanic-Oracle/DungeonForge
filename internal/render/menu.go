@@ -60,6 +60,7 @@ const (
 	lobbyListScreen
 	createScreen
 	trainingScreen
+	soloScreen
 )
 
 type Menu struct {
@@ -70,6 +71,15 @@ type Menu struct {
 	InventoryBlocked           bool
 	upgrades                   bool
 	Lobbies                    []protocol.LobbyInfo
+	DiscoveryBusy              bool
+	DiscoveryError             string
+	DiscoveryRefresh           bool
+	ManualEndpoint             string
+	manual                     seedEditor
+	manualIssue                string
+	frontGeneration            uint64
+	Progression                config.Progression
+	bindings                   bindingPanel
 	Party                      protocol.LobbyInfo
 	Request                    protocol.MessageKind
 	Target                     protocol.LobbyInfo
@@ -103,19 +113,77 @@ type Menu struct {
 
 func (m *Menu) InSettings() bool { return m.options }
 func (m *Menu) AtHome() bool     { return m.screen == homeScreen && m.Party.ID == 0 }
+func (m *Menu) BrowserOpen() bool {
+	return m.screen == lobbyListScreen && m.Party.ID == 0 && m.Request == ""
+}
+func (m *Menu) FrontGeneration() uint64 { return m.frontGeneration }
+func (m *Menu) TrainingUnlocked() bool  { return m.Progression.TrainingUnlocked(m.Settings.Admin) }
 func (m *Menu) NeedsServer() bool {
-	return m.screen == trainingScreen || m.screen == createScreen || m.screen == lobbyListScreen || m.Request != "" || m.Party.ID != 0
+	if m.Request != "" || m.Party.ID != 0 {
+		return true
+	}
+	// The multi-endpoint browser scans independently. An unreachable
+	// local host must never prevent finding or entering a Radmin lobby.
+	return m.screen == soloScreen || m.screen == createScreen || m.screen == trainingScreen && m.TrainingUnlocked()
 }
 func (m *Menu) Home() {
 	m.ResetOverlay()
+	m.frontGeneration++
 	m.screen = homeScreen
 	m.LobbyError = ""
 	m.Request = ""
+	m.Target = protocol.LobbyInfo{}
+	m.Party = protocol.LobbyInfo{}
+	m.Selected = ""
+	m.Server = protocol.LobbySettings{}
 	m.page = 0
 	m.Retry = false
-	m.seed.focus = false
-	m.seed.all = false
+	m.seed.focus, m.seed.all = false, false
+	m.manual.focus, m.manual.all = false, false
 }
+
+// A confirmed leave has no party. Training returns to the main menu;
+// solo/co-op can adjust the same seed, and browsing refreshes its list.
+func (m *Menu) LeftParty() {
+	if m.screen == trainingScreen {
+		m.Home()
+		return
+	}
+	m.frontGeneration++
+	m.Party = protocol.LobbyInfo{}
+	m.Target = protocol.LobbyInfo{}
+	m.Request = ""
+	m.Selected = ""
+	m.LobbyError = ""
+	if m.screen == lobbyListScreen {
+		m.Server = protocol.LobbySettings{}
+		m.DiscoveryRefresh = true
+	}
+}
+
+func (m *Menu) selectFront(screen menuScreen) {
+	m.frontGeneration++
+	m.screen = screen
+	m.Server = protocol.LobbySettings{}
+	m.LobbyError = ""
+	m.Request = ""
+	m.Target = protocol.LobbyInfo{}
+	m.page = 0
+	m.seed.focus, m.seed.all = false, false
+	if (screen == soloScreen || screen == createScreen) && m.seed.value == "" {
+		m.seed.random()
+	}
+	if screen == lobbyListScreen {
+		m.DiscoveryRefresh = true
+		m.DiscoveryBusy = true
+		m.DiscoveryError = ""
+		m.Lobbies = nil
+	}
+}
+
+// A front menu never belongs to the world overlay stack. Discard its
+// cached closing texture exactly when the first actual game frame appears.
+func (m *Menu) EnterGameplay() { motion.reset() }
 
 func (m *Menu) Front(loading string) {
 	rl.BeginDrawing()
@@ -132,6 +200,16 @@ const (
 )
 
 func (m *Menu) drawFront(loading string) {
+	if loading == "" && m.Request == protocol.MessageCreate && m.Party.ID == 0 {
+		switch m.screen {
+		case trainingScreen:
+			loading = Text("Preparing training")
+		case soloScreen:
+			loading = Text("Preparing solo game")
+		case createScreen:
+			loading = Text("Creating lobby")
+		}
+	}
 	w, h := int32(rl.GetScreenWidth()), int32(rl.GetScreenHeight())
 	backdrop(max(w, 1), max(h, 2))
 	id := fmt.Sprint("front.", m.screen)
@@ -165,7 +243,7 @@ func (m *Menu) frontContents(loading string, w, h int32) {
 			offset = int32(140 * math.Sin(rl.GetTime()*3))
 		}
 		rl.DrawRectangle(x-40+offset, y+19, 80, 5, gold)
-		if m.Party.ID == 0 && !m.AtHome() && m.Request == "" {
+		if m.Party.ID == 0 && !m.AtHome() {
 			if m.RetryAvailable && action("loading.retry", x-120, y+66, 240, 44, altarText("Retry", "Повторить"), true, true) {
 				m.Retry = true
 			}
@@ -175,7 +253,13 @@ func (m *Menu) frontContents(loading string, w, h int32) {
 	}
 	switch {
 	case m.Party.ID != 0:
-		heading(Text("CHOOSE YOUR HERO"), x, y-246)
+		title := Text("CHOOSE YOUR HERO")
+		if m.Party.Training {
+			title = Text("TRAINING / CHOOSE HERO")
+		} else if m.Party.Limit == 1 {
+			title = Text("SOLO / CHOOSE HERO")
+		}
+		heading(title, x, y-246)
 		m.copySeed(x, y+heroCopyTop)
 		for i, id := range []protocol.ClassID{protocol.Guardian, protocol.Ranger, protocol.Cleric} {
 			bx := x - 340 + int32(i)*232
@@ -210,16 +294,16 @@ func (m *Menu) frontContents(loading string, w, h int32) {
 			}
 		}
 		if action("class.back", x-100, y+heroBackTop, 200, 40, Text("Back"), false, true) || uiKeyPressed(rl.KeyEscape) {
-			if m.screen == trainingScreen {
-				m.screen = homeScreen
-			}
 			m.Request = protocol.MessageLeave
 		}
 	case m.screen == lobbyListScreen:
 		heading(altarText("Find lobby", "Найти лобби"), x, y-218)
 		m.browser(x, y)
 	case m.screen == createScreen:
-		heading(Text("Create lobby"), x, y-218)
+		heading(Text("Create co-op lobby"), x, y-218)
+		m.createLobby(x, y)
+	case m.screen == soloScreen:
+		heading(Text("Solo game"), x, y-218)
 		m.createLobby(x, y)
 	case m.screen == trainingScreen:
 		heading(Text("Training"), x, y-182)
@@ -228,7 +312,7 @@ func (m *Menu) frontContents(loading string, w, h int32) {
 			centerText(Text("Joining the party"), x, y, 20, bone)
 			return
 		}
-		if reason == "" {
+		if m.LobbyError != "" {
 			reason = Text(m.LobbyError)
 		}
 		caption(reason, x, y-58, 680, 20, bone)
@@ -249,10 +333,12 @@ func (m *Menu) tryTraining() bool {
 		return false
 	}
 	m.requestRoom(1, protocol.TrainingSeed)
-	return true
+	return m.Request == protocol.MessageCreate
 }
 func (m *Menu) trainingReason() string {
 	switch {
+	case !m.TrainingUnlocked():
+		return fmt.Sprintf(Text("Finish the maze with every class (%d/3)"), m.Progression.Count())
 	case m.Server.Mode == "":
 		return Text("Connecting to server")
 	case m.Server.Mode != "maze":
@@ -262,13 +348,72 @@ func (m *Menu) trainingReason() string {
 	}
 	return ""
 }
+func (m *Menu) roomRequestError(seed int64) string {
+	if seed == protocol.TrainingSeed {
+		if m.screen != trainingScreen {
+			return "This seed is reserved for Training"
+		}
+		if !m.TrainingUnlocked() {
+			return "Training is locked"
+		}
+	}
+	if m.screen == trainingScreen && seed != protocol.TrainingSeed {
+		return "This seed is reserved for Training"
+	}
+	return ""
+}
 func (m *Menu) requestRoom(limit int, seed int64) {
+	if err := m.roomRequestError(seed); err != "" {
+		m.Request = ""
+		m.LobbyError = err
+		return
+	}
 	m.Request = protocol.MessageCreate
-	m.Target = protocol.LobbyInfo{Limit: limit, HasSeed: true, Seed: seed}
+	if m.screen == soloScreen || m.screen == trainingScreen {
+		limit = 1
+	}
+	if m.screen == createScreen {
+		limit = max(2, min(3, limit))
+	}
+	m.Target = protocol.LobbyInfo{Limit: limit, HasSeed: true, Seed: seed, Training: m.screen == trainingScreen}
+}
+
+type homeItem struct {
+	label   string
+	screen  menuScreen
+	enabled bool
+}
+
+func (m *Menu) homeItems() []homeItem {
+	training := Text("Training")
+	if !m.TrainingUnlocked() {
+		training = fmt.Sprintf(Text("Training (%d/3)"), m.Progression.Count())
+	}
+	return []homeItem{
+		{Text("Solo game"), soloScreen, true},
+		{Text("Create co-op lobby"), createScreen, true},
+		{altarText("Find lobby", "Найти лобби"), lobbyListScreen, true},
+		{training, trainingScreen, m.TrainingUnlocked()},
+		{Text("Settings"), homeScreen, true},
+		{altarText("Exit", "Выйти"), homeScreen, true},
+	}
+}
+func (m *Menu) pickHome(i int) {
+	items := m.homeItems()
+	if i < 0 || i >= len(items) || !items[i].enabled {
+		return
+	}
+	switch i {
+	case 0, 1, 2, 3:
+		m.selectFront(items[i].screen)
+	case 4:
+		m.options = true
+	case 5:
+		m.Quit = true
+	}
 }
 func (m *Menu) mainMenu(x, y int32) {
 	size := min(int32(54), x/5)
-	// A blade and a bronze diamond form the title crest.
 	crest := rl.Vector2{X: float32(x), Y: float32(y - 217)}
 	rl.DrawPolyLinesEx(crest, 4, 24, 0, 2, uiBronze)
 	rl.DrawRectangle(x-2, y-240, 4, 39, gold)
@@ -276,32 +421,30 @@ func (m *Menu) mainMenu(x, y int32) {
 	rl.DrawPoly(rl.Vector2{X: crest.X, Y: crest.Y + 14}, 4, 4, 0, gold)
 	centerText("DUNGEONFORGE", x, y-186, size, bone)
 	ornament(x, y-112, 145)
-	labels := []string{Text("Create lobby"), altarText("Find lobby", "Найти лобби"), Text("Training"), Text("Settings"), altarText("Exit", "Выйти")}
+	items := m.homeItems()
+	m.focus = max(0, min(len(items)-1, m.focus))
+	step := func(dir int) {
+		for range len(items) {
+			m.focus = (m.focus + dir + len(items)) % len(items)
+			if items[m.focus].enabled {
+				return
+			}
+		}
+	}
 	if uiKeyPressed(rl.KeyDown) {
-		m.focus = (m.focus + 1) % len(labels)
+		step(1)
 	}
 	if uiKeyPressed(rl.KeyUp) {
-		m.focus = (m.focus + len(labels) - 1) % len(labels)
+		step(-1)
 	}
 	picked := -1
-	for i, label := range labels {
-		top := y - 80 + int32(i)*54
-		if clicked := action(fmt.Sprint("home.", i), x-148, top, 296, 46, label, i == m.focus, true); picked < 0 && (clicked || i == m.focus && uiKeyPressed(rl.KeyEnter)) {
+	for i, item := range items {
+		top := y - 80 + int32(i)*50
+		if clicked := action(fmt.Sprint("home.", i), x-148, top, 296, 44, item.label, i == m.focus, item.enabled); picked < 0 && (clicked || item.enabled && i == m.focus && uiKeyPressed(rl.KeyEnter)) {
 			picked = i
 		}
 	}
-	switch picked {
-	case 0, 1, 2:
-		m.Server = protocol.LobbySettings{}
-		m.screen = []menuScreen{createScreen, lobbyListScreen, trainingScreen}[picked]
-		if picked == 0 && m.seed.value == "" {
-			m.seed.random()
-		}
-	case 3:
-		m.options = true
-	case 4:
-		m.Quit = true
-	}
+	m.pickHome(picked)
 }
 
 func (m *Menu) backButton(x, y int32) {
@@ -310,6 +453,10 @@ func (m *Menu) backButton(x, y int32) {
 	}
 }
 func (m *Menu) controls(game bool, x, y, width int32) {
+	if m.bindings.open {
+		m.drawBindings(game)
+		return
+	}
 	heading(Text("SETTINGS"), x, y-237)
 	rl.DrawRectangle(x-width/2, y-184, width, 404, ink)
 	drawText(altarText("DISPLAY", "ЭКРАН"), x-222, y-163, 16, gold)
@@ -362,7 +509,10 @@ func (m *Menu) controls(game bool, x, y, width int32) {
 		hint = Text(m.Warning)
 	}
 	caption(hint, x, y+145, width-16, 16, mist)
-	if action("settings.back", x-132, y+168, 264, 42, Text("Back"), true, true) || !game && uiKeyPressed(rl.KeyEscape) {
+	if action("settings.bindings", x-226, y+168, 218, 42, Text("Key bindings"), false, true) {
+		m.bindings.show()
+	}
+	if action("settings.back", x+8, y+168, 218, 42, Text("Back"), true, true) || !game && uiKeyPressed(rl.KeyEscape) {
 		m.Back()
 	}
 

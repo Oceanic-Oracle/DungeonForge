@@ -53,7 +53,7 @@ func (d *Dungeon) Public() PublicMap {
 	m := PublicMap{Schema: SchemaVersion, Start: d.Start, Props: slices.Clone(d.Props)}
 	for _, r := range d.AllRooms() {
 		role := r.Role
-		if d.maze && role == RoleFinal {
+		if d.maze && (role == RoleFinal || role == RoleMiniboss) {
 			role = RoleCombat
 		}
 		m.Rooms = append(m.Rooms, PublicRoom{r.ID, r.Name, role, r.Bounds})
@@ -152,7 +152,7 @@ func (m PublicMap) Install() (*Dungeon, error) {
 		}
 		round := p.Radius > 0 && p.Radius <= 8 && p.Half == (protocol.Vec2{})
 		box := p.Radius == 0 && p.Half.X > 0 && p.Half.Y > 0 && p.Half.X <= 8 && p.Half.Y <= 8
-		if lights > MaxTorches || p.Kind > Basin || !d.pointOnFloor(p.Position) || (!round && !box) || p.Yaw < -360 || p.Yaw > 360 {
+		if lights > MaxTorches || p.Kind > KnightMemorial || !d.pointOnFloor(p.Position) || (!round && !box) || p.Yaw < -360 || p.Yaw > 360 {
 			return nil, fmt.Errorf("invalid prop at %v", p.Position)
 		}
 	}

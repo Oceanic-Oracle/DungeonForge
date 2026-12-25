@@ -6,6 +6,7 @@ import (
 	"dungeonforge/internal/render/view"
 	"fmt"
 	rl "github.com/gen2brain/raylib-go/raylib"
+	"strings"
 )
 
 type hotbarItem struct {
@@ -42,7 +43,7 @@ func hotbarItems(h p.PlayerState, now float32) [5]hotbarItem {
 		var mana float32
 		switch i {
 		case 0:
-			t.key, t.label, t.icon, t.cooldown = altarText("Space / Shift", "Пробел / Shift"), Text("Dash"), 3, h.DashCooldown
+			t.key, t.label, t.icon, t.cooldown = BindLabel(config.BindDash), Text("Dash"), 3, h.DashCooldown
 			t.cost, t.lines = dashTooltip(h)
 			mana, _ = config.DashStats(h.Class, h.Upgrades)
 			cleanse := h.Upgrades.Dash("Legendary") && (h.Class == p.Guardian || h.Class == p.Cleric)
@@ -50,11 +51,11 @@ func hotbarItems(h p.PlayerState, now float32) [5]hotbarItem {
 				t.blocked = altarText("Impaired", "Скован")
 			}
 		case 1:
-			t.key, t.label, t.icon, t.cooldown = Text("LMB"), Text("Attack"), 5, h.AttackCooldown
+			t.key, t.label, t.icon, t.cooldown = BindLabel(config.BindAttack), Text("Attack"), 5, h.AttackCooldown
 			t.cost, t.lines = basicTooltip(h)
 		default:
 			slot := skillSlots[i-2]
-			t.key = string(slot)
+			t.key = BindLabel(skillBind(slot))
 			a := view.Assigned(h, slot)
 			if a.Name == "" {
 				t.icon = -1
@@ -204,8 +205,12 @@ func (f *hudMotion) drawHotbar(h p.PlayerState, now float32, hover int) {
 				centerText(fmt.Sprintf("%.1f", max(.1, t.cooldown)), mid, y+21, 22, gold)
 			}
 		}
-		if i == 0 {
-			rewardLine(t.key, mid, y+1, w-6, 13, gold)
+		if i == 0 || textWidth(t.key, 14) > w-10 {
+			key := t.key
+			if textWidth(key, 10) > w-6 {
+				key = strings.SplitN(key, " / ", 2)[0]
+			}
+			rewardLine(key, mid, y+1, w-6, 13, gold)
 		} else {
 			drawText(t.key, x+5, y+3, 14, gold)
 		}

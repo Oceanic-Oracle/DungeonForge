@@ -87,9 +87,10 @@ func TestMenuLobbyQUIC(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(ctx) }()
 	defer func() { cancel(); <-done; server.Close() }()
-	m := Menu{limit: 2, seed: seedEditor{value: "15"}}
-	for _, route := range []string{"shortcut", "manual", "ordinary"} {
+	for _, route := range []string{"training", "solo", "coop-2", "coop-3"} {
 		t.Run(route, func(t *testing.T) {
+			m := Menu{Settings: config.DefaultClientSettings(), seed: seedEditor{value: "15"}}
+			m.Settings.Admin = 1
 			lobby, err := network.Dial(ctx, server.Addr())
 			if err != nil {
 				t.Fatal(err)
@@ -99,44 +100,58 @@ func TestMenuLobbyQUIC(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			m.Server = list.Settings
+			training, limit := route == "training", 1
 			switch route {
-			case "shortcut":
+			case "training":
+				m.selectFront(trainingScreen)
+			case "solo":
+				m.selectFront(soloScreen)
+			case "coop-2":
+				limit = 2
+				m.selectFront(createScreen)
+			case "coop-3":
+				limit = 3
+				m.selectFront(createScreen)
+			}
+			m.Server = list.Settings
+			if training {
 				if !m.tryTraining() {
 					t.Fatal(m.trainingReason())
 				}
-			case "manual":
-				m.requestRoom(m.limit, p.TrainingSeed)
-			default:
-				seed, issue := parseSeed(m.seed.value)
-				if issue != "" {
-					t.Fatal(issue)
-				}
-				m.requestRoom(m.limit, seed)
+			} else {
+				m.requestRoom(limit, 15)
 			}
 			reply, err := lobby.Request(ctx, m.Request, route, m.Target, "")
 			if err != nil {
 				t.Fatal(err)
 			}
-			training := route != "ordinary"
-			if reply.Lobby.Training != training || training && reply.Lobby.Limit != 1 || !training && reply.Lobby.Limit != 2 {
+			if reply.Lobby.Training != training || reply.Lobby.Limit != limit {
 				t.Fatal(reply.Lobby)
 			}
-			c, err := lobby.Join(ctx, route, p.Ranger)
+			client, err := lobby.Join(ctx, route, p.Ranger)
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer c.Close()
-			if err = c.SendAction(p.Action{Sequence: 1, Kind: p.ActionStart}); err != nil {
+			defer client.Close()
+			// QUIC authoritative start remains explicit: client solo convenience
+			// sends the same one action automatically, coop requires host click.
+			select {
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			case waiting := <-client.Snapshots():
+				if waiting.WaitingHost != client.PlayerID() || waiting.LobbyLimit != limit {
+					t.Fatalf("first ready: %+v", waiting)
+				}
+			}
+			if err = client.SendAction(p.Action{Sequence: 1, Kind: p.ActionStart}); err != nil {
 				t.Fatal(err)
 			}
 			for {
 				select {
 				case <-ctx.Done():
 					t.Fatal(ctx.Err())
-				case s := <-c.Snapshots():
-					if s.WaitingHost == 0 && len(s.Players) == 1 && (s.Training.Epoch != 0) == training {
-						m.Home()
+				case snap := <-client.Snapshots():
+					if snap.WaitingHost == 0 && len(snap.Players) == 1 && (snap.Training.Epoch != 0) == training {
 						return
 					}
 				}
@@ -147,24 +162,105 @@ func TestMenuLobbyQUIC(t *testing.T) {
 
 func TestTrainingShortcut(t *testing.T) {
 	for _, s := range []p.LobbySettings{{}, {Mode: "graph"}, {Mode: "maze", Fixed: true, Seed: 42}, {Mode: "maze", Fixed: true, Seed: p.TrainingSeed}, {Mode: "maze"}} {
-		m := Menu{screen: trainingScreen, Server: s, limit: 2, seed: seedEditor{value: "-41"}}
-		allowed := s.Mode == "maze" && (!s.Fixed || s.Seed == p.TrainingSeed)
-		if m.tryTraining() != allowed {
-			t.Fatal(s)
+		for _, unlocked := range []bool{false, true} {
+			m := Menu{screen: trainingScreen, Server: s, limit: 2, seed: seedEditor{value: "-41"}}
+			if unlocked {
+				m.Settings.Admin = 1
+			}
+			allowed := unlocked && s.Mode == "maze" && (!s.Fixed || s.Seed == p.TrainingSeed)
+			if m.tryTraining() != allowed {
+				t.Fatal(s, unlocked)
+			}
+			if allowed && (m.Request != p.MessageCreate || m.Target.Limit != 1 || m.Target.Seed != p.TrainingSeed || !m.Target.HasSeed || !m.Target.Training) {
+				t.Fatal(m.Target)
+			}
+			if !allowed && m.Request != "" {
+				t.Fatal("bypassed policy")
+			}
+			m.Home()
+			if m.limit != 2 || m.seed.value != "-41" {
+				t.Fatal("overwrote form")
+			}
+			for _, screen := range []menuScreen{createScreen, soloScreen} {
+				m.selectFront(screen)
+				m.requestRoom(m.limit, p.TrainingSeed)
+				if m.Request != "" || m.LobbyError == "" {
+					t.Fatal("manual reserved seed bypass", screen, unlocked)
+				}
+			}
 		}
-		if allowed && (m.Request != p.MessageCreate || m.Target.Limit != 1 || m.Target.Seed != p.TrainingSeed || !m.Target.HasSeed || m.Target.Training) {
-			t.Fatal(m.Target)
-		}
-		if !allowed && m.Request != "" {
-			t.Fatal("bypassed policy")
-		}
-		m.Home()
-		if m.limit != 2 || m.seed.value != "-41" {
-			t.Fatal("overwrote form")
-		}
-		m.requestRoom(m.limit, p.TrainingSeed)
-		if m.Target.Limit != 2 || m.Target.Seed != p.TrainingSeed {
-			t.Fatal("manual seed")
-		}
+	}
+}
+
+func Test47aMenuRoutes(t *testing.T) {
+	m := Menu{Progression: config.Progression{Guardian: true, Ranger: true}}
+	if m.homeItems()[0].screen != soloScreen || m.homeItems()[1].screen != createScreen || m.homeItems()[3].enabled {
+		t.Fatal(m.homeItems())
+	}
+	m.pickHome(3)
+	if !m.AtHome() || m.NeedsServer() {
+		t.Fatal("locked shortcut")
+	}
+	m.Progression.Cleric = true
+	m.pickHome(3)
+	if m.screen != trainingScreen || !m.NeedsServer() {
+		t.Fatal("progress unlock")
+	}
+	gen := m.FrontGeneration()
+	m.Server = p.LobbySettings{Mode: "maze"}
+	if !m.tryTraining() || m.Target.Limit != 1 || !m.Target.Training {
+		t.Fatal(m.Target)
+	}
+	m.Home()
+	if gen == m.FrontGeneration() || !m.AtHome() || m.Request != "" || m.Party.ID != 0 {
+		t.Fatal("cancelled route not invalidated")
+	}
+	m.pickHome(0)
+	m.requestRoom(3, 15)
+	if m.Target.Limit != 1 || m.Target.Training {
+		t.Fatal("solo")
+	}
+	m.Home()
+	m.pickHome(1)
+	m.requestRoom(1, 15)
+	if m.Target.Limit != 2 {
+		t.Fatal("coop lower bound")
+	}
+	m.requestRoom(3, 15)
+	if m.Target.Limit != 3 {
+		t.Fatal("coop limit three")
+	}
+	m.Home()
+	m.pickHome(2)
+	if !m.BrowserOpen() || m.NeedsServer() {
+		t.Fatal("discovery must be independent")
+	}
+	m.SetManualAddress("26.4.3.2")
+	if m.ManualEndpoint != "26.4.3.2:7777" {
+		t.Fatal(m.ManualEndpoint)
+	}
+	m.Progression = config.Progression{}
+	a := p.LobbyInfo{ID: 1, ServerID: "a", Endpoint: "26.1.1.1:7777", Count: 1, Limit: 3}
+	b := p.LobbyInfo{ID: 1, ServerID: "b", Endpoint: "26.1.1.2:7777", Count: 1, Limit: 3}
+	m.requestEnter(a)
+	if m.Target.ID != a.ID || m.Target.Endpoint != a.Endpoint || m.Target.ServerID != a.ServerID || m.Request != p.MessageEnter {
+		t.Fatal("lost address A")
+	}
+	m.Request = ""
+	m.requestEnter(b)
+	if m.Target.ID != b.ID || m.Target.Endpoint != b.Endpoint || m.Target.ServerID != b.ServerID || m.Request != p.MessageEnter {
+		t.Fatal("lost address B")
+	}
+	m.Request = ""
+	b.Training = true
+	m.requestEnter(b)
+	if m.Request != "" {
+		t.Fatal("entered locked training")
+	}
+	b.Training = false
+	b.Count = b.Limit
+	m.requestEnter(b)
+	if m.Request != "" {
+		t.Fatal("entered full lobby")
 	}
 }

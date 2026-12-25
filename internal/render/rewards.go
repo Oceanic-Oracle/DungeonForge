@@ -112,9 +112,8 @@ func (r *Renderer) RewardInput(p protocol.PlayerState) (protocol.AbilitySlot, in
 			}
 		}
 	} else if s.slot == "" {
-		for i, k := range []int32{rl.KeyQ, rl.KeyE, rl.KeyR} {
-			if rl.IsKeyPressed(k) || (click && layout.animatedCard(p.Offer.Token, true, i).hot()) {
-				slot := skillSlots[i]
+		for i, slot := range skillSlots {
+			if BindPressed(skillBind(slot), false) || (click && layout.animatedCard(p.Offer.Token, true, i).hot()) {
 				if p.Skills[slot] == "" {
 					return slot, s.choice
 				}
@@ -270,7 +269,7 @@ func (r *Renderer) upgradeContents(p protocol.PlayerState) {
 	footerColor := white
 	if slots {
 		next := Text(config.Classes[p.Class].Abilities[p.Offer.Choices[s.choice-1].Skill].Name)
-		header = next + "  /  " + Text("Choose Q, E or R")
+		header = next + "  /  " + altarText("Choose an ability slot", "Выберите слот способности")
 		footer = Text("Esc / Backspace - back to rewards")
 		if layout.overBack(s.slot != "") {
 			footerColor = gold
@@ -280,7 +279,7 @@ func (r *Renderer) upgradeContents(p protocol.PlayerState) {
 			width = min(width, 680)
 			rl.DrawRectangle(cx-width/2, cy-124, width, 248, rgb(0x0a101b))
 			choicePanel(cx-width/2, cy-124, width, 248, gold)
-			rewardLine(fmt.Sprintf(Text("Replace %s with %s on %s?"), old, next, s.slot), cx, cy-91, width-32, 24, gold)
+			rewardLine(fmt.Sprintf(Text("Replace %s with %s on %s?"), old, next, BindLabel(skillBind(s.slot))), cx, cy-91, width-32, 24, gold)
 			rewardLine(fmt.Sprintf(Text("Upgrades stay with %s and will not transfer."), old), cx, cy-39, width-32, 19, white)
 			if p.Awakening != nil {
 				after := map[protocol.AbilitySlot]protocol.SkillID{}
@@ -304,7 +303,7 @@ func (r *Renderer) upgradeContents(p protocol.PlayerState) {
 		key := fmt.Sprint(i + 1)
 		if slots {
 			slot := skillSlots[i]
-			key = string(slot)
+			key = rewardBindLabel(slot)
 			o = protocol.Reward{Skill: p.Skills[slot]}
 		}
 		drawRewardCard(p, o, key, layout.animatedCard(p.Offer.Token, slots, i), slots, r.rewardFX.reveal)
@@ -322,9 +321,23 @@ func choicePanel(x, y, w, h int32, edge color.RGBA) {
 		}
 	}
 }
+
+// Reward slot selection accepts mapped keyboard keys and a normal click
+// on the card. Do not advertise a mapped mouse-only action here as a
+// shortcut: the pointer belongs to the reward UI until it is closed.
+func rewardBindLabel(slot protocol.AbilitySlot) string {
+	for _, key := range activeBindings[skillBind(slot)] {
+		if key != "" && !key.Mouse() {
+			return bindKeyLabel(key)
+		}
+	}
+	return altarText("Click", "ЛКМ")
+}
+
 func choiceKey(x, y int32, key string, edge color.RGBA) {
-	panel(x-19, y-14, 38, 32, edge)
-	centerText(key, x, y-10, 22, gold)
+	width := min(int32(120), max(int32(38), textWidth(key, 22)+16))
+	panel(x-width/2, y-14, width, 32, edge)
+	caption(key, x, y-10, width-10, 22, gold)
 }
 func choiceButton(id string, x, y, w, h int32, label string, primary, enabled bool) bool {
 	hot := enabled && over(x, y, w, h)

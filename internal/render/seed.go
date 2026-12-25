@@ -108,14 +108,19 @@ func (e *seedEditor) field(x, y int32, fixed bool, value string) {
 	rl.EndScissorMode()
 }
 func (m *Menu) createLobby(x, y int32) {
-	if m.limit == 0 {
-		m.limit = protocol.MaxParty
-	}
-	drawText(Text("Player limit"), x-246, y-104, 19, mist)
-	for i := 1; i <= protocol.MaxParty; i++ {
-		if button("limit."+strconv.Itoa(i), x-60+int32(i-1)*104, y-115, 96, 40, strconv.Itoa(i), m.limit == i) {
-			m.limit = i
+	solo := m.screen == soloScreen
+	if !solo {
+		if m.limit < 2 || m.limit > 3 {
+			m.limit = 3
 		}
+		drawText(Text("Player limit"), x-246, y-104, 19, mist)
+		for i := 2; i <= 3; i++ {
+			if button("limit."+strconv.Itoa(i), x-24+int32(i-2)*144, y-115, 132, 40, strconv.Itoa(i), m.limit == i) {
+				m.limit = i
+			}
+		}
+	} else {
+		centerText(Text("Choose a hero and start immediately"), x, y-102, 18, mist)
 	}
 	if m.Server.Mode != "" {
 		v := m.seed.value
@@ -139,13 +144,23 @@ func (m *Menu) createLobby(x, y int32) {
 			v = m.seed.value
 		}
 		n, err := parseSeed(v)
+		if err == "" {
+			err = m.roomRequestError(n)
+		}
+		if m.Server.Fixed && m.Server.Mode == "maze" && m.Server.Seed == protocol.TrainingSeed {
+			err = "This seed is reserved for Training"
+		}
 		if err != "" {
 			centerText(Text(err), x, y+4, 18, gold)
 		}
-		if action("seed.create", x-132, y+39, 264, 52, Text("Create lobby"), true, err == "") {
+		label := Text("Create lobby")
+		if solo {
+			label = Text("Play solo")
+		}
+		if action("seed.create", x-132, y+39, 264, 52, label, true, err == "") {
 			m.requestRoom(m.limit, n)
 		}
-	} else {
+	} else if m.LobbyError == "" {
 		centerText(Text("Connecting to server"), x, y, 18, mist)
 	}
 	m.backButton(x, y-30)

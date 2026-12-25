@@ -119,3 +119,6 @@ func KingWindup(phase int, ticks uint64) uint64 {
 func KingHarmlessRun(pass uint32, lastAction protocol.KingAction) bool {
 	return pass > 0 && (pass%KingPounceCount == 0 || lastAction == protocol.Exposed)
 }
+
+// Shared Morgrave key pickup is physical proximity in the actual room.
+const CryptKeyPickupRadius float32 = 1.05

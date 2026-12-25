@@ -132,7 +132,7 @@ func partyTestClock(t *testing.T, s *Server, auto bool) (*Server, context.Contex
 		}
 		t.Cleanup(c.Close)
 		raw, hash, err := c.Map.Public().Encode()
-		if err != nil || hash != c.Run.MapHash || c.Run.Mode != "maze" || c.Run.Generator != dungeon.MazeVersion || (!auto && len(c.Map.Rooms) != 70) {
+		if err != nil || hash != c.Run.MapHash || c.Run.Mode != "maze" || c.Run.Generator != dungeon.MazeVersion {
 			t.Fatal("install", err)
 		}
 		altars := 0
@@ -229,8 +229,10 @@ func TestMazeQUIC(t *testing.T) {
 	compare := func(end bool) {
 		var first protocol.Snapshot
 		for _, c := range []*Client{host, peer, third} {
-			snap := waitSnapshot(t, c, func(s protocol.Snapshot) bool { return s.Victory == end && len(s.Players) == 3 && len(s.Enemies) > 0 })
-			if snap.RunID != host.Run.RunID || len(snap.Rooms) != 70 || first.RunID != 0 && (!slices.Equal(first.Doors, snap.Doors) || !slices.Equal(first.Rooms, snap.Rooms)) {
+			snap := waitSnapshot(t, c, func(s protocol.Snapshot) bool {
+				return s.Victory == end && len(s.Players) == 3 && (end || len(s.Enemies) > 0)
+			})
+			if snap.RunID != host.Run.RunID || len(snap.Rooms) != len(c.Map.Rooms) || first.RunID != 0 && (!slices.Equal(first.Doors, snap.Doors) || !slices.Equal(first.Rooms, snap.Rooms)) {
 				t.Fatal("desync")
 			}
 			first = snap
@@ -246,6 +248,8 @@ func TestMazeQUIC(t *testing.T) {
 		}
 	}
 	compare(false)
+	var guardID, altarID, finalID protocol.RoomID
+	var finalKeyDoor string
 	var clearFight func(*dungeon.Room)
 	control(func(p *party) {
 		w := p.world
@@ -278,7 +282,25 @@ func TestMazeQUIC(t *testing.T) {
 	control(func(p *party) {
 		w := p.world
 		d := w.Dungeon
-		var final *dungeon.Room
+		for _, r := range d.Rooms {
+			if r.Role == dungeon.RoleFinal {
+				finalID = r.ID
+			}
+			if slices.ContainsFunc(r.Spawns, func(x dungeon.Spawn) bool { return x.Kind == protocol.Morgrave }) {
+				if guardID != "" {
+					t.Fatal("duplicate Morgrave")
+				}
+				guardID = r.ID
+				for _, e := range d.Neighbors(r.ID) {
+					if d.Room(e.To).Role == dungeon.RoleAltar {
+						altarID = e.To
+					}
+				}
+			}
+		}
+		if guardID == "" || altarID == "" || finalID == "" || guardID == finalID {
+			t.Fatal("missing separate encounters", guardID, altarID, finalID)
+		}
 		visit := func(r *dungeon.Room) {
 			hero := w.Players[host.PlayerID()]
 			hero.Position = r.Bounds.Center()
@@ -305,8 +327,7 @@ func TestMazeQUIC(t *testing.T) {
 			w.DrainEvents()
 		}
 		for _, r := range d.AllRooms() {
-			if r.Role == dungeon.RoleFinal {
-				final = r
+			if r.ID == finalID || r.ID == guardID || r.ID == altarID {
 				continue
 			}
 			if !r.Visited {
@@ -316,14 +337,27 @@ func TestMazeQUIC(t *testing.T) {
 		if len(w.Players[host.PlayerID()].Used) != 12 {
 			t.Fatal("missing history")
 		}
-		if final == nil || w.Snapshot().King != nil {
-			t.Fatal("premature reveal")
+		if w.Victory || w.Snapshot().King != nil || w.Snapshot().Lich != nil || w.Snapshot().CryptKey != nil {
+			t.Fatal("premature reveal or key")
+		}
+		// The final predecessor was really visited and cleared during this
+		// route. A missing Morgrave key alone must still keep the Lich sealed.
+		for _, e := range d.Neighbors(finalID) {
+			finalKeyDoor = e.Exit
+		}
+		if finalKeyDoor == "" || !d.Doors[finalKeyDoor].Blocked() || d.CampaignBossReady(d.Room(finalID)) {
+			t.Fatal("could bypass mandatory Morgrave key")
+		}
+		w.Players[host.PlayerID()].Position = d.Room(finalID).Bounds.Center()
+		w.Step(config.FixedDelta)
+		if w.Snapshot().Lich != nil || d.Room(finalID).Visited {
+			t.Fatal("premature final arena activation")
 		}
 	})
 	third.Close()
 	waitSnapshot(t, host, func(s protocol.Snapshot) bool { return len(s.Players) == 2 && s.King == nil })
 	for _, cl := range []*Client{host, peer} {
-		if cl.Map.Room("m64").Role != dungeon.RoleCombat || len(cl.Map.Room("m64").Spawns) != 0 {
+		if cl.Map.Room(finalID).Role != dungeon.RoleCombat || len(cl.Map.Room(finalID).Spawns) != 0 || cl.Map.Room(guardID).Role != dungeon.RoleCombat || len(cl.Map.Room(guardID).Spawns) != 0 {
 			t.Fatal("public boss")
 		}
 	}
@@ -331,7 +365,7 @@ func TestMazeQUIC(t *testing.T) {
 	control(func(p *party) {
 		w := p.world
 		hero := w.Players[host.PlayerID()]
-		hero.Position = w.Dungeon.Room("m64").Bounds.Center()
+		hero.Position = w.Dungeon.Room(guardID).Bounds.Center()
 		w.Step(config.FixedDelta)
 		k := w.Snapshot().King
 		if k == nil || w.Enemies[k.ID].HP != 1485 {
@@ -411,16 +445,112 @@ func TestMazeQUIC(t *testing.T) {
 	}
 	third = connect(protocol.Cleric)
 	waitSnapshot(t, third, func(s protocol.Snapshot) bool { return s.King != nil && s.King.Phase == 2 })
+	var dropped protocol.CryptKeyState
 	control(func(p *party) {
 		w := p.world
-		b := w.Enemies[roar.ID]
-		b.HP = 0
-		b.Dead = true
-		for range 3 {
-			w.Step(config.FixedDelta)
+		// Keep the other players away from the contact. The key must be a
+		// visible world drop before anyone touches it, not an automatic award.
+		for _, h := range w.Players {
+			h.InvulnerableUntil = w.Time + 60
 		}
-		if !w.Victory || w.Defeat || len(w.Enemies) != 1 || w.Snapshot().King != nil {
-			t.Fatal("end")
+		for _, cl := range []*Client{peer, third} {
+			h := w.Players[cl.PlayerID()]
+			h.Position = keyFarPosition(t, w, w.Dungeon.Room(guardID), w.Enemies[roar.ID].Position)
+			h.Input.Move = protocol.Vec2{}
+		}
+		finishMazeBossWithArrow(t, w, host.PlayerID(), roar.ID)
+		if w.Victory || w.Defeat || w.Snapshot().King != nil || w.Dungeon.Room(guardID).State != dungeon.RoomCleared {
+			t.Fatal("side boss incorrectly ended the run")
+		}
+		key := w.Snapshot().CryptKey
+		if key == nil || key.RoomID != guardID || key.Collected || key.DropTick == 0 || key.CollectTick != 0 || !w.Dungeon.CanOccupy(key.Position, config.PlayerRadius) {
+			t.Fatal("Morgrave did not drop one accessible uncollected key", key)
+		}
+		dropped = *key
+		if w.Dungeon.CampaignBossReady(w.Dungeon.Room(finalID)) || !w.Dungeon.Doors[finalKeyDoor].Blocked() {
+			t.Fatal("death alone opened final gate")
+		}
+		for _, door := range w.Dungeon.RoomDoors(w.Dungeon.Room(guardID)) {
+			if door.Blocked() {
+				t.Fatal("uncleared side gate", door.ID)
+			}
+		}
+		s.broadcastEvents(p)
+	})
+	for _, cl := range []*Client{host, peer, third} {
+		v := waitSnapshot(t, cl, func(v protocol.Snapshot) bool {
+			return !v.Victory && v.King == nil && v.Lich == nil && v.CryptKey != nil && slices.ContainsFunc(v.Rooms, func(r protocol.RoomState) bool { return r.ID == guardID && r.State == dungeon.RoomCleared })
+		})
+		if *v.CryptKey != dropped || !keyDoorSnapshot(t, v, finalKeyDoor).KeyLocked || !keyDoorSnapshot(t, v, finalKeyDoor).Closed {
+			t.Fatal("clients disagree on key/locked Lich gate", v.CryptKey)
+		}
+	}
+	// Reconnect while the drop is on the floor, then test access without
+	// pickup and collect it as the non-host guardian. Every player should
+	// receive the same persistent party key state.
+	peer.Close()
+	waitSnapshot(t, host, func(v protocol.Snapshot) bool { return len(v.Players) == 2 })
+	peer = connect(protocol.Guardian)
+	v := waitSnapshot(t, peer, func(v protocol.Snapshot) bool { return v.CryptKey != nil })
+	if *v.CryptKey != dropped {
+		t.Fatal("uncollected key reset on reconnect", v.CryptKey)
+	}
+	var collected protocol.CryptKeyState
+	control(func(p *party) {
+		w := p.world
+		w.Players[host.PlayerID()].Position = w.Dungeon.Room(finalID).Bounds.Center()
+		w.Step(config.FixedDelta)
+		if w.Snapshot().Lich != nil || w.Dungeon.Room(finalID).Visited || w.Snapshot().CryptKey.Collected {
+			t.Fatal("uncollected key allowed Lich entry")
+		}
+		h := w.Players[peer.PlayerID()]
+		h.Position, h.RoomID, h.Input.Move = dropped.Position, guardID, protocol.Vec2{}
+		w.Step(config.FixedDelta)
+		k := w.Snapshot().CryptKey
+		if k == nil || !k.Collected || k.DropTick != dropped.DropTick || k.CollectTick < k.DropTick || !w.Dungeon.CampaignBossReady(w.Dungeon.Room(finalID)) || w.Dungeon.Doors[finalKeyDoor].Blocked() {
+			t.Fatal("party pickup did not open the already cleared final approach", k)
+		}
+		collected = *k
+	})
+	for _, cl := range []*Client{host, peer, third} {
+		v := waitSnapshot(t, cl, func(v protocol.Snapshot) bool { return v.CryptKey != nil && v.CryptKey.Collected })
+		if *v.CryptKey != collected || keyDoorSnapshot(t, v, finalKeyDoor).KeyLocked || keyDoorSnapshot(t, v, finalKeyDoor).Closed {
+			t.Fatal("party pickup not replicated", v.CryptKey)
+		}
+	}
+	control(func(p *party) {
+		w := p.world
+		h := w.Players[host.PlayerID()]
+		h.Position = w.Dungeon.Room(altarID).Bounds.Center()
+		w.Step(config.FixedDelta)
+		snap := w.Snapshot()
+		if !slices.ContainsFunc(snap.Players, func(h protocol.PlayerState) bool {
+			return h.ID == host.PlayerID() && h.Awakening != nil && h.Awakening.Offer.Room == altarID
+		}) {
+			t.Fatal("guarded altar did not offer normal personal awakening")
+		}
+		h.Position = w.Dungeon.Room(guardID).Bounds.Center()
+		w.Step(config.FixedDelta)
+		if w.Snapshot().King != nil || w.Victory || w.Snapshot().CryptKey == nil || *w.Snapshot().CryptKey != collected {
+			t.Fatal("guard or key reset on backtrack")
+		}
+		h.Position = w.Dungeon.Room(finalID).Bounds.Center()
+		w.Step(config.FixedDelta)
+	})
+	for _, cl := range []*Client{host, peer, third} {
+		waitSnapshot(t, cl, func(s protocol.Snapshot) bool {
+			return !s.Victory && s.King == nil && s.Lich != nil && s.Lich.Phase == 1
+		})
+	}
+	control(func(p *party) {
+		w := p.world
+		l := w.Snapshot().Lich
+		if l == nil {
+			t.Fatal("no final lich")
+		}
+		finishMazeBossWithArrow(t, w, host.PlayerID(), l.ID)
+		if !w.Victory || w.Defeat || w.Snapshot().Lich != nil {
+			t.Fatal("Lich did not end run once")
 		}
 		s.broadcastEvents(p)
 	})
@@ -459,13 +589,81 @@ func TestMazeQUIC(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer fresh.Close()
-	initial := waitSnapshot(t, fresh, func(s protocol.Snapshot) bool { return len(s.Rooms) == 70 })
+	initial := waitSnapshot(t, fresh, func(s protocol.Snapshot) bool { return len(s.Rooms) == len(fresh.Map.Rooms) })
 	c := view.Discover(fresh.Map, initial, fresh.PlayerID())
-	if initial.Players[0].Relics != nil || initial.King != nil || len(initial.Enemies) != 0 || initial.Curse != (protocol.Curse{}) || initial.Players[0].Deal != (protocol.Deal{}) || len(initial.Thresholds) != 2 || initial.RunID == host.Run.RunID || fresh.Run.MapHash != host.Run.MapHash || len(c.Rooms) != 1 || len(c.Springs)+len(c.Links) != 0 {
+	if initial.Players[0].Relics != nil || initial.King != nil || initial.Lich != nil || initial.CryptKey != nil || len(initial.Enemies) != 0 || initial.Curse != (protocol.Curse{}) || initial.Players[0].Deal != (protocol.Deal{}) || len(initial.Thresholds) != 2 || initial.RunID == host.Run.RunID || fresh.Run.MapHash != host.Run.MapHash || len(c.Rooms) != 1 || len(c.Springs)+len(c.Links) != 0 {
 		t.Fatal("stale discoveries")
 	}
 }
 
+// Accelerate the HP grind without bypassing the actual final player attack,
+// projectile contact, kill handling, room reward or network victory event.
+func finishMazeBossWithArrow(t *testing.T, w *simulation.World, hero, boss protocol.EntityID) {
+	t.Helper()
+	h, b := w.Players[hero], w.Enemies[boss]
+	if b != nil && b.Kind == protocol.Lich {
+		if l := w.Snapshot().Lich; l != nil && l.Action == protocol.LichIntro {
+			revealLichFixture(t, w)
+			// Wait an ordinary stationary cast after the reveal pause;
+			// other tests intentionally finish a moving/active caster.
+			for range 600 {
+				l = w.Snapshot().Lich
+				if l != nil && (l.Action == protocol.LichGrasp || l.Action == protocol.LichVolley || l.Action == protocol.LichCurse) && l.End >= w.Tick+12 {
+					break
+				}
+				w.Step(config.FixedDelta)
+			}
+		}
+	}
+	if h.Class != protocol.Ranger || b == nil || b.Dead {
+		t.Fatal("bad finishing actor")
+	}
+	for n := 0; n < 180 && (w.Time < h.StunnedUntil || h.AttackCooldown > 0); n++ {
+		w.Step(config.FixedDelta)
+	}
+	distance := float32(2)
+	if b.Kind == protocol.Morgrave {
+		// Finish at range during an ordinary static window so the world
+		// drop can be observed before any hero's proximity pickup.
+		distance = 4
+		for range 600 {
+			k := w.Snapshot().King
+			if k != nil && (k.Action == protocol.Recover || k.Action == protocol.Roar || k.Action == protocol.Exposed) && k.End >= w.Tick+12 && w.Time >= h.StunnedUntil && h.AttackCooldown <= 0 {
+				break
+			}
+			w.Step(config.FixedDelta)
+		}
+		for id, peer := range w.Players {
+			if id != h.ID {
+				peer.Position = keyFarPosition(t, w, w.Dungeon.Room(b.RoomID), b.Position)
+				peer.Input.Move = protocol.Vec2{}
+			}
+		}
+	}
+	for _, dir := range []protocol.Vec2{{X: 1}, {X: -1}, {Y: 1}, {Y: -1}} {
+		pos := b.Position.Sub(dir.Mul(distance))
+		if !w.Dungeon.CanOccupy(pos, config.PlayerRadius) || !w.Dungeon.LineClear(pos, b.Position) {
+			continue
+		}
+		h.Position = pos
+		h.Aim = dir
+		h.Input.Aim = dir
+		h.Input.Move = protocol.Vec2{}
+		h.InputAge = 0
+		break
+	}
+	b.HP = 1
+	if err := w.ApplyAction(h.ID, protocol.Action{Kind: protocol.ActionAttack, Sequence: h.LastActionSequence + 1}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 30 && !b.Dead; i++ {
+		h.InputAge = 0
+		w.Step(config.FixedDelta)
+	}
+	if !b.Dead {
+		t.Fatal("the authoritative finisher never struck", b.Kind, b.Position, h.Position)
+	}
+}
 func checkMazeDealQUIC(t *testing.T, control func(func(*party)), host, peer *Client, connect func(protocol.ClassID) *Client, clearFight func(*dungeon.Room)) *Client {
 	control(func(p *party) {
 		w := p.world

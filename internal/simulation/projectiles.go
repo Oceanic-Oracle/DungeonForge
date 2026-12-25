@@ -15,7 +15,7 @@ func (w *World) spawnProjectile(kind protocol.ProjectileKind, owner protocol.Ent
 	// A close target can be between the hero and the bow or staff muzzle.
 	if player := w.Players[owner]; !hostile && player != nil {
 		for _, e := range w.Enemies {
-			if e.Dead || (e.Kind != protocol.BoneRat && e.Kind != protocol.ExplodingSkull) {
+			if e.Dead || (e.Kind != protocol.BoneRat && e.Kind != protocol.ExplodingSkull && e.Kind != protocol.LichPrison && e.Kind != protocol.LichAnchor) {
 				continue
 			}
 			reach := radius + e.Radius
@@ -79,8 +79,16 @@ func (w *World) advanceNet(p *Projectile, dt float32) {
 	}
 }
 
-func (w *World) updateProjectiles(dt float32) {
+func (w *World) updateProjectiles(dt float32, movement ...map[*Player]protocol.Vec2) {
+	var before map[*Player]protocol.Vec2
+	if len(movement) > 0 {
+		before = movement[0]
+	}
 	for id, p := range w.Projectiles {
+		if p.Kind == protocol.LichBolt && (w.lich == nil || w.lich.boss.Dead || p.OwnerID != w.lich.ID) {
+			delete(w.Projectiles, id)
+			continue
+		}
 		if p.Kind == protocol.Net {
 			if p.NetFlight <= 0 {
 				delete(w.Projectiles, id)
@@ -92,6 +100,12 @@ func (w *World) updateProjectiles(dt float32) {
 		p.Life -= dt
 		if p.Life <= 0 {
 			delete(w.Projectiles, id)
+			continue
+		}
+		if p.Kind == protocol.LichBolt {
+			if w.lichBoltStep(p, dt, before) {
+				delete(w.Projectiles, id)
+			}
 			continue
 		}
 		w.guideSpiritOrb(p)
@@ -110,6 +124,7 @@ func (w *World) updateProjectiles(dt float32) {
 				if player.Dead || !combat.SegmentCircle(p.Position, next, player.Position, p.Radius+.55) {
 					continue
 				}
+
 				w.enemyHitAlong(p.OwnerID, player, p.Damage*(1-player.bonus(protocol.Cloak)), p.Velocity)
 				hit = true
 				break
@@ -133,6 +148,12 @@ func (w *World) updateProjectiles(dt float32) {
 				// its tick origin so its normal step happens only once.
 				// A lethal hit stops the corpse at this contact instead.
 				origin := enemy.Position
+				lichMoving := contact.moving && w.lich != nil && enemy == w.lich.boss
+				var lichPhase int
+				var lichStart uint64
+				if lichMoving {
+					lichPhase, lichStart = w.lich.Phase, w.lich.Start
+				}
 				if contact.moving {
 					enemy.Position = contact.position
 				}
@@ -142,11 +163,20 @@ func (w *World) updateProjectiles(dt float32) {
 					for i := firstHitEffect; i < len(w.HitEffects); i++ {
 						if w.HitEffects[i].TargetID == enemy.ID {
 							w.HitEffects[i].BossLead = contact.lead
+							if lichMoving {
+								w.HitEffects[i].Boss = true
+							}
 						}
 					}
 				}
 				restore := func() {
 					if contact.moving && !enemy.Dead {
+						// A phase threshold reached during a moving Lich hit
+						// cancels the planned remainder at the true contact.
+						// The new spell's origin must not jump backwards.
+						if lichMoving && w.lich != nil && (w.lich.Phase != lichPhase || w.lich.Start != lichStart) {
+							return
+						}
 						enemy.Position = origin
 					}
 				}
@@ -292,6 +322,19 @@ func (w *World) firstContactAt(p *Projectile, end protocol.Vec2, dt float32) (*E
 					}
 				}
 				// Do not also hit the old centre after it moved away.
+				continue
+			}
+		}
+		if w.lich != nil && e == w.lich.boss {
+			if to, ok := w.lichMotionNext(); ok && to.Distance(e.Position) > .0001 {
+				t, shotAt, bossAt, hit := movingProjectileEntry(p.Position, end, e.Position, to, shotTill, 1, r)
+				if hit {
+					entry := d.Length() * t / shotTill
+					if entry <= best && (entry < best || first == nil || e.ID < first.ID) && w.Dungeon.LineClear(shotAt, bossAt) {
+						first, best = e, entry
+						contact = projectileContact{moving: true, position: bossAt, lead: 1 - t}
+					}
+				}
 				continue
 			}
 		}

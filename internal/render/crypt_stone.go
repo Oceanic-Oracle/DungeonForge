@@ -16,13 +16,18 @@ const (
 	oldGold   = 0x87663e
 )
 
-// Irregular chamfered flagstones. The dark bed under them remains visible
-// in the joints; all the stones in a room share one GPU mesh.
-func paving(bounds dungeon.Rect, variant int, seal bool) rl.Mesh {
-	var b sculpture
+// The original flagstone geometry is deliberately deterministic. The
+// Guardian stomp can re-use these exact chamfered tiles (same seed and
+// colors) instead of painting a circular marker over the stone floor.
+type cryptFlagstone struct {
+	center      point3
+	top, bottom [8]point3
+	tint        uint32
+}
+
+func eachCryptFlagstone(bounds dungeon.Rect, variant int, visit func(cryptFlagstone)) {
 	rng := rand.New(rand.NewSource(int64(variant + 41)))
 	width, depth := bounds.Max.X-bounds.Min.X, bounds.Max.Y-bounds.Min.Y
-	b.box(0x171719, v3(0, -.071, 0), width, .08, depth)
 	rows := int(math.Ceil(float64(depth) / .89))
 	dz := depth / float32(rows)
 	for row := 0; row < rows; row++ {
@@ -61,14 +66,25 @@ func paving(bounds dungeon.Rect, variant int, seal bool) rl.Mesh {
 				bottom[i] = rl.Vector3Add(center, v3(x, -.035, y))
 				top[i] = rl.Vector3Add(center, v3(x*.963, 0, y*.949))
 			}
-			for i := range top {
-				j := (i + 1) % 8
-				b.face(c, center, top[i], top[j])
-				b.quad(c-0x151515, bottom[i], bottom[j], top[j], top[i])
-			}
+			visit(cryptFlagstone{center: center, top: top, bottom: bottom, tint: c})
 			left = right
 		}
 	}
+}
+
+// Irregular chamfered flagstones. The dark bed under them remains visible
+// in the joints; all the stones in a room share one GPU mesh.
+func paving(bounds dungeon.Rect, variant int, seal bool) rl.Mesh {
+	var b sculpture
+	width, depth := bounds.Max.X-bounds.Min.X, bounds.Max.Y-bounds.Min.Y
+	b.box(0x171719, v3(0, -.071, 0), width, .08, depth)
+	eachCryptFlagstone(bounds, variant, func(tile cryptFlagstone) {
+		for i := range tile.top {
+			j := (i + 1) % len(tile.top)
+			b.face(tile.tint, tile.center, tile.top[i], tile.top[j])
+			b.quad(tile.tint-0x151515, tile.bottom[i], tile.bottom[j], tile.top[j], tile.top[i])
+		}
+	})
 	if seal && width > 6 {
 		// Inlaid chapter seals, with a different number of rays in each hall.
 		radius := min(width, depth) * .222

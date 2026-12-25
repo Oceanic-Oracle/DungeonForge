@@ -81,6 +81,13 @@ type Enemy struct {
 	former                    *Player // Stable identity across disconnect and reconnect.
 	consumed                  bool
 	spearHit                  map[*Player]bool
+	spearLast                 string
+	spearTarget               *Player
+	spearRecoverTick          uint64
+	spearMoveFrom             protocol.Vec2
+	spearMoveTick             uint64
+	spearFlankMate            protocol.EntityID
+	spearFlankSide            float32
 	coldHit                   map[*Player]bool
 	trait                     protocol.Trait
 	areas                     []protocol.TraitArea
@@ -132,6 +139,7 @@ type Enemy struct {
 }
 
 type Projectile struct {
+	lichVolley                               uint64 // Lich fan cast tick, one contact per hero per fan
 	guidedTarget                             *Player
 	directBasic                              bool
 	BurnCount                                int
@@ -161,15 +169,19 @@ type Trap struct {
 }
 
 type World struct {
-	practice     *trainingSession
-	participants map[*Player]bool
-	combatClears int
-	chests       []protocol.Chest
-	bloodRoom    protocol.RoomID
+	practice         *trainingSession
+	participants     map[*Player]bool
+	runPlayed        map[*Player]bool
+	completedClasses map[*Player]bool
+	combatClears     int
+	chests           []protocol.Chest
+	bloodRoom        protocol.RoomID
 
 	// Optional local telemetry for melee and projectile hits, after mitigation.
 	onEnemyHit  func(source protocol.EntityID, target protocol.EntityID, loss float32)
 	king        *kingFight
+	lich        *lichFight
+	cryptKey    *protocol.CryptKeyState
 	curse       protocol.Curse
 	Defeat      bool
 	Ghosts      map[protocol.EntityID]*Player
@@ -209,6 +221,7 @@ func NewWorldWithLayout(seed int64, layout dungeon.Layout) (*World, error) {
 }
 
 func newWorld(seed int64, d *dungeon.Dungeon) *World {
+	d.SetCampaignBossLocks()
 	if seed == 0 {
 		seed = 1
 	}
@@ -405,6 +418,8 @@ func (w *World) Step(dt float32) {
 	}
 	w.Tick++
 	w.Time = float32(w.Tick) * config.FixedDelta
+	w.advanceLichIntro()
+	w.enforceCampaignBossThresholds()
 	w.endSpiritVeils()
 	w.updateDashEffects()
 	w.updateHitEffects()
@@ -419,7 +434,29 @@ func (w *World) Step(dt float32) {
 			huntStart[p] = p.Position
 		}
 	}
+	// Sample only during the Lich encounter (wave and hostile bolt sweeps).
+	var lichMotionStart map[*Player]protocol.Vec2
+	if w.lich != nil {
+		lichMotionStart = make(map[*Player]protocol.Vec2, len(w.Players)+len(w.Ghosts))
+		for _, h := range w.targets() {
+			lichMotionStart[h] = h.Position
+		}
+	}
+	// Capture ordinary player movement only while a spear is committed.
+	var spearMotionStart map[*Player]protocol.Vec2
+	for _, e := range w.Enemies {
+		if e.Kind == protocol.Spearman && !e.Dead {
+			if _, active := config.SpearTiming(e.State); active > 0 {
+				spearMotionStart = make(map[*Player]protocol.Vec2, len(w.Players)+len(w.Ghosts))
+				for _, h := range w.targets() {
+					spearMotionStart[h] = h.Position
+				}
+				break
+			}
+		}
+	}
 	w.updatePlayers(dt)
+	w.collectCryptKey()
 	if w.practice != nil {
 		w.leaveYard()
 	}
@@ -441,19 +478,25 @@ func (w *World) Step(dt float32) {
 	w.updateSkills(dt)
 	w.updateEnemies(dt)
 	w.resolveEnemyCollisions()
-	w.updateProjectiles(dt)
+	w.updateProjectiles(dt, lichMotionStart)
 	w.updateTraps(dt)
 	// A lethal shot on the impact tick still cancels a pending bite or blast.
 	w.resolveSwarmAttacks()
 	w.resolveUndead()
-	w.resolveSpears()
+	w.resolveSpears(spearMotionStart)
 	w.resolveSpirits()
 	w.resolveTraits()
 	w.resolveRunes()
 	w.resolveKing(huntStart)
+	w.resolveLich(lichMotionStart)
 	// Resolve lethal hits from the whole tick before granting a room clear.
 	if w.king != nil && w.king.boss.Dead {
 		w.finishKing()
+		w.checkCombatEnd()
+		return
+	}
+	if w.lich != nil && w.lich.boss.Dead {
+		w.finishLich()
 		w.checkCombatEnd()
 		return
 	}
@@ -555,6 +598,9 @@ func (w *World) updatePlayers(dt float32) {
 // Walking and dash samples share the same threshold constraints.
 func (w *World) moveHero(from, delta protocol.Vec2) protocol.Vec2 {
 	pos := w.Dungeon.Move(from, delta, config.PlayerRadius)
+	if safe, blocked := w.Dungeon.CampaignBossCorrection(pos); blocked {
+		pos = safe
+	}
 	if door := w.Dungeon.RewardThreshold(pos); door != nil {
 		side := door.Inward.Perp()
 		half := door.Width/2 - config.PlayerRadius
@@ -580,7 +626,7 @@ func (w *World) updateRoomActivation() {
 		if p.Dead || room == nil || room.Visited || !w.clearOfDoors(p.Position, room) {
 			continue
 		}
-		if room.State == dungeon.RoomIdle && w.waitingForReward() {
+		if !w.Dungeon.CampaignBossReady(room) || room.State == dungeon.RoomIdle && w.waitingForReward() {
 			continue
 		}
 		if !w.gatherParty(room, p) {
@@ -590,6 +636,7 @@ func (w *World) updateRoomActivation() {
 			w.trainingRoom(p, room)
 		}
 		room.Visited = true
+		w.Dungeon.SetCampaignBossLocks()
 		if room.State == dungeon.RoomIdle {
 			w.startRoom(room)
 		} else {
@@ -673,6 +720,7 @@ func (w *World) startRoom(room *dungeon.Room) {
 		}
 	}
 	room.State = dungeon.RoomActive
+	w.Dungeon.SetCampaignBossLocks()
 	w.Dungeon.SetRoomDoors(room, true)
 	w.emit(protocol.Event{Kind: protocol.EventCombatStart, RoomID: room.ID, Text: "Combat started: " + room.Name})
 	w.wave = protocol.WaveState{}
@@ -729,6 +777,8 @@ func (w *World) spawnEnemy(room *dungeon.Room, spawn dungeon.Spawn) *Enemy {
 	w.Enemies[e.ID] = e
 	if e.Kind == protocol.Morgrave {
 		w.startKing(room, e)
+	} else if e.Kind == protocol.Lich {
+		w.startLich(room, e)
 	}
 	return e
 }
@@ -757,6 +807,8 @@ func (w *World) checkCombatEnd() {
 			continue
 		}
 		w.cureInfections(room.ID)
+		w.dropCryptKey(room)
+		finalParticipants := w.participants
 		w.rewardCombat(room)
 		room.State = dungeon.RoomCleared
 		if room.ID == w.curse.Room {
@@ -787,11 +839,12 @@ func (w *World) checkCombatEnd() {
 			}
 		}
 		w.emit(protocol.Event{Kind: protocol.EventCombatEnd, RoomID: room.ID, Text: "Room cleared. Cleric recovers up to 2 ordinary cells."})
-		if room.Role == dungeon.RoleFinal {
+		if room.Role == dungeon.RoleFinal || w.practice != nil && room.ID == "king" {
 			w.discoverFountain(room)
 			w.Victory = true
 			w.syncRewardLocks()
 			w.emit(protocol.Event{Kind: protocol.EventVictory, RoomID: room.ID, Text: "Dungeon completed — the party is victorious!"})
+			w.completeClassParticipants(room, finalParticipants)
 		}
 	}
 }
@@ -807,6 +860,9 @@ func (w *World) checkGroupWipe() {
 	}
 	if w.king != nil {
 		w.finishKing()
+	}
+	if w.lich != nil {
+		w.finishLich()
 	}
 	w.Defeat = true
 	w.emit(protocol.Event{Kind: protocol.EventDefeat, Text: "The entire party has fallen."})
@@ -845,7 +901,7 @@ func (w *World) Snapshot() protocol.Snapshot {
 		}
 	}
 	for _, a := range w.Areas {
-		if a.Skill == protocol.Cleave || a.Skill == protocol.Rain || a.Skill == protocol.Wave || a.Skill == protocol.Sanctuary {
+		if a.Skill == protocol.Cleave || a.Skill == protocol.Shout || a.Skill == protocol.Rain || a.Skill == protocol.Wave || a.Skill == protocol.Sanctuary {
 			a.Area.Owner = a.owner
 		}
 		s.Areas = append(s.Areas, a.Area)
@@ -866,8 +922,15 @@ func (w *World) Snapshot() protocol.Snapshot {
 		state.Deal = w.dealFor(p)
 		s.Players = append(s.Players, state)
 	}
+	if w.cryptKey != nil {
+		key := *w.cryptKey
+		s.CryptKey = &key
+	}
 	if w.king != nil {
 		s.King = w.king.snapshot()
+	}
+	if w.lich != nil {
+		s.Lich = w.lich.snapshot()
 	}
 	enemies := make([]*Enemy, 0, len(w.Enemies))
 	for _, e := range w.Enemies {
@@ -942,9 +1005,18 @@ func (w *World) Snapshot() protocol.Snapshot {
 			}
 			break
 		}
-		s.Rooms = append(s.Rooms, protocol.RoomState{Visited: room.Visited, ID: room.ID, Name: room.Name, State: room.State, EnemiesLeft: left})
+		var boss protocol.EnemyKind
+		if room.Visited {
+			for _, spawn := range room.Spawns {
+				if spawn.Kind == protocol.Morgrave || spawn.Kind == protocol.Lich {
+					boss = spawn.Kind
+					break
+				}
+			}
+		}
+		s.Rooms = append(s.Rooms, protocol.RoomState{Visited: room.Visited, ID: room.ID, Name: room.Name, State: room.State, EnemiesLeft: left, Boss: boss})
 		for _, door := range w.Dungeon.RoomDoors(room) {
-			s.Doors = append(s.Doors, protocol.DoorState{ID: door.ID, Position: door.Position, Width: door.Width, Closed: door.Blocked()})
+			s.Doors = append(s.Doors, protocol.DoorState{ID: door.ID, Position: door.Position, Width: door.Width, Closed: door.Blocked(), KeyLocked: w.Dungeon.VisibleKeySeal(door)})
 		}
 	}
 	for _, f := range w.Dungeon.Fountains {
@@ -1055,6 +1127,9 @@ func (w *World) damageEnemy(e *Enemy, damage float32, source protocol.EntityID) 
 	if !e.targetable() {
 		return
 	}
+	if e.Kind == protocol.Lich && w.lich != nil && w.lich.boss == e && w.lichShield() {
+		return
+	}
 	if attacker := w.Players[source]; attacker != nil && attacker.conditions.Active(protocol.Weakness, w.Tick) {
 		damage *= .75
 	}
@@ -1090,6 +1165,24 @@ func (w *World) damageEnemy(e *Enemy, damage float32, source protocol.EntityID) 
 	}
 	if e.Kind == protocol.Morgrave && !e.Dead && w.king != nil {
 		w.kingPhase()
+	}
+	if w.lich != nil {
+		switch e.Kind {
+		case protocol.SkeletonCleric:
+			w.lichWardDamage(e, before-e.HP)
+		case protocol.Lich:
+			if e == w.lich.boss && !e.Dead {
+				w.lichDamageBoss(before - e.HP)
+			}
+		case protocol.LichCrystal:
+			if e.Dead {
+				w.lichShield()
+			}
+		case protocol.LichPrison:
+			if e.Dead {
+				w.lichReleasePrison(e.ID)
+			}
+		}
 	}
 }
 

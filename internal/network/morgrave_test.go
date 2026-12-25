@@ -2,6 +2,7 @@ package network
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"dungeonforge/internal/config"
@@ -19,7 +20,8 @@ func TestMorgraveQUIC(t *testing.T) {
 	pause(host, func(room *party) {
 		w := room.world
 		for _, r := range w.Dungeon.Rooms {
-			if r.Role == dungeon.RoleFinal {
+			if slices.ContainsFunc(r.Spawns, func(x dungeon.Spawn) bool { return x.Kind == p.Morgrave }) {
+				prepareBossTestArena(t, w, r)
 				w.Players[host.PlayerID()].Position = r.Bounds.Center()
 				break
 			}
@@ -95,7 +97,8 @@ func TestMorgraveFractureQUIC(t *testing.T) {
 	pause(host, func(room *party) {
 		w := room.world
 		for _, r := range w.Dungeon.Rooms {
-			if r.Role == dungeon.RoleFinal {
+			if slices.ContainsFunc(r.Spawns, func(x dungeon.Spawn) bool { return x.Kind == p.Morgrave }) {
+				prepareBossTestArena(t, w, r)
 				w.Players[host.PlayerID()].Position = r.Bounds.Center()
 				break
 			}
@@ -138,7 +141,8 @@ func TestMorgraveExhaustionQUIC(t *testing.T) {
 	pause(host, func(room *party) {
 		w := room.world
 		for _, r := range w.Dungeon.Rooms {
-			if r.Role == dungeon.RoleFinal {
+			if slices.ContainsFunc(r.Spawns, func(x dungeon.Spawn) bool { return x.Kind == p.Morgrave }) {
+				prepareBossTestArena(t, w, r)
 				w.Players[host.PlayerID()].Position = r.Bounds.Center()
 				w.Players[peer.PlayerID()].Position = r.Bounds.Center().Add(p.Vec2{Y: 2})
 				break
@@ -215,7 +219,8 @@ func TestMorgraveLeapQUIC(t *testing.T) {
 	pause(host, func(room *party) {
 		w := room.world
 		for _, r := range w.Dungeon.Rooms {
-			if r.Role == dungeon.RoleFinal {
+			if slices.ContainsFunc(r.Spawns, func(x dungeon.Spawn) bool { return x.Kind == p.Morgrave }) {
+				prepareBossTestArena(t, w, r)
 				w.Players[host.PlayerID()].Position = r.Bounds.Center()
 				w.Players[peer.PlayerID()].Position = r.Bounds.Center().Add(p.Vec2{Y: 2})
 				break
@@ -289,7 +294,8 @@ func TestMorgraveBashQUIC(t *testing.T) {
 	pause(host, func(room *party) {
 		w := room.world
 		for _, r := range w.Dungeon.Rooms {
-			if r.Role == dungeon.RoleFinal {
+			if slices.ContainsFunc(r.Spawns, func(x dungeon.Spawn) bool { return x.Kind == p.Morgrave }) {
+				prepareBossTestArena(t, w, r)
 				w.Players[host.PlayerID()].Position = r.Bounds.Center().Add(p.Vec2{Y: 3})
 				w.Players[peer.PlayerID()].Position = r.Bounds.Center().Add(p.Vec2{Y: 4})
 				break

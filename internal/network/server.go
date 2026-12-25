@@ -2,8 +2,10 @@ package network
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"log"
+	"net"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -59,6 +61,8 @@ type Server struct {
 	membership                       map[protocol.EntityID]*party
 	nextLobby                        protocol.EntityID
 	listener                         *quic.Listener
+	discoveryIdentity                discoveryID
+	discovery                        *discoveryResponder
 	commands                         chan command
 	clients                          map[protocol.EntityID]*serverClient
 	mu                               sync.RWMutex
@@ -125,6 +129,11 @@ func (s *Server) Addr() string {
 }
 
 func (s *Server) Listen() error {
+	if s.discoveryIdentity == (discoveryID{}) {
+		if _, err := rand.Read(s.discoveryIdentity[:]); err != nil {
+			return err
+		}
+	}
 	tlsConfig, err := serverTLSConfig()
 	if err != nil {
 		return err
@@ -134,6 +143,33 @@ func (s *Server) Listen() error {
 		return err
 	}
 	s.listener = listener
+	// Advertising is best effort, and only on a real LAN-capable bind.
+	// Explicit loopback/private test servers still work normally without
+	// occupying an unrelated discovery slot. Wildcard binds support the
+	// host's current VPN/LAN adapters; a custom IPv4 bind is limited to it.
+	if addr, ok := listener.Addr().(*net.UDPAddr); ok && (addr.IP.IsUnspecified() || eligibleDiscoveryIP(addr.IP)) {
+		var gameIP net.IP
+		links := discoveryLinks
+		if !addr.IP.IsUnspecified() {
+			gameIP = addr.IP.To4()
+			links = func() []discoveryLink {
+				var out []discoveryLink
+				for _, link := range discoveryLinks() {
+					if link.ip.Equal(gameIP) {
+						out = append(out, link)
+					}
+				}
+				return out
+			}
+		}
+		// Always receive on wildcard: several kernels do not deliver a
+		// broadcast to a socket bound to a specific unicast adapter IP.
+		if responder, e := startDiscoveryResponder(net.IPv4zero, defaultDiscoveryPorts(), addr.Port, s.discoveryIdentity, links, gameIP); e == nil {
+			s.discovery = responder
+		} else {
+			log.Printf("LAN discovery unavailable: %v (direct connection still works)", e)
+		}
+	}
 	return nil
 }
 
@@ -148,6 +184,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	s.cancel = cancel
 	s.mu.Unlock()
 	defer cancel()
+	defer s.discovery.Close()
 	go s.acceptLoop(ctx)
 	ticker := time.NewTicker(time.Second / protocol.TickRate)
 	defer ticker.Stop()
@@ -189,6 +226,7 @@ func (s *Server) Close() {
 	if s.listener != nil {
 		_ = s.listener.Close()
 	}
+	s.discovery.Close()
 	s.closeAll()
 }
 
@@ -431,6 +469,12 @@ func (s *Server) forgetClient(id protocol.EntityID) {
 
 func (s *Server) broadcastEvents(p *party) {
 	for _, event := range p.world.DrainEvents() {
+		if event.Kind == protocol.EventClassCompleted {
+			if event.TargetID == 0 || event.TargetID != event.PlayerID || event.CompletedClass == "" || p.completedClass(event.TargetID) != event.CompletedClass {
+				continue
+			}
+			event.RunID = p.meta.RunID
+		}
 		if event.TargetID != 0 {
 			s.sendTo(event.TargetID, protocol.Message{RunID: p.meta.RunID, Kind: protocol.MessageEvent, Event: &event})
 		} else {
@@ -458,6 +502,7 @@ func (s *Server) broadcastSnapshot(p *party) {
 			continue
 		}
 		personal := personalSnapshot(snapshot, id)
+		personal.CompletedClass = p.completedClass(id)
 		packets, err := protocol.EncodeSnapshotPackets(personal)
 		if err != nil {
 			continue
@@ -538,6 +583,9 @@ func (s *Server) closeAll() {
 
 func (s *Server) String() string { return fmt.Sprintf("DungeonForge server %s", s.Addr()) }
 func personalSnapshot(s protocol.Snapshot, id protocol.EntityID) protocol.Snapshot {
+	// Completion is filled only from the actual party/player evidence after
+	// this generic copy, never forwarded from an existing personal packet.
+	s.CompletedClass = ""
 	s.Players = append([]protocol.PlayerState(nil), s.Players...)
 	for i, p := range s.Players {
 		if p.ID != id {

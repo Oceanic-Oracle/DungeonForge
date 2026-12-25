@@ -18,6 +18,7 @@ var (
 
 type cryptWorld struct {
 	floors                                                 map[dungeon.Rect]rl.Mesh
+	plainFloors                                            map[dungeon.Rect]bool
 	wall, fire, standard, tomb, debris, font, cage, throne rl.Mesh
 }
 
@@ -31,8 +32,11 @@ func (w *cryptWorld) replaceFloors(d *dungeon.Dungeon) {
 		releaseSculpture(m)
 	}
 	clear(w.floors)
+	w.plainFloors = make(map[dungeon.Rect]bool)
 	for i, r := range d.AllRooms() {
-		w.floors[r.Bounds] = paving(r.Bounds, i, r.Role != dungeon.RoleAltar)
+		plain := r.Role == dungeon.RoleAltar || dungeon.BossArenaTheme(r) != "" || r.ID == "spears"
+		w.floors[r.Bounds] = paving(r.Bounds, i, !plain)
+		w.plainFloors[r.Bounds] = plain
 	}
 	for _, c := range d.Corridors {
 		w.floors[c] = paving(c, 0, true)
@@ -51,6 +55,23 @@ func (s *StylizedScene) prop(m rl.Mesh, p point3, angle float32) {
 }
 
 func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
+	// Once the final caster is discovered, remove the ornamental floor
+	// medallion. It resembles a spell radius and competes with real runes.
+	// Don't identify an undiscovered campaign room by its hidden spawn.
+	for _, state := range snapshot.Rooms {
+		if !state.Visited || state.Boss != protocol.Lich {
+			continue
+		}
+		for i, room := range s.dungeon.AllRooms() {
+			if room.ID != state.ID || s.world.plainFloors[room.Bounds] {
+				continue
+			}
+			releaseSculpture(s.world.floors[room.Bounds])
+			s.world.floors[room.Bounds] = paving(room.Bounds, i, false)
+			s.world.plainFloors[room.Bounds] = true
+			break
+		}
+	}
 	if !s.shadowPass {
 		s.setInt("useNormalMap", 0)
 		s.setFloat("specularStrength", .26)
@@ -96,6 +117,8 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 			s.prop(s.world.tomb, worldPosition(p.Position, 0), p.Yaw)
 		case dungeon.Throne:
 			s.prop(s.world.throne, worldPosition(p.Position, 0), p.Yaw)
+		case dungeon.SoulObelisk, dungeon.KnightMemorial:
+			s.prop(s.gates.themeProp(p.Kind), worldPosition(p.Position, 0), p.Yaw)
 		}
 	}
 	for i, c := range s.dungeon.Corridors {
@@ -110,9 +133,14 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 		if !s.exploration.gates[d.ID] || !s.visible(d.Position, 4, target) {
 			continue
 		}
-		s.drawSculpture(s.gates.arch, modelTransform(worldPosition(d.Position, 0), v3(d.Width/4, 1, 1), gateArchYaw(s.dungeon, d)), rl.White)
-		for _, transform := range gateTransforms(s.dungeon, d, s.gates.motion[d.ID].angle) {
-			s.drawSculpture(s.gates.leaf, transform, rl.White)
+		transform := modelTransform(worldPosition(d.Position, 0), v3(d.Width/4, 1, 1), gateArchYaw(s.dungeon, d))
+		s.drawSculpture(s.gates.arch, transform, rl.White)
+		theme := s.dungeon.DoorTheme(d.ID)
+		if theme != "" {
+			s.drawSculpture(s.gates.themeArch(theme), transform, rl.White)
+		}
+		for _, leaf := range gateTransforms(s.dungeon, d, s.gates.motion[d.ID].angle) {
+			s.drawSculpture(s.gates.themeLeaf(theme), leaf, rl.White)
 		}
 	}
 	for _, torch := range s.torches {
