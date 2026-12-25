@@ -23,6 +23,10 @@ var (
 )
 
 type Renderer struct {
+	disableShadows     bool
+	fracture           kingFractureFX
+	landing            kingLandingFX
+	kingWake           kingWakeFX
 	outline            wardOutline
 	flames             flameBatch
 	HideInteraction    bool
@@ -81,7 +85,7 @@ func New(options ...Options) *Renderer {
 	if settings.AssetRoot == "" {
 		settings.AssetRoot = "assets/stylized"
 	}
-	r := &Renderer{DialogDim: .38, traps: [2]rl.Mesh{runeTrap(false), runeTrap(true)}, geometry: NewPrimitiveGeometry(), mode: mode, debug: settings.Debug, dungeon: &dungeon.Dungeon{}, interpolation: view.NewInterpolator(), distance: 19, attackStarted: make(map[protocol.EntityID]time.Time), playerAttackStarted: make(map[protocol.EntityID]time.Time)}
+	r := &Renderer{disableShadows: settings.DisableShadows, DialogDim: .38, traps: [2]rl.Mesh{runeTrap(false), runeTrap(true)}, geometry: NewPrimitiveGeometry(), mode: mode, debug: settings.Debug, dungeon: &dungeon.Dungeon{}, interpolation: view.NewInterpolator(), distance: 19, attackStarted: make(map[protocol.EntityID]time.Time), playerAttackStarted: make(map[protocol.EntityID]time.Time)}
 	r.remains = [2][3]rl.Mesh{makeRemains(true), makeRemains(false)}
 	r.flames.init()
 	r.chest = makeChest()
@@ -91,11 +95,13 @@ func New(options ...Options) *Renderer {
 	if mode == ModeStylized {
 		r.distance = 15
 		r.camera.Fovy = 43
-		r.stylized = NewStylizedScene(r.dungeon, settings.AssetRoot, &r.gates)
+		r.stylized = newStylizedScene(r.dungeon, settings.AssetRoot, &r.gates, r.disableShadows)
 	}
 	return r
 }
 func (r *Renderer) Close() {
+	r.kingWake.close()
+	r.fracture.close()
 	r.deal.close()
 	for _, kit := range r.remains {
 		for _, m := range kit {
@@ -235,7 +241,7 @@ func (r *Renderer) ToggleMode(assetRoot string) Mode {
 		r.parked3D = nil
 	}
 	if r.parked3D == nil {
-		r.stylized = NewStylizedScene(r.dungeon, assetRoot, &r.gates)
+		r.stylized = newStylizedScene(r.dungeon, assetRoot, &r.gates, r.disableShadows)
 	} else {
 		r.stylized, r.parked3D = r.parked3D, nil
 		clear(r.stylized.actorPoses)
@@ -380,6 +386,8 @@ func rewardScene(snapshot protocol.Snapshot, localID protocol.EntityID) (protoco
 }
 
 func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, aim protocol.Vec2, messages []string, overlay func(), status string) {
+	snapshot = r.interpolation.KingStunPresentation(snapshot)
+	snapshot = r.interpolation.KingWeaponPresentation(snapshot)
 	snapshot, local, choosing := rewardScene(snapshot, localID)
 	r.deal.observe(snapshot, local)
 	cards := choosing && !r.HideRunDialogs && (r.reward.token != local.Offer.Token || r.reward.choice == 0)
@@ -388,7 +396,11 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	if r.melee.loaded {
 		offset := rl.Vector3Subtract(r.camera.Position, r.camera.Target)
 		right := protocol.Vec2{X: offset.Z, Y: -offset.X}.Normalize()
-		r.melee.timeline.observe(snapshot, local.Position, right, r.melee.play)
+		audioFrame := snapshot
+		if _, room, ok := view.KingArena(snapshot); ok && room == local.RoomID && snapshot.SwarmTick > 0 {
+			audioFrame = morgraveClock(snapshot)
+		}
+		r.melee.timeline.observe(audioFrame, local.Position, right, r.melee.play)
 	}
 	snapshot = r.effects.prepareSwords(snapshot)
 	r.effects.update(snapshot)
@@ -449,7 +461,7 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	r.drawSkills(snapshot)
 	r.drawWards(snapshot, local.Position)
 	r.fires(snapshot)
-	r.drawKingZones(snapshot)
+	r.drawKingEffects(snapshot)
 	r.drawHitEffects3D(snapshot)
 	if r.stylized != nil {
 		r.stylized.DrawHitAccents(snapshot)
@@ -610,6 +622,10 @@ func (r *Renderer) roomWalls(room *dungeon.Room) {
 }
 func (r *Renderer) drawTelegraphs(snapshot protocol.Snapshot) {
 	for _, enemy := range snapshot.Enemies {
+		// His pounce shares a state name with other enemies, but has no floor arrow.
+		if enemy.Kind == protocol.Morgrave {
+			continue
+		}
 		if enemy.Kind == protocol.Spirit {
 			drawSpiritArea(enemy, swarmTime(snapshot))
 		}

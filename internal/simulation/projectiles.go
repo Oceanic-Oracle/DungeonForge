@@ -116,7 +116,7 @@ func (w *World) updateProjectiles(dt float32) {
 			}
 		} else {
 			for {
-				enemy := w.firstContact(p, next)
+				enemy, contact := w.firstContactAt(p, next, dt)
 				if enemy == nil {
 					break
 				}
@@ -128,13 +128,35 @@ func (w *World) updateProjectiles(dt float32) {
 					}
 					damage = basicDamage(enemy, damage, bonus, p.fang, p.tip)
 				}
+				// Evaluate a fast boss at the actual same-time contact
+				// for damage feedback and on-hit effects, then restore
+				// its tick origin so its normal step happens only once.
+				// A lethal hit stops the corpse at this contact instead.
+				origin := enemy.Position
+				if contact.moving {
+					enemy.Position = contact.position
+				}
+				firstHitEffect := len(w.HitEffects)
 				w.damageEnemy(enemy, damage, p.OwnerID)
+				if contact.moving {
+					for i := firstHitEffect; i < len(w.HitEffects); i++ {
+						if w.HitEffects[i].TargetID == enemy.ID {
+							w.HitEffects[i].BossLead = contact.lead
+						}
+					}
+				}
+				restore := func() {
+					if contact.moving && !enemy.Dead {
+						enemy.Position = origin
+					}
+				}
 				if p.BasicBolt {
 					w.boltHit(w.Players[p.OwnerID], enemy)
 				}
 				if owner := w.Players[p.OwnerID]; p.Pierce && p.FirstHit == nil && owner != nil && !owner.Dead {
 					p.FirstHit = enemy
 					p.Damage *= config.PierceDamage
+					restore()
 					continue
 				}
 				switch p.Kind {
@@ -161,6 +183,7 @@ func (w *World) updateProjectiles(dt float32) {
 				case protocol.FireBolt:
 					w.ignite(p, enemy)
 				}
+				restore()
 				hit = true
 				break
 			}
@@ -203,18 +226,76 @@ func (w *World) clipSegment(start, end protocol.Vec2) protocol.Vec2 {
 	return lo
 }
 
-// Compare circle entry distances, including overlapping targets at the muzzle.
+// Moving-target hit metadata is only needed for Morgrave. Ordinary
+// enemies keep their established static-circle test and hit order.
+type projectileContact struct {
+	moving   bool
+	position protocol.Vec2
+	lead     float32
+}
+
+// Projectiles and the boss may each reach a wall partway through a tick.
+// Intersect only the time interval where the projectile actually exists;
+// split the relative segment at the instant the boss stops moving.
+func movingProjectileEntry(a, b, c, d protocol.Vec2, shotTill, bossTill, r float32) (float32, protocol.Vec2, protocol.Vec2, bool) {
+	if shotTill <= 0 || bossTill <= 0 {
+		return 0, protocol.Vec2{}, protocol.Vec2{}, false
+	}
+	shotAt := func(t float32) protocol.Vec2 { return a.Add(b.Sub(a).Mul(t / shotTill)) }
+	bossAt := func(t float32) protocol.Vec2 { return c.Add(d.Sub(c).Mul(min(float32(1), t/bossTill))) }
+	t0, t1 := float32(0), min(shotTill, bossTill)
+	for {
+		if u, hit := movingCircleEntry(shotAt(t0), shotAt(t1), bossAt(t0), bossAt(t1), r); hit {
+			t := t0 + (t1-t0)*u
+			return t, shotAt(t), bossAt(t), true
+		}
+		if t1 >= shotTill {
+			break
+		}
+		t0, t1 = t1, shotTill
+	}
+	return 0, protocol.Vec2{}, protocol.Vec2{}, false
+}
+
+// Keep the original convenience method for existing callers/tests.
 func (w *World) firstContact(p *Projectile, end protocol.Vec2) *Enemy {
+	e, _ := w.firstContactAt(p, end, config.FixedDelta)
+	return e
+}
+
+// Compare circle entry distances, including overlapping targets at the
+// muzzle. A locked Morgrave lane uses *relative* entry distances rather
+// than treating its pre-tick position as unchanged for a fast arrow.
+func (w *World) firstContactAt(p *Projectile, end protocol.Vec2, dt float32) (*Enemy, projectileContact) {
 	d := end.Sub(p.Position)
 	dir := d.Normalize()
 	best := d.Length()
+	shotTill := float32(1)
+	if whole := p.Velocity.Length() * dt; whole > .0001 {
+		shotTill = min(float32(1), d.Length()/whole)
+	}
 	var first *Enemy
+	var contact projectileContact
 	for _, e := range w.Enemies {
 		if !e.targetable() || e == p.FirstHit {
 			continue
 		}
-		offset := e.Position.Sub(p.Position)
 		r := p.Radius + e.Radius
+		if w.king != nil && e == w.king.boss {
+			if to, until := w.kingMotionNext(); until > .0001 && to.Distance(e.Position) > .0001 {
+				t, shotAt, bossAt, hit := movingProjectileEntry(p.Position, end, e.Position, to, shotTill, until, r)
+				if hit {
+					entry := d.Length() * t / shotTill
+					if entry <= best && (entry < best || first == nil || e.ID < first.ID) && w.Dungeon.LineClear(shotAt, bossAt) {
+						first, best = e, entry
+						contact = projectileContact{moving: true, position: bossAt, lead: 1 - t}
+					}
+				}
+				// Do not also hit the old centre after it moved away.
+				continue
+			}
+		}
+		offset := e.Position.Sub(p.Position)
 		along := offset.Dot(dir)
 		across := offset.Dot(dir.Perp())
 		if across*across > r*r || (along <= 0 && offset.Dot(offset) > r*r) {
@@ -226,9 +307,10 @@ func (w *World) firstContact(p *Projectile, end protocol.Vec2) *Enemy {
 		}
 		if w.Dungeon.LineClear(p.Position.Add(dir.Mul(entry)), e.Position) {
 			first, best = e, entry
+			contact = projectileContact{}
 		}
 	}
-	return first
+	return first, contact
 }
 
 func (w *World) updateTraps(dt float32) {

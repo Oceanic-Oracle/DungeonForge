@@ -89,8 +89,13 @@ func (w *World) updateEnemies(dt float32) {
 }
 
 func (w *World) selectTarget(e *Enemy) *Player {
+	// An active Morgrave encounter owns one arena. Apply that bound at
+	// every selection path, including a cached target, taunt, and decoys.
+	eligible := func(h *Player) bool {
+		return h != nil && !h.Dead && (e.Kind != protocol.Morgrave || h.RoomID == e.RoomID)
+	}
 	if e.TauntUntil > w.Time {
-		if p := w.Players[e.Taunter]; p != nil && !p.Dead {
+		if p := w.Players[e.Taunter]; eligible(p) {
 			e.TargetID = p.ID
 			return p
 		}
@@ -99,7 +104,7 @@ func (w *World) selectTarget(e *Enemy) *Player {
 	var lure *Player
 	closest := float32(config.DecoyRange)
 	for _, g := range w.Ghosts {
-		if !g.Decoy || g.Dead || g.Expires <= w.Time {
+		if !g.Decoy || !eligible(g) || g.Expires <= w.Time {
 			continue
 		}
 		d := e.Position.Distance(g.Position)
@@ -116,14 +121,14 @@ func (w *World) selectTarget(e *Enemy) *Player {
 	if current == nil {
 		current = w.Ghosts[e.TargetID]
 	}
-	if e.TargetCooldown > 0 && current != nil && !current.Dead && !current.Decoy {
+	if e.TargetCooldown > 0 && eligible(current) && !current.Decoy {
 		return current
 	}
 	e.TargetCooldown = .55
 	var selected *Player
 	best := float32(-1000000)
 	for _, p := range w.targets() {
-		if p.Dead || p.Decoy {
+		if !eligible(p) || p.Decoy {
 			continue
 		}
 		distance := e.Position.Distance(p.Position)

@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 38
+	Version       = 43
 	TickRate      = 30
 	SnapshotEvery = 2
 )
@@ -371,6 +371,10 @@ type DashEffect struct {
 }
 
 type HitEffect struct {
+	BossAction KingAction `json:",omitempty"` // move that caused a Morgrave hit
+	BossPush   Vec2       `json:",omitempty"` // actual wall-clipped bash displacement from Position
+	Boss       bool       `json:",omitempty"` // authoritative Morgrave contact; align presentation to buffered body clock
+	BossLead   float32    `json:",omitempty"` // contact occurred this fraction of a tick before Tick
 	// Incoming points along the blow, from source to player. Zero for
 	// periodic damage or a hit with no well-defined direction.
 	Incoming     Vec2
@@ -420,8 +424,15 @@ type Threshold struct {
 type KingAction string
 
 const (
-	Approach  KingAction = "approach"
-	Sweep     KingAction = "sweep"
+	Approach KingAction = "approach"
+	Sweep    KingAction = "sweep"
+	// KingHew now fractures a fan of floor. Pounce identifies one long locked
+	// shuttle leg; two consecutive Pounces are distinct when their Start changes.
+	KingHew   KingAction = "king_hew"
+	KingBash  KingAction = "king_bash"
+	HuntMark  KingAction = "hunt_mark"
+	Pounce    KingAction = "pounce"
+	KingLeap  KingAction = "king_leap"
 	Shockwave KingAction = "shockwave"
 	Roar      KingAction = "roar"
 	Hook      KingAction = "hook"
@@ -437,7 +448,34 @@ type KingWave struct {
 	Origin, Direction Vec2
 	Length, Distance  float32
 }
+
+// Ground geometry is anchored at the original slam even after the boss leaves.
+type KingFracture struct {
+	Origin, Direction Vec2
+	Contact           uint64
+}
+
+// Exact pose at the one-time interruption; cleared when the roar ends.
+type KingInterrupted struct {
+	Action, LastAction  KingAction
+	Start, End, Contact uint64
+	SwingSide           int8
+}
+
+// Ground contact of the leap, retained independently of the current lane.
+type KingImpact struct {
+	Origin, Direction Vec2
+	Contact           uint64
+}
+
 type KingState struct {
+	LeapImpact          *KingImpact      `json:",omitempty"`
+	Interrupted         *KingInterrupted `json:",omitempty"`
+	SwingSide           int8             `json:",omitempty"` // signed chirality, kept through the cut's follow-through
+	Fracture            *KingFracture    `json:",omitempty"`
+	RunOrigin           Vec2
+	RunLength           float32 `json:",omitempty"` // whole locked leg; Length counts down
+	Pass                uint32  `json:",omitempty"` // one-based shuttle leg, independent of snapshot cadence
 	LastAction          KingAction
 	Contact, PhaseStart uint64
 	ID, Altar           EntityID

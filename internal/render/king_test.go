@@ -11,10 +11,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
+
 	"testing"
 )
 
+// Seeded maze entry (not the training shortcut): capture both live phases,
+// simultaneous party visibility, and the post-victory animation. Discovery is
+// event-driven, so changing a provisional windup does not relabel old frames.
 func TestKingFrames(t *testing.T) {
 	if os.Getenv("DUNGEONFORGE_RENDER_TEST") != "1" {
 		t.Skip("requires OpenGL")
@@ -25,23 +28,19 @@ func TestKingFrames(t *testing.T) {
 	rl.InitWindow(1280, 720, "Morgrave")
 	defer rl.CloseWindow()
 	defer LoadUIFont()()
-	dir := os.Getenv("DUNGEONFORGE_SCREENSHOTS")
-	if dir != "" {
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for pass, size := range [][2]int{{1280, 720}, {800, 540}, {1280, 720}} {
-		waveRun := pass == 2
+	defer SetLanguage("en")
+	for _, size := range [][2]int{{1280, 720}, {800, 540}} {
 		rl.SetWindowSize(size[0], size[1])
-		SetLanguage("ru")
-		if size[0] == 800 {
+		rl.PollInputEvents()
+		if size[0] == 1280 {
+			SetLanguage("ru")
+		} else {
 			SetLanguage("en")
 		}
 		r := New()
 		tex := r.stylized.materials[materialRoyal]
 		if m := tex.GetMap(rl.MapDiffuse).Texture; m.Width != 512 || m.Height != 256 {
-			t.Fatal("missing king/patina.png", r.stylized.root)
+			t.Fatal("missing king/patina.png")
 		}
 		g, err := dungeon.GenerateMaze(15)
 		if err != nil {
@@ -56,230 +55,75 @@ func TestKingFrames(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		d := w.Dungeon
-		m, err := d.Public().Install()
+		d, err := w.Dungeon.Public().Install()
 		if err != nil {
 			t.Fatal(err)
 		}
-		r.InstallMap(1, m)
-		r.Run.Mode = "maze"
-		r.Run.Seed = 15
-		var room *dungeon.Room
-		for _, v := range d.Rooms {
-			if v.Role == dungeon.RoleFinal {
-				room = v
+		r.InstallMap(1, d)
+		r.Run.Mode, r.Run.Seed = "maze", 15
+		var final *dungeon.Room
+		for _, room := range w.Dungeon.Rooms {
+			if room.Role == dungeon.RoleFinal {
+				final = room
+				break
 			}
 		}
-		edge := d.Neighbors(room.ID)[0]
-		d.Room(edge.To).Visited = true
-		gate := d.Opening(edge)
-		p := w.Players[1]
-		p.RoomID = ""
-		p.Position = gate.Position.Sub(gate.Inward.Mul(2.6))
-		var reel []kingShot
-		viewer := protocol.EntityID(1)
-		angle := float32(0)
-		frame := func(stage string) {
-			s := w.Snapshot()
+		if final == nil {
+			t.Fatal("no final arena")
+		}
+		h := w.Players[1]
+		h.Position = final.Bounds.Center().Add(protocol.Vec2{Y: 6})
+		out := map[string]bool{}
+		frame := func(name string, s protocol.Snapshot) {
 			s.RunID = 1
-			if strings.HasPrefix(stage, "III-") || stage == "victory" || strings.HasPrefix(stage, "death-t") {
-				reel = append(reel, kingShot{s.Tick, stage})
-			}
-			if stage == "ritual-effects" {
-				pos, _ := activeAltar(s)
-				s.Areas = []protocol.Area{{Owner: 1, Skill: protocol.Rain, Center: pos, CastTick: s.Tick - 75, VolleyCount: 8, Until: float32(s.Tick+45) / 30, Radius: 3.5, StrongFinal: true}}
-				for i, h := range s.Players {
-					if h.ID == 2 {
-						s.Players[i].AvatarStart = s.Tick - 25
-						s.Players[i].AvatarUntil = float32(s.Tick+65) / 30
-					}
-				}
-			}
-			if strings.HasPrefix(stage, "turn-") {
-				a := float32(s.Tick-16) * .14
-				s.King.Direction = protocol.Vec2{X: kingSin(a), Y: kingCos(a)}
-				for i, e := range s.Enemies {
-					if e.ID == s.King.ID {
-						s.Enemies[i].Velocity = s.King.Direction.Mul(config.KingSpeed)
-					}
-				}
-			}
 			for range 2 {
-				r.UpdateCamera(s, viewer, 1)
-				if angle != 0 {
-					offset := rl.Vector3Subtract(r.camera.Position, r.camera.Target)
-					r.camera.Position = rl.Vector3Add(r.camera.Target, rl.Vector3Transform(offset, rl.MatrixRotateY(angle)))
-				}
-				if strings.HasPrefix(stage, "wall") {
-					v := s.King.Wave
-					q := worldPosition(v.Origin.Add(v.Direction.Mul(v.Distance)), 0)
-					r.camera.Position = rl.Vector3Add(q, v3(-v.Direction.X*10, 13, -v.Direction.Y*10))
-					r.camera.Target = q
-				}
-				if pos, ok := activeAltar(s); ok {
-					body, clock := altarRects(pos, r.camera)
-					clock = ritualClock(s, r.camera, body, clock)
-					if !altarVisible(body, clock) {
-						t.Errorf("%v %v %v viewer %d body %v time %v panel %v", size, r.Mode(), stage, viewer, body, clock, abilityPanel())
-					}
-					for _, h := range s.Players {
-						pt := rl.GetWorldToScreen(worldPosition(h.Position, 1), r.camera)
-						if rl.CheckCollisionPointRec(pt, abilityPanel()) {
-							t.Errorf("%v %s viewer %d hero %d behind bar %v", size, stage, viewer, h.ID, pt)
-						}
-					}
-				}
-				r.Draw(s, viewer, room.Bounds.Center(), nil, func() {
-					if dir == "" {
-						return
-					}
-					rl.DrawRenderBatchActive()
-					im := captureFramebuffer()
-					defer rl.UnloadImage(im)
-					path := filepath.Join(dir, fmt.Sprintf("king-%d-%s-%s.png", size[0], stage, r.Mode()))
-					if im.Width != int32(size[0]) || im.Height != int32(size[1]) || !rl.ExportImage(*im, path) {
-						t.Error(path, im.Width, im.Height)
-					}
-				}, "")
+				r.UpdateCamera(s, 1, 1)
+				r.Draw(s, 1, h.Position, nil, func() { captureMenuSize(t, fmt.Sprintf("maze-%d-%s-%s", size[0], name, r.Mode()), size[0], size[1]) }, "")
 				r.ToggleMode("")
 			}
+			out[name] = true
 		}
-		frame("before")
-		p.Position = room.Bounds.Center().Sub(gate.Inward.Mul(2))
-		step := func(n int) {
-			for range n {
-				w.Step(config.FixedDelta)
-			}
-		}
-		step(1)
-		b := w.Enemies[w.Snapshot().King.ID]
-		step(14)
-		frame("intro")
-		if waveRun {
-			for i := 0; i < 10; i++ {
-				step(3)
-				frame(fmt.Sprintf("turn-%03d", w.Tick))
-			}
-			step(21)
-		} else {
-			step(51)
-		}
-		frame("sweep")
-		w.Players[2].Upgrades[protocol.Upgrade{Ability: protocol.Dash, Rarity: "Rare"}] = true
-		if err := w.ApplyAction(2, protocol.Action{Kind: protocol.ActionDash, Sequence: 1}); err != nil {
-			t.Fatal(err)
-		}
-		frame("party")
-		contact := func() {
-			k := w.Snapshot().King
-			for _, d := range []int{-3, 0, 3} {
-				step(int(k.End) + d - int(w.Tick))
-				frame(fmt.Sprintf("%s-t%03d", k.Action, w.Tick))
-			}
-		}
-		contact()
-		step(154 - int(w.Tick))
-		frame("wave")
-		if waveRun {
-			contact()
-			for w.Snapshot().King.Wave != nil {
-				v := w.Snapshot().King.Wave
-				if w.Tick%5 == 0 {
-					frame(fmt.Sprintf("wall-t%d", w.Tick))
-				}
-				if v.Length-v.Distance <= config.KingWaveSpeed*config.FixedDelta {
-					frame("wall")
-				}
-				step(1)
-			}
-			r.Close()
-			continue
-		}
-		b.HP = b.MaxHP * .6
-		step(63)
-		if w.Tick != 217 || w.Snapshot().King.Action != protocol.Ritual {
-			t.Fatal("seed 15 ritual drift")
-		}
-		for _, fps := range []int{30, 60} {
+		for i := 0; i < 1000; i++ {
+			w.Step(config.FixedDelta)
 			s := w.Snapshot()
-			r.altarShift = point3{}
-			for range fps / 2 {
-				r.UpdateCamera(s, 1, 1/float32(fps))
+			k := s.King
+			if k == nil {
+				t.Fatal("fight ended early", out)
 			}
-			pos, _ := activeAltar(s)
-			if !altarVisible(altarRects(pos, r.camera)) {
-				t.Errorf("ritual still obscured at %d fps", fps)
+			age := s.Tick - k.Start
+			switch {
+			case !out["entry"] && k.Action == protocol.Approach:
+				frame("entry", s)
+			case !out["steel"] && (k.Action == protocol.Sweep || k.Action == protocol.KingHew) && k.End-s.Tick == 3:
+				frame("steel", s)
+			case !out["fracture"] && k.Fracture != nil && s.Tick >= k.Fracture.Contact+7:
+				frame("fracture", s)
+				w.Enemies[k.ID].HP = .49 * w.Enemies[k.ID].MaxHP
+			case !out["cry"] && k.Action == protocol.Roar && k.End-s.Tick == 4:
+				frame("cry", s)
+			case !out["run"] && k.Action == protocol.Pounce && k.Pass == 1 && age == 2:
+				frame("run", s)
+			case !out["reversal"] && k.Action == protocol.Pounce && k.Pass == 2 && age == 1:
+				frame("reversal", s)
+			case !out["return"] && k.Action == protocol.Pounce && k.Pass >= 4 && k.Pass%config.KingPounceCount == 0:
+				frame("return", s)
 			}
-		}
-		frame("ritual")
-		frame("ritual-effects")
-		for viewer = 2; viewer <= 3; viewer++ {
-			frame(fmt.Sprintf("ritual-p%d", viewer))
-		}
-		viewer = 1
-		original := p.Position
-		for i, dir := range []protocol.Vec2{{X: 1}, {X: -1}, {Y: 1}, {Y: -1}} {
-			p.Position = w.Snapshot().King.Spawns[0].Add(dir.Mul(2.6))
-			frame(fmt.Sprintf("ritual-side%d", i))
-		}
-		p.Position = original
-		if size[0] == 800 {
-			for _, e := range w.Enemies {
-				if e.Kind == protocol.SummonAltar {
-					e.Dead = true
-					e.HP = 0
+			if len(out) == 7 {
+				w.Enemies[k.ID].HP = 0
+				w.Enemies[k.ID].Dead = true
+				w.Step(config.FixedDelta)
+				if !w.Victory {
+					t.Fatal("missing finale victory")
 				}
-			}
-			step(1)
-			frame("broken")
-		} else {
-			step(int(w.Snapshot().King.End-w.Tick) + 6)
-			frame("rising")
-			step(12)
-			frame("summoned")
-			angle = 1.57
-			frame("side")
-			angle = 3.14
-			frame("reverse")
-			angle = 0
-		}
-		b.HP = b.MaxHP * .3
-		for i := 0; i < 200 && w.Snapshot().King.Action != protocol.Exposed; i++ {
-			step(1)
-			k := w.Snapshot().King
-			if size[0] == 1280 && (w.Tick%2 == 0 || w.Tick == k.Start || w.Tick+3 == k.End || w.Tick == k.Start+3) {
-				frame(fmt.Sprintf("III-%03d-%s", w.Tick, k.Action))
+				for j := 0; j < 20; j++ {
+					w.Step(config.FixedDelta)
+				}
+				frame("victory", w.Snapshot())
+				break
 			}
 		}
-		if w.Snapshot().King.Action != protocol.Exposed {
-			t.Fatal("no stagger")
-		}
-		for i := 0; i < 6; i++ {
-			step(4)
-			if size[0] == 1280 {
-				frame(fmt.Sprintf("III-%03d-exposed", w.Tick))
-			}
-		}
-		frame("exposed")
-		for i := 0; i < 50; i += 5 {
-			step(5)
-			if size[0] == 1280 {
-				frame(fmt.Sprintf("III-%03d-exposed", w.Tick))
-			}
-		}
-		b.Dead = true
-		b.HP = 0
-		step(1)
-		if !w.Victory {
-			t.Fatal("no victory")
-		}
-		frame("victory")
-		for _, n := range []int{9, 9, 12, 16} {
-			step(n)
-			frame(fmt.Sprintf("death-t%03d", w.Tick))
-		}
-		if dir != "" && size[0] == 1280 {
-			writeKingReplay(t, dir, "phase-III", reel)
+		if !out["victory"] {
+			t.Fatal("missing maze stages", out)
 		}
 		r.Close()
 	}
@@ -326,7 +170,7 @@ function play(now){
 requestAnimationFrame(play)
 </script>`
 
-// Compare the three armour states in the same stance without HUD labels.
+// Compare the idle, transformation, and low hunt poses without HUD labels.
 // Each column is drawn from one camera, with the same world-space light.
 func TestKingArmour(t *testing.T) {
 	if os.Getenv("DUNGEONFORGE_RENDER_TEST") != "1" {
@@ -352,9 +196,19 @@ func TestKingArmour(t *testing.T) {
 			rl.BeginDrawing()
 			rl.ClearBackground(rgb(0x161a28))
 			rl.BeginMode3D(r.camera)
-			for phase := 1; phase <= 3; phase++ {
-				e := protocol.EnemyState{ID: protocol.EntityID(phase), Kind: protocol.Morgrave, Position: protocol.Vec2{X: float32(phase-2) * 3.65}}
-				s.King = &protocol.KingState{ID: e.ID, Direction: dir, Action: protocol.Approach, Start: 110, End: 134, Phase: phase}
+			for column := 0; column < 3; column++ {
+				e := protocol.EnemyState{ID: protocol.EntityID(column + 1), Kind: protocol.Morgrave, Position: protocol.Vec2{X: float32(column-1) * 3.65}}
+				k := &protocol.KingState{ID: e.ID, Direction: dir, Action: protocol.Approach, Start: 110, End: 134, Phase: 1}
+				switch column {
+				case 1:
+					k.Phase = 2
+					k.Action = protocol.Roar
+					k.Start = 76
+					k.End = 124
+				case 2:
+					k.Phase = 2
+				}
+				s.King = k
 				drawKing(r.geometry, e, s, r.stylized)
 			}
 			rl.EndMode3D()

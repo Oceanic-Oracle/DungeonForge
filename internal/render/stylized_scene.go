@@ -74,6 +74,7 @@ type StylizedScene struct {
 	shadowsEnabled      bool
 	shadowPass          bool
 	locations           map[string]int32
+	scalarUniforms      map[int32]uint32
 	torches             []styledTorch
 	litTorches          int
 	particles           [128]styledParticle
@@ -95,7 +96,7 @@ func (s *StylizedScene) bindMap(d *dungeon.Dungeon) {
 	}
 }
 
-func NewStylizedScene(d *dungeon.Dungeon, root string, gates *gateSet) *StylizedScene {
+func newStylizedScene(d *dungeon.Dungeon, root string, gates *gateSet, disableShadows bool) *StylizedScene {
 	root = resolveAssetRoot(root)
 	rl.TraceLog(rl.LogInfo, "STYLIZED: asset root %s", root)
 	s := &StylizedScene{
@@ -103,7 +104,7 @@ func NewStylizedScene(d *dungeon.Dungeon, root string, gates *gateSet) *Stylized
 		meshes: make(map[styledMesh]rl.Mesh), materials: make(map[styledMaterial]rl.Material),
 		models: make(map[string]rl.Model), modelMeshes: make(map[string][]meshMetadata), placements: make(map[string]modelPlacement),
 		animations: make(map[string]map[string]rl.ModelAnimation), animationSets: make(map[string][]rl.ModelAnimation), animationMixers: make(map[string]*animationMixer), poseTransforms: make(map[string][]rl.Transform),
-		actorPoses: make(map[protocol.EntityID]*actorPose), gates: gates, locations: make(map[string]int32),
+		actorPoses: make(map[protocol.EntityID]*actorPose), gates: gates, locations: make(map[string]int32), scalarUniforms: make(map[int32]uint32),
 	}
 	s.bindMap(d)
 	fragment := strings.ReplaceAll(styledFragmentShader, "TORCH_CAPACITY", strconv.Itoa(dungeon.MaxTorches+5))
@@ -141,7 +142,9 @@ func NewStylizedScene(d *dungeon.Dungeon, root string, gates *gateSet) *Stylized
 	}
 	s.ambientShadow = makeContactShadow()
 	s.world = makeCryptWorld(d)
-	s.initShadowResources()
+	if !disableShadows {
+		s.initShadowResources()
+	}
 	return s
 }
 
@@ -182,7 +185,7 @@ func (s *StylizedScene) loadTexture(name string) (rl.Texture2D, bool) {
 	if _, err := os.Stat(path); err != nil {
 		return rl.Texture2D{}, false
 	}
-	texture := rl.LoadTexture(path)
+	texture := rl.LoadTexture(nativeAssetPath(path))
 	if !rl.IsTextureValid(texture) {
 		rl.TraceLog(rl.LogWarning, "STYLIZED: cannot load texture %s", path)
 		return rl.Texture2D{}, false
@@ -206,10 +209,20 @@ func (s *StylizedScene) loadModel(name string) {
 	metadata, err := readModelMetadata(path)
 	if err != nil {
 		rl.TraceLog(rl.LogWarning, "STYLIZED: cannot read mesh metadata %s: %v", path, err)
+		if isActorModel(name) {
+			return
+		}
 	}
-	model := rl.LoadModel(path)
+	model := rl.LoadModel(nativeAssetPath(path))
 	if !rl.IsModelValid(model) {
 		rl.TraceLog(rl.LogWarning, "STYLIZED: cannot load model %s, using procedural fallback", path)
+		return
+	}
+	if isActorModel(name) && len(metadata) != int(model.MeshCount) {
+		// In particular, LoadModel can produce a valid one-mesh cube when its
+		// native file reader could not open a file that Go successfully examined.
+		rl.TraceLog(rl.LogWarning, "STYLIZED: %s: imported mesh count does not match the character asset", path)
+		rl.UnloadModel(model)
 		return
 	}
 	if rl.IsShaderValid(s.shader) {
@@ -255,10 +268,11 @@ func (s *StylizedScene) draw(mesh styledMesh, materialKey styledMaterial, positi
 		material = s.depthMaterial
 	} else {
 		material.GetMap(rl.MapDiffuse).Color = tint
-		s.setInt("useNormalMap", 0)
+		normalMap := int32(0)
 		if material.GetMap(rl.MapNormal).Texture.ID != 0 {
-			s.setInt("useNormalMap", 1)
+			normalMap = 1
 		}
+		s.setInt("useNormalMap", normalMap)
 		s.setFloat("specularStrength", surfaceStyles[materialKey].specular)
 	}
 	s.outline.mesh(s.meshes[mesh], material, modelTransform(position, scale, yaw))
@@ -327,14 +341,29 @@ func (s *StylizedScene) drawModelPart(name string, position, scale rl.Vector3, y
 	return true
 }
 
+// OpenGL uniform values persist on their program across draws and passes.
+// Avoid crossing the Windows DLL boundary for repeated material switches.
+func (s *StylizedScene) scalarChanged(loc int32, bits uint32) bool {
+	if loc < 0 {
+		return false
+	}
+	if s.scalarUniforms == nil {
+		s.scalarUniforms = make(map[int32]uint32)
+	}
+	if last, ok := s.scalarUniforms[loc]; ok && last == bits {
+		return false
+	}
+	s.scalarUniforms[loc] = bits
+	return true
+}
 func (s *StylizedScene) setFloat(name string, value float32) {
-	if location, ok := s.locations[name]; ok {
+	if location, ok := s.locations[name]; ok && s.scalarChanged(location, math.Float32bits(value)) {
 		rl.SetShaderValue(s.shader, location, []float32{value}, rl.ShaderUniformFloat)
 	}
 }
 
 func (s *StylizedScene) setInt(name string, value int32) {
-	if location, ok := s.locations[name]; ok {
+	if location, ok := s.locations[name]; ok && s.scalarChanged(location, uint32(value)) {
 		// raylib reads these four bytes as a GLint, even with the Go float slice API.
 		rl.SetShaderValue(s.shader, location, []float32{math.Float32frombits(uint32(value))}, rl.ShaderUniformInt)
 	}

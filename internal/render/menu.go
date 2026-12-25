@@ -367,3 +367,17 @@ func (m *Menu) controls(game bool, x, y, width int32) {
 	}
 
 }
+
+// AssetError is deliberately a terminal screen rather than a loading spinner.
+func (m *Menu) AssetError(detail string) {
+	rl.BeginDrawing()
+	w, h := int32(rl.GetScreenWidth()), int32(rl.GetScreenHeight())
+	backdrop(max(w, 1), max(h, 2))
+	caption(altarText("Character models could not be loaded", "Не удалось загрузить модели персонажей"), w/2, h/2-78, w-48, 26, bone)
+	caption(detail, w/2, h/2-24, w-48, 20, gold)
+	caption(altarText("Extract the entire archive and run PLAY-LOCAL.cmd.", "Распакуй архив целиком и запусти PLAY-LOCAL.cmd."), w/2, h/2+16, w-48, 20, bone)
+	if action("assets.quit", w/2-110, h/2+82, 220, 40, altarText("Exit", "Выход"), true, true) || rl.IsKeyPressed(rl.KeyEscape) {
+		m.Quit = true
+	}
+	finishFrame()
+}

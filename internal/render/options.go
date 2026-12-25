@@ -10,9 +10,10 @@ const (
 )
 
 type Options struct {
-	Renderer  string
-	Debug     bool
-	AssetRoot string
+	DisableShadows bool
+	Renderer       string
+	Debug          bool
+	AssetRoot      string
 }
 
 func ParseMode(value string) (Mode, error) {

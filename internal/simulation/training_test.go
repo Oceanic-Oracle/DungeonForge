@@ -124,15 +124,15 @@ func TestTraining(t *testing.T) {
 	if w.Players[1].Class != p.Ranger || len(w.Players[1].Upgrades) != 0 {
 		t.Fatal("class")
 	}
-	for i, phase := range []int{1, 2, 3, 2} {
+	for i, phase := range []int{1, 2, 2, 2} {
 		cmd("boss", p.Action{Choice: i})
 		w.Players[1].Resources.HP = 37
 		enter("king")
 		if w.king == nil || w.king.Phase != phase {
 			t.Fatal("phase", i)
 		}
-		if i == 3 && w.king.Altar == 0 {
-			t.Fatal("ritual")
+		if i == 3 && w.king.Action != p.Roar {
+			t.Fatal("legacy transition preset")
 		}
 		repeat()
 		if w.king == nil || w.king.Phase != phase || w.Players[1].Resources.HP != 37 {

@@ -137,7 +137,7 @@ var SwordChain = [...]struct {
 }
 
 var Monsters = map[protocol.EnemyKind]Monster{
-	protocol.Morgrave:        {MaxHP: KingHP, Radius: .88, Speed: KingSpeed},
+	protocol.Morgrave:        {MaxHP: KingHP, Radius: .56, Speed: KingSpeed},
 	protocol.SummonAltar:     {MaxHP: AltarHP, Radius: .52},
 	protocol.BoneRat:         {MaxHP: 15, Speed: 6.4, Damage: 4, Radius: .28},
 	protocol.Spirit:          {MaxHP: 45, Speed: 3.3, Damage: 9, Radius: .46},

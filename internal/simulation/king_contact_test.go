@@ -1,33 +1,34 @@
 package simulation
 
 import (
+	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
 	"testing"
 )
 
 func TestKingCancelAndFinish(t *testing.T) {
 	w := kingArena(t, protocol.Guardian)
-	k := w.king
+	k, h := w.king, w.Players[1]
 	k.set(protocol.Sweep, w.Tick, 1)
-	w.damageEnemy(k.boss, 300, 1)
+	h.Position = k.boss.Position.Add(k.Direction.Mul(2))
+	h.InvulnerableUntil = 0
+	hp := h.Resources.HP
+	w.damageEnemy(k.boss, k.boss.MaxHP*.5, 1)
 	kingSteps(w, 1)
-	if k.Action != protocol.Ritual || k.LastAction != "" || k.Contact != 0 {
-		t.Fatal("cancel", k)
+	if k.Phase != 2 || k.Action != protocol.Roar || k.LastAction != "" || k.Contact != 0 || h.Resources.HP != hp {
+		t.Fatal("old contact after transition", k)
 	}
-	w.damageEnemy(w.Enemies[k.Altar], 100, 1)
-	kingSteps(w, 1)
-	if k.LastAction != protocol.Ritual || k.Contact != w.Tick || k.Action != protocol.Recover {
-		t.Fatal("ritual exit", k)
+	kingSteps(w, config.KingRoarTicks-1)
+	if k.LastAction != protocol.Roar || k.Action != protocol.Recover || k.Contact != w.Tick {
+		t.Fatal("missing roar contact", k)
 	}
-	k.set(protocol.Shockwave, w.Tick, 1)
 	w.damageEnemy(k.boss, 10000, 1)
 	kingSteps(w, 1)
-	hp := w.Players[1].Resources.HP
 	if !w.Victory || w.Snapshot().King != nil {
 		t.Fatal("delayed victory")
 	}
 	kingSteps(w, 90)
-	if w.Players[1].Resources.HP != hp {
+	if h.Resources.HP != hp {
 		t.Fatal("post victory damage")
 	}
 }

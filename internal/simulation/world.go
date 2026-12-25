@@ -412,11 +412,11 @@ func (w *World) Step(dt float32) {
 		w.lightPulses = w.lightPulses[1:]
 	}
 	// Sample after commands (including dash and reconnect), before ordinary movement.
-	var waveStart map[*Player]protocol.Vec2
-	if w.king != nil && (w.king.Wave != nil || len(w.king.Flanks) != 0 && w.king.Action != protocol.Shockwave) {
-		waveStart = make(map[*Player]protocol.Vec2, len(w.Players)+len(w.Ghosts))
+	var huntStart map[*Player]protocol.Vec2
+	if w.king != nil && (w.king.Action == protocol.Pounce || w.king.Action == protocol.Sweep || w.king.Action == protocol.Recover && w.king.LastAction == protocol.Sweep) {
+		huntStart = make(map[*Player]protocol.Vec2, len(w.Players)+len(w.Ghosts))
 		for _, p := range w.targets() {
-			waveStart[p] = p.Position
+			huntStart[p] = p.Position
 		}
 	}
 	w.updatePlayers(dt)
@@ -450,7 +450,7 @@ func (w *World) Step(dt float32) {
 	w.resolveSpirits()
 	w.resolveTraits()
 	w.resolveRunes()
-	w.resolveKing(waveStart)
+	w.resolveKing(huntStart)
 	// Resolve lethal hits from the whole tick before granting a room clear.
 	if w.king != nil && w.king.boss.Dead {
 		w.finishKing()
@@ -689,12 +689,10 @@ func (w *World) startRoom(room *dungeon.Room) {
 			}
 			if e.Kind == protocol.Morgrave && w.practice.Boss != 0 {
 				e.HP = e.MaxHP * (config.KingSecond - .001)
-				if w.practice.Boss == 2 {
-					e.HP = e.MaxHP * (config.KingThird - .001)
-				}
 				w.kingPhase()
-				if w.practice.Boss == 3 {
-					w.beginRitual()
+				if w.practice.Boss == 2 {
+					// Training-only shortcut: begin the hunt after the transition.
+					w.king.set(protocol.Approach, w.Tick, 0)
 				}
 			}
 		}

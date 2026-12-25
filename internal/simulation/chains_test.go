@@ -140,7 +140,7 @@ func TestChainsTraining(t *testing.T) {
 
 func TestChainsKing(t *testing.T) {
 	for _, class := range []p.ClassID{p.Guardian, p.Ranger, p.Cleric} {
-		for _, attack := range []string{"sweep", "wave"} {
+		for _, attack := range []string{"sweep", "hew"} {
 			var dashDistance float32
 			for _, chains := range []bool{false, true} {
 				for _, mode := range []string{"early", "late", "dash"} {
@@ -153,22 +153,26 @@ func TestChainsKing(t *testing.T) {
 					h.Input.Move = dir
 					if attack == "sweep" {
 						k.Direction = dir
-						ticks := uint64(9)
+						// The actual moving blade reaches the center near
+						// tick ten. A late retreat catches the slowed
+						// hero but the ordinary hero clears the edge.
+						gap := float32(1.30)
 						if mode == "early" {
-							ticks = 10
+							gap += config.PlayerSpeed * config.FixedDelta
 						}
-						k.set(p.Sweep, w.Tick, ticks)
+						h.Position = k.boss.Position.Add(dir.Mul(gap))
+						k.set(p.Sweep, w.Tick, config.KingSweepTicks)
 					} else {
 						h.Input.Move = p.Vec2{Y: 1}
-						distance := float32(1.55)
+						k.Direction, k.Length = dir, config.KingHewReach
+						// Four sideways steps at full speed clear the mark from this
+						// offset; chains slow walking, but do not shorten a dash.
+						h.Position.Y += 1.14 // x=2, fan boundary y=2*tan(42°)=1.8008
+						ticks := uint64(4)
 						if mode == "early" {
-							distance = 2
+							ticks = 5
 						}
-						h.Position = k.boss.Position.Add(dir.Mul(distance))
-						k.Direction = dir
-						k.Length = 6
-						k.set(p.Shockwave, w.Tick, 1)
-						w.releaseKing()
+						k.set(p.KingHew, w.Tick, ticks)
 					}
 					hp := h.Resources.HP
 					if mode == "dash" {

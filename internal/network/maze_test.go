@@ -341,9 +341,12 @@ func TestMazeQUIC(t *testing.T) {
 			h.InvulnerableUntil = 0
 			h.Resources.HP = h.Resources.MaxHP
 		}
-		expected = hero.Resources.HP - 22
-		for range 45 {
+		expected = hero.Resources.HP - config.KingSweepDamage
+		for i := 0; i < int(config.KingIntro)+15 && w.Snapshot().King.Action != protocol.Sweep; i++ {
 			w.Step(config.FixedDelta)
+		}
+		if k := w.Snapshot().King; k.Action != protocol.Sweep {
+			t.Fatal("first sweep was not scheduled", k)
 		}
 	})
 	check := func(cl *Client, phase int, action protocol.KingAction, hp float32) *protocol.KingState {
@@ -355,11 +358,14 @@ func TestMazeQUIC(t *testing.T) {
 		}
 		return snap.King
 	}
-	check(host, 1, protocol.Sweep, 1485)
-	check(peer, 1, protocol.Sweep, 1485)
+	sweep := check(host, 1, protocol.Sweep, 1485)
+	other := check(peer, 1, protocol.Sweep, 1485)
+	if sweep.SwingSide != 1 || sweep.Direction != other.Direction || sweep.End != other.End || sweep.End-sweep.Start != config.KingSweepTicks {
+		t.Fatal("different sweep lock", sweep, other)
+	}
 	control(func(p *party) {
 		w := p.world
-		for range 30 {
+		for w.Tick < sweep.End {
 			w.Step(config.FixedDelta)
 		}
 		if w.Players[host.PlayerID()].Resources.HP != expected {
@@ -374,34 +380,40 @@ func TestMazeQUIC(t *testing.T) {
 	}
 	control(func(p *party) {
 		w := p.world
-		w.Enemies[w.Snapshot().King.ID].HP = 900
+		w.Enemies[w.Snapshot().King.ID].HP = 700
 		w.Step(config.FixedDelta)
 	})
-	ritual := check(host, 2, protocol.Ritual, 900)
+	roar := check(host, 2, protocol.Roar, 700)
 	peer.Close()
 	waitSnapshot(t, host, func(s protocol.Snapshot) bool { return len(s.Players) == 1 })
 	peer = connect(protocol.Guardian)
-	if !reflect.DeepEqual(ritual, check(peer, 2, protocol.Ritual, 900)) {
-		t.Fatal("ritual restarted")
+	if !reflect.DeepEqual(roar, check(peer, 2, protocol.Roar, 700)) {
+		t.Fatal("transformation restarted")
 	}
 	control(func(p *party) {
 		w := p.world
-		for w.Tick < ritual.End {
+		for w.Tick < roar.End {
 			w.Step(config.FixedDelta)
 		}
-		if len(w.Enemies) != 2 || w.Players[host.PlayerID()].Resources.HP != expected {
-			t.Fatal("duplicate summon or damage")
+		if len(w.Enemies) != 1 || w.Players[host.PlayerID()].Resources.HP != expected {
+			t.Fatal("unexpected summon or damage from transformation")
 		}
-		w.Enemies[ritual.ID].HP = 450
+		if k := w.Snapshot().King; k.LastAction != protocol.Roar || k.Contact != w.Tick {
+			t.Fatal("missing transformation contact", k)
+		}
+		w.Enemies[roar.ID].HP = 450
 		w.Step(config.FixedDelta)
 	})
-	check(host, 3, protocol.Approach, 450)
-	check(peer, 3, protocol.Approach, 450)
+	for _, cl := range []*Client{host, peer} {
+		waitSnapshot(t, cl, func(s protocol.Snapshot) bool {
+			return s.King != nil && s.King.Phase == 2 && s.King.Action != protocol.Roar
+		})
+	}
 	third = connect(protocol.Cleric)
-	waitSnapshot(t, third, func(s protocol.Snapshot) bool { return s.King != nil && s.King.Phase == 3 })
+	waitSnapshot(t, third, func(s protocol.Snapshot) bool { return s.King != nil && s.King.Phase == 2 })
 	control(func(p *party) {
 		w := p.world
-		b := w.Enemies[ritual.ID]
+		b := w.Enemies[roar.ID]
 		b.HP = 0
 		b.Dead = true
 		for range 3 {

@@ -46,6 +46,7 @@ func main() {
 	classFlag := flag.String("class", "", "guardian, ranger or cleric; empty opens selection")
 	configPath := flag.String("config", "client.json", "client settings file")
 	rendererFlag := flag.String("renderer", "3d", "renderer: voxel or 3d")
+	noShadows := flag.Bool("no-shadows", false, "skip the 3D shadow-map pass (preserves models, lighting and contact shadows)")
 	debugFlag := flag.Bool("debug", false, "show renderer performance counters")
 	assetRoot := flag.String("assets", "assets/stylized", "optional stylized renderer resource directory")
 	mute := flag.Bool("mute", false, "disable game audio")
@@ -96,6 +97,7 @@ func main() {
 	rl.SetTargetFPS(int32(settings.FPS))
 	ui := gameRender.Menu{Settings: settings}
 	var renderer *gameRender.Renderer
+	var assetProblem error
 	var client *network.Client
 	var lobby *network.Lobby
 	defer func() {
@@ -205,6 +207,7 @@ func main() {
 			}
 			if settings.Renderer != ui.Settings.Renderer {
 				renderer.ToggleMode(settings.Assets)
+				assetProblem = renderer.ActorLoadError()
 			}
 			renderer.SetDebug(ui.Settings.Debug)
 			rl.SetTargetFPS(int32(ui.Settings.FPS))
@@ -279,10 +282,20 @@ func main() {
 			if ui.Quit {
 				break
 			}
-			renderer = gameRender.New(gameRender.Options{Renderer: settings.Renderer, Debug: settings.Debug, AssetRoot: settings.Assets})
+			renderer = gameRender.New(gameRender.Options{DisableShadows: *noShadows, Renderer: settings.Renderer, Debug: settings.Debug, AssetRoot: settings.Assets})
+			assetProblem = renderer.ActorLoadError()
+			if assetProblem != nil {
+				fmt.Fprintln(os.Stderr, "3D assets:", assetProblem)
+			}
 			if !*mute && settings.EffectsVolume > 0 {
 				renderer.EnableAudio(settings.EffectsVolume)
 			}
+			continue
+		}
+		if assetProblem != nil {
+			// Do not enter gameplay with primitive stand-ins. Leave the reason
+			// on screen even when launched by double-click without a console.
+			ui.AssetError(assetProblem.Error())
 			continue
 		}
 		select {

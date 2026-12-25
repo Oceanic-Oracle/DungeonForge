@@ -121,8 +121,8 @@ func (m *Menu) trainingContents(s p.Snapshot, hero p.PlayerState, send func(p.Ac
 			}
 		}
 		drawText(Text("Morgrave   /   starting phase"), x+18, y+216, 19, gold)
-		for i, label := range []string{Text("Full fight"), Text("Phase II"), Text("Phase III"), Text("Ritual")} {
-			if button(fmt.Sprint("training.boss.", i), x+16+int32(i)*177, y+246, 170, 40, label, t.Boss == i) {
+		for i, label := range []string{Text("Full fight"), Text("Transformation"), Text("Phase II")} {
+			if button(fmt.Sprint("training.boss.", i), x+16+int32(i)*236, y+246, 228, 40, label, t.Boss == i) {
 				act(p.Action{Command: "boss", Choice: i})
 			}
 		}

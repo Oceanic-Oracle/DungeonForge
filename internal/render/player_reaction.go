@@ -38,10 +38,11 @@ func (f *skillFrame) playerReaction(p protocol.PlayerState) bodyReaction {
 	s := f.snapshot
 	for i := range s.Hits {
 		h := &s.Hits[i]
-		if h.TargetID != p.ID || h.Incoming == (protocol.Vec2{}) || h.Tick > s.Tick || s.Tick-h.Tick >= uint64(len(hits)) {
+		age := combatHitAge(s, *h)
+		if h.TargetID != p.ID || h.Incoming == (protocol.Vec2{}) || age < 0 || age >= duration {
 			continue
 		}
-		slot := &hits[s.Tick-h.Tick]
+		slot := &hits[min(len(hits)-1, int(age*protocol.TickRate))]
 		prev := *slot
 		if prev == nil || impactStrength(*h) > impactStrength(*prev) || impactStrength(*h) == impactStrength(*prev) && h.ID > prev.ID {
 			*slot = h
@@ -50,7 +51,7 @@ func (f *skillFrame) playerReaction(p protocol.PlayerState) bodyReaction {
 	var shift point3
 	for i := len(hits) - 1; i >= 0; i-- {
 		if h := hits[i]; h != nil {
-			age := hitAge(s, h.Tick)
+			age := combatHitAge(s, *h)
 			out := swingEase((duration - age) / (duration - rise))
 			target := worldPosition(h.Incoming.Mul(.17*impactStrength(*h)*out), 0)
 			shift = rl.Vector3Lerp(shift, target, swingEase(age/rise))
@@ -69,7 +70,7 @@ func incomingCue(s protocol.Snapshot, local protocol.PlayerState) (best protocol
 		if h.TargetID != local.ID || h.Incoming == (protocol.Vec2{}) {
 			continue
 		}
-		age := hitAge(s, h.Tick)
+		age := combatHitAge(s, h)
 		if age < 0 || age >= .42 {
 			continue
 		}

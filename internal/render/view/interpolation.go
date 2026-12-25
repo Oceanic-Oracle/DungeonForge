@@ -70,6 +70,9 @@ func (i *Interpolator) Sample(localID protocol.EntityID, now time.Time) protocol
 	result.Ghosts = interpolatePlayers(i.previous.Ghosts, i.latest.Ghosts, alpha)
 	result.SwarmTick = float64(i.previous.Tick) + float64(alpha)*float64(i.latest.Tick-i.previous.Tick)
 	result.Enemies = interpolateEnemies(i.previous.Enemies, i.latest.Enemies, alpha, i.previous.Tick, i.latest.Tick)
+	sampleMorgrave(i.previous, i.latest, &result, alpha)
+	sampleBossShoves(i.previous, i.latest, &result)
+	sampleKingHits(&result)
 	// Sample the moving preview on the same clock as its target. Never blend
 	// the strike positions or move the center after the lock tick.
 	for j, area := range result.TraitAreas {

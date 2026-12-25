@@ -238,7 +238,7 @@ func (s *StylizedScene) loadAnimations(name, path string, model rl.Model) {
 	if s.cryptActors[name] == nil {
 		prepareAnimationMeshes(model)
 	}
-	set := rl.LoadModelAnimations(path)
+	set := rl.LoadModelAnimations(nativeAssetPath(path))
 	clips := make(map[string]rl.ModelAnimation, len(set))
 	for _, animation := range set {
 		if rl.IsModelAnimationValid(model, animation) {

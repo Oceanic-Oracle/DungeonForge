@@ -11,8 +11,8 @@ import (
 )
 
 type battleSample struct {
-	ticks, loss, timeout, ritual, spawn, exposed, ordinary, heavy, casts int
-	damage, mana                                                         float32
+	ticks, loss, timeout, roar, rush, exposed, ordinary, heavy, casts int
+	damage, mana                                                      float32
 }
 
 func (b *battleSample) bot(w *World, h *Player, interrupt bool) {
@@ -23,9 +23,6 @@ func (b *battleSample) bot(w *World, h *Player, interrupt bool) {
 	k := w.king
 	if k != nil {
 		target = k.boss
-		if interrupt && k.Altar != 0 {
-			target = w.Enemies[k.Altar]
-		}
 	} else {
 		for _, e := range w.Enemies {
 			if e.Dead {
@@ -53,7 +50,7 @@ func (b *battleSample) bot(w *World, h *Player, interrupt bool) {
 		if k.Action == p.Sweep && k.End-w.Tick <= 17 && kingSector(delta.Mul(-1), k.Direction) {
 			h.Input.Move = dir.Mul(-1)
 		}
-		if k.Action == p.Shockwave && k.End-w.Tick <= 16 || k.Wave != nil && k.Wave.Distance < 4 {
+		if (k.Action == p.KingHew || k.Action == p.HuntMark || k.Action == p.Pounce) && interrupt {
 			side := k.Direction.Perp()
 			v := delta.Dot(side)
 			if v > 0 {
@@ -132,16 +129,14 @@ func (m *mazeStudy) battle(t *testing.T, party []p.ClassID, path []*d.Room, from
 		}
 		for tick := 0; tick < 3600 && room.State == d.RoomActive && !w.Defeat; tick++ {
 			if k := w.king; k != nil {
-				if k.Action == p.Ritual {
-					b.ritual = 1
+				if k.Action == p.Roar {
+					b.roar = 1
 				}
 				if k.Action == p.Exposed {
 					b.exposed = 1
 				}
-				for _, e := range w.Enemies {
-					if e.Kind == p.SkeletonWarrior {
-						b.spawn = 1
-					}
+				if k.Action == p.Pounce {
+					b.rush = 1
 				}
 			}
 			for _, h := range heroes {
@@ -209,7 +204,7 @@ func TestMazeBattles(t *testing.T) {
 		for k, row := range rows {
 			var sum [11]float64
 			for _, x := range row {
-				for col, v := range []float64{float64(x.loss), float64(x.timeout), float64(x.ticks) / 30, float64(x.damage), float64(x.mana), float64(x.ordinary), float64(x.heavy), float64(x.casts), float64(x.ritual), float64(x.spawn), float64(x.exposed)} {
+				for col, v := range []float64{float64(x.loss), float64(x.timeout), float64(x.ticks) / 30, float64(x.damage), float64(x.mana), float64(x.ordinary), float64(x.heavy), float64(x.casts), float64(x.roar), float64(x.rush), float64(x.exposed)} {
 					sum[col] += v
 				}
 			}

@@ -45,7 +45,7 @@ func TestTrainingFrames(t *testing.T) {
 		ui := Menu{}
 		for _, name := range []string{"hub", "map", "menu", "skills", "relics", "fight"} {
 			if name == "fight" {
-				if err = w.ApplyAction(1, p.Action{Kind: p.ActionTraining, Command: "boss", Choice: 3, Sequence: 1, Epoch: 1}); err != nil {
+				if err = w.ApplyAction(1, p.Action{Kind: p.ActionTraining, Command: "boss", Choice: 1, Sequence: 1, Epoch: 1}); err != nil {
 					t.Fatal(err)
 				}
 				for pass := 0; pass < 2; pass++ {
@@ -70,7 +70,7 @@ func TestTrainingFrames(t *testing.T) {
 								if pass == 1 {
 									suffix = "-voxel"
 								}
-								captureMenu(t, fmt.Sprintf("ritual-%d-%d%s", size[0], frame, suffix))
+								captureMenu(t, fmt.Sprintf("transformation-%d-%d%s", size[0], frame, suffix))
 							}
 						}, "")
 					}
@@ -80,8 +80,8 @@ func TestTrainingFrames(t *testing.T) {
 			}
 			s := w.Snapshot()
 			s.RunID = 1
-			if name == "fight" && (s.King == nil || s.King.Altar == 0) {
-				t.Fatal("missing ritual")
+			if name == "fight" && (s.King == nil || s.King.Phase != 2 || s.King.Action != p.Roar) {
+				t.Fatal("missing transformation")
 			}
 			for range 2 {
 				r.cameraInitialized = false

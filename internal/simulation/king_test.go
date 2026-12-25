@@ -45,6 +45,58 @@ func kingSteps(w *World, n int) {
 	}
 }
 
+// A wide fracture can be escaped radially, laterally, or by spending
+// the ordinary dash. Choose a feasible route based on the visible cue and
+// nearby walls, not the old narrow-lane sidestep assumption.
+func kingBotEvadeCone(w *World, h *Player) {
+	k := w.king
+	o := k.boss.Position
+	remaining := float32(k.End-w.Tick) * config.FixedDelta * config.PlayerSpeed
+	safe := func(pos protocol.Vec2) float32 {
+		d := pos.Sub(o)
+		return max(d.Length()-config.KingHewReach, float32(math.Abs(float64(d.Dot(k.Direction.Perp()))))-d.Dot(k.Direction)*float32(math.Tan(config.KingHewHalfAngle)))
+	}
+	best := float32(-100)
+	chosen := h.Input.Move
+	dash := false
+	for _, useDash := range []bool{false, true} {
+		if useDash && (best > .3 || h.DashCooldown > 0 || h.Resources.Mana < config.DashManaCost) {
+			continue
+		}
+		for i := 0; i <= 16; i++ {
+			angle := float64(i) * math.Pi / 8
+			dir := protocol.Vec2{X: float32(math.Cos(angle)), Y: float32(math.Sin(angle))}
+			if i == 16 {
+				if useDash {
+					continue
+				}
+				dir = protocol.Vec2{}
+			}
+			distance := remaining
+			if useDash {
+				distance += config.DashDistance
+			}
+			end := w.Dungeon.Move(h.Position, dir.Mul(distance), config.PlayerRadius)
+			score := safe(end)
+			if h.Class == protocol.Guardian && score > .15 {
+				// Stay near a safe melee position instead of retreating
+				// across the entire room every time the fissure is cast.
+				score = 20 - float32(math.Abs(float64(end.Distance(o)-2.2)))
+			}
+			if useDash {
+				score -= .15
+			}
+			if score > best {
+				best, chosen, dash = score, dir, useDash
+			}
+		}
+	}
+	h.Input.Move = chosen
+	if dash {
+		_ = w.dash(h)
+	}
+}
+
 func playKing(t *testing.T, w *World) {
 	t.Helper()
 	start := w.Tick
@@ -61,37 +113,65 @@ func playKing(t *testing.T, w *World) {
 				continue
 			}
 			target := k.boss
-			if k.Altar != 0 {
-				target = w.Enemies[k.Altar]
-			}
 			d := target.Position.Sub(p.Position)
 			dir := d.Normalize()
 			p.Input.Move = protocol.Vec2{}
-			if d.Length() > 2.2 {
-				p.Input.Move = dir
+			rangeToKeep := float32(2.2)
+			if p.Class != protocol.Guardian {
+				rangeToKeep = 7
 			}
-			if k.Action == protocol.Sweep && k.End-w.Tick <= 17 && kingSector(d.Mul(-1), k.Direction) {
+			if d.Length() > rangeToKeep+.25 {
+				p.Input.Move = dir
+			} else if d.Length() < rangeToKeep-.25 && p.Class != protocol.Guardian {
 				p.Input.Move = dir.Mul(-1)
 			}
-			if k.Action == protocol.Brace || k.Action == protocol.Hook || k.Action == protocol.Shoulder {
-				p.Input.Move = k.Direction.Perp()
-				if d.Dot(p.Input.Move) > 0 {
-					p.Input.Move = p.Input.Move.Mul(-1)
+			// A full retreat through the active blade, rather than stepping
+			// back INTO the swing as soon as its old static sector is left.
+			sweeping := k.Action == protocol.Sweep || k.Action == protocol.Recover && k.LastAction == protocol.Sweep && w.Tick-k.Contact <= config.KingSweepFollowTicks
+			if sweeping && d.Length() < 5 {
+				p.Input.Move = dir.Mul(-1)
+				if k.Action == protocol.Sweep && d.Length() < 2.4 && p.DashCooldown <= 0 && p.AttackCooldown > 0 {
+					_ = w.dash(p)
 				}
 			}
-			if k.Action == protocol.Shockwave && k.End-w.Tick <= 16 || k.Wave != nil && k.Wave.Distance < 4 {
+			// The compact free-hand cue is escaped by a short sidestep,
+			// without spending dash or retreating out of melee range.
+			if k.Action == protocol.KingBash && w.Tick-k.Start >= 4 && d.Length() < 3 {
 				side := k.Direction.Perp()
 				if d.Dot(side) > 0 {
 					side = side.Mul(-1)
 				}
-				if float32(math.Abs(float64(d.Dot(side)))) < 1.6 {
+				p.Input.Move = side
+			}
+			if k.Action == protocol.Pounce || k.Action == protocol.KingHew {
+				side := k.Direction.Perp()
+				if d.Dot(side) > 0 {
+					side = side.Mul(-1)
+				}
+				if k.Action == protocol.KingHew {
+					kingBotEvadeCone(w, p)
+				} else if math.Abs(float64(d.Dot(side))) < 1.6 {
 					p.Input.Move = side
 				}
 			}
 			p.InputAge = 0
-			p.Input.Aim = dir
-			p.Aim = dir
-			if p.AttackCooldown <= 0 && d.Length() < config.Classes[p.Class].AttackRange+target.Radius {
+			attackDir, attackDist := dir, d.Length()
+			// A melee player must lead a crossing runner, not swing at the
+			// empty square it occupied nine to thirteen simulation ticks ago.
+			// Estimate from the current visible velocity; no future target data.
+			if p.Class == protocol.Guardian && k.Action == protocol.Pounce {
+				step := p.swordStep % 3
+				if w.Tick > p.swordDeadline {
+					step = 0
+				}
+				lead := float32(math.Ceil(float64(config.SwordChain[step].Ticks)*.6)) - 1
+				future := target.Position.Add(target.Velocity.Mul(lead * config.FixedDelta))
+				rel := future.Sub(p.Position.Add(p.Input.Move.Mul(config.PlayerSpeed * lead * config.FixedDelta)))
+				attackDir, attackDist = rel.Normalize(), rel.Length()
+			}
+			p.Input.Aim = attackDir
+			p.Aim = attackDir
+			if p.AttackCooldown <= 0 && attackDist < config.Classes[p.Class].AttackRange+target.Radius {
 				_ = w.ApplyAction(p.ID, protocol.Action{Kind: protocol.ActionAttack, Sequence: p.LastActionSequence + 1})
 			}
 		}
@@ -124,22 +204,15 @@ func TestKingParty(t *testing.T) {
 
 func TestKingGeometry(t *testing.T) {
 	f := protocol.Vec2{X: 1}
-	if !kingSector(protocol.Vec2{X: 3.5}, f) || kingSector(protocol.Vec2{X: 3.51}, f) || !kingSector(protocol.Vec2{X: 1, Y: 1.7320508}, f) || kingSector(protocol.Vec2{X: 1, Y: 1.733}, f) {
+	if !kingSector(protocol.Vec2{X: config.KingSweepRadius}, f) || kingSector(protocol.Vec2{X: config.KingSweepRadius + .01}, f) || !kingSector(protocol.Vec2{X: 1, Y: 1.7320508}, f) || kingSector(protocol.Vec2{X: 1, Y: 1.733}, f) {
 		t.Fatal("sector")
-	}
-	v := &protocol.KingWave{Direction: f, Distance: 1.8, Length: 2}
-	edge := protocol.Vec2{X: 2, Y: -1}
-	outside := protocol.Vec2{X: 2, Y: 1.001}
-	pastWall := protocol.Vec2{X: 2.01}
-	if !crossesKingWave(v, edge, edge) || crossesKingWave(v, outside, outside) || crossesKingWave(v, pastWall, pastWall) {
-		t.Fatal("strip")
 	}
 	for _, mode := range []string{"walk", "dash", "hit", "shield"} {
 		w := kingArena(t, protocol.Guardian)
 		p, k := w.Players[1], w.king
 		p.Position = k.boss.Position.Add(f.Mul(2))
 		kingSteps(w, 45)
-		if k.Action != protocol.Sweep || k.End != w.Tick+27 {
+		if k.Action != protocol.Sweep || k.End != w.Tick+config.KingSweepTicks {
 			t.Fatal(k)
 		}
 		p.InvulnerableUntil = 0
@@ -155,82 +228,12 @@ func TestKingGeometry(t *testing.T) {
 		case "shield":
 			p.ShieldUntil = w.Time + 2
 		}
-		kingSteps(w, 30)
-		if math.Abs(float64(p.Resources.HP-map[string]float32{"hit": 158, "walk": 180, "dash": 180, "shield": 171.2}[mode])) > .01 {
+		kingSteps(w, config.KingSweepTicks)
+		if math.Abs(float64(p.Resources.HP-map[string]float32{"hit": 180 - config.KingSweepDamage, "walk": 180, "dash": 180, "shield": 180 - config.KingSweepDamage*.4}[mode])) > .01 {
 			t.Fatal(mode, p.Resources.HP)
 		}
 	}
 }
-func TestKingWave(t *testing.T) {
-	w := kingArena(t, protocol.Guardian, protocol.Ranger)
-	p, k := w.Players[1], w.king
-	f := protocol.Vec2{X: 1}
-	p.Position = k.boss.Position.Add(f.Mul(4))
-	w.Players[2].Position = p.Position
-	k.Direction = f
-	k.Length = 5
-	k.boss.TargetID = 2
-	k.set(protocol.Shockwave, w.Tick, 2)
-	w.RemovePlayer(2)
-	kingSteps(w, 2)
-	if k.Wave == nil || k.Wave.Direction != f {
-		t.Fatal("lost lock")
-	}
-	p.InvulnerableUntil = 0
-	for range 20 {
-		p.Position = k.Wave.Origin.Add(f.Mul(k.Wave.Distance + .1))
-		kingSteps(w, 1)
-		if k.Wave == nil {
-			break
-		}
-	}
-	if p.Resources.HP != 162 || k.Wave != nil || k.boss.MaxHP != 1485 {
-		t.Fatal(p.Resources.HP)
-	}
-	kingSteps(w, 56)
-	if k.boss.TargetID != p.ID {
-		t.Fatal("retarget")
-	}
-}
-
-func TestKingPhases(t *testing.T) {
-	for _, skip := range []bool{false, true} {
-		w := kingArena(t, protocol.Guardian)
-		k := w.king
-		k.set(protocol.Sweep, w.Tick, 1)
-		if !skip {
-			w.damageEnemy(k.boss, 270, 1)
-			kingSteps(w, 1)
-			if k.Phase != 2 || k.Altar == 0 || k.boss.HP != 630 {
-				t.Fatal(k)
-			}
-		}
-		w.damageEnemy(k.boss, k.boss.HP-310, 1)
-		if k.Phase != 3 || k.Altar != 0 || k.boss.HP != 310 || len(w.Enemies) != 1 {
-			t.Fatal(k)
-		}
-		for _, a := range []protocol.KingAction{protocol.Roar, protocol.Brace, protocol.Shoulder, protocol.Shockwave, protocol.Exposed} {
-			for n := 0; n < 60 && k.Action != a; n++ {
-				kingSteps(w, 1)
-			}
-			if k.Action != a {
-				t.Fatal(k)
-			}
-			kingSteps(w, int(k.End-w.Tick))
-			if a == protocol.Shockwave {
-				w.damageEnemy(k.boss, 100, 1)
-				if k.boss.HP != 180 || k.End-w.Tick != 75 {
-					t.Fatal(k)
-				}
-			}
-		}
-		w.damageEnemy(k.boss, 100, 1)
-		if k.boss.HP != 80 {
-			t.Fatal("lingering bonus")
-		}
-	}
-}
-
 func TestKingControlAndClock(t *testing.T) {
 	w := kingArena(t, protocol.Guardian, protocol.Ranger, protocol.Cleric)
 	k := w.king
@@ -249,202 +252,11 @@ func TestKingControlAndClock(t *testing.T) {
 		t.Fatal(b, k)
 	}
 	kingSteps(w, int(end-w.Tick))
-	if p.Resources.HP != 158 {
+	if p.Resources.HP != 180-config.KingSweepDamage {
 		t.Fatal("control cancelled swing")
 	}
-	w.damageEnemy(b, 650, 1)
-	kingSteps(w, 1)
-	start := k.Start
-	w.damageEnemy(w.Enemies[k.Altar], 20, 1)
-	kingSteps(w, config.KingPeriod-1)
-	if k.Altar != 0 {
-		t.Fatal("early ritual")
-	}
-	kingSteps(w, 1)
-	if k.Action != protocol.Ritual || k.Start != start+config.KingPeriod {
-		t.Fatal("missed ritual")
-	}
-}
-
-func TestKingWaveAtWall(t *testing.T) {
-	w := kingArena(t, protocol.Ranger)
-	k := w.king
-	p := w.Players[1]
-	room := w.Dungeon.Room(k.boss.RoomID)
-	k.boss.Position = room.Bounds.Center()
-	p.Position = k.boss.Position.Add(protocol.Vec2{X: 6})
-	k.End = w.Tick + 1
-	kingSteps(w, 1)
-	if k.Action != protocol.Shockwave || math.Abs(float64(k.Length-(room.Bounds.Max.X-k.boss.Position.X))) > .02 {
-		t.Fatal(k)
-	}
-	p.Input.Move = protocol.Vec2{Y: 1}
-	p.InputAge = 0
-	kingSteps(w, 10)
-	p.Input.Move = protocol.Vec2{}
-	kingSteps(w, 70)
-	if k.Wave != nil || p.Resources.HP != 110 {
-		t.Fatal("wave dodge", p.Resources.HP)
-	}
-}
-
-func TestKingRitual(t *testing.T) {
-	for _, c := range []protocol.ClassID{protocol.Ranger, protocol.Guardian, protocol.Cleric} {
-		w := kingArena(t, c)
-		w.damageEnemy(w.king.boss, 300, 1)
-		kingSteps(w, 1)
-		p := w.Players[1]
-		altar := w.Enemies[w.king.Altar]
-		p.Position = altar.Position.Add(protocol.Vec2{Y: 2})
-		p.Aim = protocol.Vec2{Y: -1}
-		if err := w.attack(p); err != nil {
-			t.Fatal(err)
-		}
-		kingSteps(w, 30)
-		if !altar.Dead || w.king.Altar != 0 || len(w.Enemies) != 1 || w.Victory {
-			t.Fatal(c)
-		}
-	}
-	for _, tie := range []bool{false, true} {
-		w := kingArena(t, protocol.Guardian, protocol.Ranger, protocol.Cleric)
-		k := w.king
-		w.damageEnemy(k.boss, 750, 1)
-		kingSteps(w, 1)
-		blocked := k.Spawns[0]
-		w.Players[1].Position = blocked
-		kingSteps(w, 120)
-		if len(w.Enemies) != 3 || w.beginRitual() {
-			t.Fatal("summon limit")
-		}
-		for _, e := range w.Enemies {
-			if e.Position == blocked {
-				t.Fatal("overlap")
-			}
-		}
-		w.damageEnemy(k.boss, 700, 1)
-		if len(w.Enemies) != 3 || k.Phase != 3 {
-			t.Fatal("adds despawned")
-		}
-		if tie {
-			for _, p := range w.Players {
-				p.Dead = true
-			}
-		}
-		w.damageEnemy(k.boss, 9999, 1)
-		kingSteps(w, 3)
-		wins := 0
-		for _, e := range w.DrainEvents() {
-			if e.Kind == protocol.EventVictory {
-				wins++
-			} else if e.Kind == protocol.EventDefeat {
-				t.Fatal("defeat")
-			}
-		}
-		if !w.Victory || w.Defeat || wins != 1 || w.king != nil || len(w.Enemies) != 1 {
-			t.Fatal("cleanup")
-		}
-	}
-	w := kingArena(t, protocol.Guardian)
-	w.damageEnemy(w.king.boss, 300, 1)
-	kingSteps(w, 1)
-	w.Players[1].Dead = true
-	kingSteps(w, 1)
-	if !w.Defeat || w.Victory || w.king != nil || len(w.Enemies) != 0 {
-		t.Fatal("wipe")
-	}
-}
-
-func TestKingWaveCrossing(t *testing.T) {
-	for _, tc := range []struct {
-		name                 string
-		x, y, dx, dy, length float32
-		hit                  bool
-	}{
-		{"stationary", .1, 0, 0, 0, 6, true},
-		{"leave before contact", .22, .92, 0, .16, 6, false},
-		{"diagonal exit after contact", .05, .95, -.12, .12, 6, true},
-		{"behind front", -.05, 0, .17, 0, 6, false},
-		{"contact before wall", .12, 0, -.16, 0, .1, true},
-		{"contact after wall", .18, 0, -.16, 0, .1, false},
-		{"last step early exit", .05, .95, 0, .16, .1, true},
-		{"outside width", .05, -1.001, -.15, 0, 6, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			v := &protocol.KingWave{Direction: protocol.Vec2{X: 1}, Length: tc.length}
-			start := protocol.Vec2{X: tc.x, Y: tc.y}
-			end := start.Add(protocol.Vec2{X: tc.dx, Y: tc.dy})
-			if crossesKingWave(v, start, end) != tc.hit {
-				t.Fatal(tc)
-			}
-		})
-	}
-}
-
-func TestKingWaveDiscontinuity(t *testing.T) {
-	for _, mode := range []string{"dash", "teleport", "reconnect", "shield"} {
-		t.Run(mode, func(t *testing.T) {
-			w := kingArena(t, protocol.Guardian)
-			p, k := w.Players[1], w.king
-			f := protocol.Vec2{X: 1}
-			k.Direction, k.Length = f, 8
-			k.set(protocol.Shockwave, w.Tick, 1)
-			kingSteps(w, 12)
-			v := k.Wave
-			p.Position = v.Origin.Add(f.Mul(v.Distance + kingWaveStep + .1))
-			kingSteps(w, 1)
-			p.InvulnerableUntil = 0
-			want := p.Resources.HP
-			switch mode {
-			case "dash":
-				p.Position = p.Position.Add(f.Mul(config.DashDistance))
-				p.Input.Move = f.Mul(-1)
-				if err := w.dash(p); err != nil {
-					t.Fatal(err)
-				}
-				p.Input.Move = protocol.Vec2{}
-			case "shield":
-				p.ShieldUntil = w.Time + 1
-				want -= config.KingWaveDamage * .4
-			case "teleport", "reconnect":
-				if mode == "reconnect" {
-					w.RemovePlayer(p.ID)
-					if err := w.AddPlayer(3, p.Name, p.Class); err != nil {
-						t.Fatal(err)
-					}
-					p = w.Players[3]
-				}
-				p.Position = v.Origin.Add(f.Mul(v.Distance - .1))
-			}
-			kingSteps(w, 1)
-			if p.Resources.HP != want || k.struck[p] != (mode == "dash" || mode == "shield") {
-				t.Fatal(p.Resources.HP, k.struck[p])
-			}
-		})
-	}
-}
-
-func TestKingWalkingThroughWave(t *testing.T) {
-	w := kingArena(t, protocol.Guardian)
-	k, p := w.king, w.Players[1]
-	f := protocol.Vec2{X: 1}
-	k.Direction, k.Length = f, 6
-	k.set(protocol.Shockwave, w.Tick, 1)
-	kingSteps(w, 1)
-	kingSteps(w, 12)
-	v := k.Wave
-	p.Position = v.Origin.Add(f.Mul(v.Distance + .05))
-	p.InvulnerableUntil = 0
-	p.Input.Move = f.Mul(-1)
-	p.InputAge = 0
-	before := p.Resources.HP
-	t.Log("before", p.Position.Sub(v.Origin), v.Distance)
-	kingSteps(w, 1)
-	t.Log("after", p.Position.Sub(v.Origin), v.Distance, p.Resources.HP)
-	if p.Resources.HP != before-config.KingWaveDamage {
-		t.Fatal("missed crossing", p.Resources.HP)
-	}
-	kingSteps(w, 10)
-	if p.Resources.HP != before-config.KingWaveDamage {
-		t.Fatal(before, p.Resources.HP)
+	w.damageEnemy(b, b.HP-b.MaxHP*.5, 1)
+	if k.Phase != 2 || k.Action != protocol.Roar || k.End-k.Start != config.KingRoarTicks {
+		t.Fatal("transition did not take priority", k)
 	}
 }

@@ -13,6 +13,27 @@ type fireSample struct {
 	at        float32
 }
 
+// A short blade ribbon belongs to the blade itself, not the attack's
+// hit radius. Both ordinary Guardian attacks and Morgrave use the cold
+// stroke; the Avatar retains its longer orange burning blade.
+type bladeRibbonStyle struct {
+	life, opacity, inset float32
+	tint                 color.RGBA
+}
+
+func coldBladeRibbon() bladeRibbonStyle { return bladeRibbonStyle{.065, .36, .44, rgb(0xc9eaff)} }
+func hotBladeRibbon() bladeRibbonStyle  { return bladeRibbonStyle{.135, .55, .26, rgb(0xff6420)} }
+
+func drawBladeRibbon(points []fireSample, now float32, style bladeRibbonStyle) {
+	for i := 1; i < len(points); i++ {
+		a, b := points[i-1], points[i]
+		col := rl.Fade(style.tint, style.opacity*swingEase(1-(now-a.at)/style.life))
+		x, y := rl.Vector3Lerp(a.root, a.tip, style.inset), rl.Vector3Lerp(b.root, b.tip, style.inset)
+		surfaceQuad(x, a.tip, b.tip, y, col)
+		surfaceQuad(y, b.tip, a.tip, x, col)
+	}
+}
+
 // There is one Guardian slot per party. Retain a short, bounded history
 // of the socket in world space, never reproject it through the current aim.
 type fireHistory struct {
@@ -152,14 +173,14 @@ func (m bladeMotion) fire(root, tip point3) {
 		*m.swordTip = tip
 	}
 	if h := m.history; h != nil && m.weight() == 0 {
-		life, tint, opacity, inset := float32(.135), rgb(0xff6420), float32(.55), float32(.26)
+		style := hotBladeRibbon()
 		if m.heat == 0 {
-			life, tint, opacity, inset = .065, rgb(0xc9eaff), .36, .44
+			style = coldBladeRibbon()
 		}
 		n := 0
 		for _, sample := range h.points[:h.count] {
 			age := m.now - sample.at
-			if age >= 0 && age < life && rl.Vector3Distance(sample.root, root) < 2 {
+			if age >= 0 && age < style.life && rl.Vector3Distance(sample.root, root) < 2 {
 				h.points[n] = sample
 				n++
 			}
@@ -173,13 +194,7 @@ func (m bladeMotion) fire(root, tip point3) {
 			n++
 		}
 		h.count = n
-		for i := 1; i < n; i++ {
-			a, b := h.points[i-1], h.points[i]
-			col := rl.Fade(tint, opacity*swingEase(1-(m.now-a.at)/life))
-			x, y := rl.Vector3Lerp(a.root, a.tip, inset), rl.Vector3Lerp(b.root, b.tip, inset)
-			surfaceQuad(x, a.tip, b.tip, y, col)
-			surfaceQuad(y, b.tip, a.tip, x, col)
-		}
+		drawBladeRibbon(h.points[:n], m.now, style)
 	}
 	if m.heat <= 0 {
 		return

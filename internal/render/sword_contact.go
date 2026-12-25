@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"dungeonforge/internal/protocol"
+	"dungeonforge/internal/render/view"
 )
 
 // Slow the windup, accelerate through contact, then settle back into guard.
@@ -53,6 +54,7 @@ func (f *skillFrame) prepareSwords(s protocol.Snapshot) protocol.Snapshot {
 		clear(f.swords)
 	}
 	copied := false
+	_, kingRoom, kingArena := view.KingArena(s)
 	for i, h := range s.Players {
 		if h.Class != protocol.Guardian {
 			continue
@@ -60,12 +62,17 @@ func (f *skillFrame) prepareSwords(s protocol.Snapshot) protocol.Snapshot {
 		if f.swords == nil {
 			f.swords = make(map[protocol.EntityID]*swordSwing)
 		}
+		clock := s
+		buffered := kingArena && h.RoomID == kingRoom && s.SwarmTick > 0
+		if buffered {
+			clock = morgraveClock(s)
+		}
 		sw := f.swords[h.ID]
 		if sw == nil {
 			sw = &swordSwing{room: h.RoomID}
 			f.swords[h.ID] = sw
 		} else if sw.room != h.RoomID {
-			*sw = swordSwing{room: h.RoomID, since: s.Tick}
+			*sw = swordSwing{room: h.RoomID, since: clock.Tick}
 			f.embers = fireHistory{}
 		}
 		if !h.AttackPending || h.Dead || h.AttackDuration <= 0 {
@@ -76,7 +83,11 @@ func (f *skillFrame) prepareSwords(s protocol.Snapshot) protocol.Snapshot {
 			s.Players = slices.Clone(s.Players)
 			copied = true
 		}
-		s.Players[i] = sw.pose(s, h)
+		if buffered {
+			s.Players[i] = sw.poseBuffered(clock, h)
+		} else {
+			s.Players[i] = sw.pose(s, h)
+		}
 	}
 	// Most frames need no copy. Keep non-sword feedback untouched.
 	stale := func(hit protocol.HitEffect) bool {
@@ -130,6 +141,45 @@ func (sw *swordSwing) pose(s protocol.Snapshot, h protocol.PlayerState) protocol
 		elapsed = sw.stopped + u*(h.AttackDuration-sw.stopped)
 	}
 	sw.shown = max(sw.shown, elapsed)
+	h.AttackStateLeft = max(0, h.AttackDuration-sw.shown)
+	return h
+}
+
+// Morgrave uses the buffered position/state clock, so its opponent's
+// sword must not extrapolate nearly two packets ahead of the visible body.
+// Reach the central keyframe on the actual integer server contact tick,
+// then pause there only for a confirmed hit. A miss never gains a pause.
+func (sw *swordSwing) poseBuffered(s protocol.Snapshot, h protocol.PlayerState) protocol.PlayerState {
+	base := h.AttackDuration - h.AttackStateLeft
+	start := int64(s.Tick) - int64(math.Round(float64(base*protocol.TickRate)))
+	if start != sw.start || sw.step != h.SwordStep {
+		*sw = swordSwing{room: sw.room, since: sw.since, start: start, step: h.SwordStep}
+	}
+	elapsed := min(h.AttackDuration, base+s.FrameOffset)
+	centre := h.AttackDuration * .6
+	ticks := int64(math.Ceil(float64(centre*protocol.TickRate) - .0001))
+	contact := float32(ticks) / protocol.TickRate
+	var pause float32
+	if elapsed >= contact-.000001 {
+		for _, hit := range s.Hits {
+			c := hit.Sword
+			if c != nil && c.Owner == h.ID && c.Step == h.SwordStep && int64(hit.Tick) == start+ticks && hit.Tick >= sw.since && hit.Tick <= s.Tick {
+				pause = max(pause, swordPause(hit))
+			}
+		}
+		if h.AttackDuration-contact < pause+1./protocol.TickRate {
+			pause = 0
+		}
+	}
+	shown := centre
+	if elapsed < contact {
+		shown = centre * max(float32(0), elapsed) / max(.0001, contact)
+	} else {
+		u := max(float32(0), min(float32(1), (elapsed-contact-pause)/max(.0001, h.AttackDuration-contact-pause)))
+		shown = centre + (h.AttackDuration-centre)*u
+	}
+	// A late packet never rewinds the already seen blade.
+	sw.shown = max(sw.shown, shown)
 	h.AttackStateLeft = max(0, h.AttackDuration-sw.shown)
 	return h
 }

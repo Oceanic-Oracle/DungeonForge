@@ -115,10 +115,15 @@ func (s *StylizedScene) DrawParticles() {
 
 func (s *StylizedScene) DrawHitAccents(snapshot protocol.Snapshot) {
 	for _, hit := range snapshot.Hits {
-		if hit.Sword != nil {
+		// The bash has a localized chest-height impact of its own. Do not
+		// paint an expanding floor ring under the confirmed punch.
+		if hit.Sword != nil || hit.Boss && hit.BossAction == protocol.KingBash {
 			continue
 		}
 		age := float32(snapshot.Tick-hit.Tick) / 30
+		if hit.Boss {
+			age = combatHitAge(snapshot, hit)
+		}
 		if age < 0 || age > .32 {
 			continue
 		}

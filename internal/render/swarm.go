@@ -70,6 +70,17 @@ func (g *PrimitiveGeometry) swarmFacing(e protocol.EnemyState, tick float64) swa
 			} else {
 				walk = max(0, walk-fade)
 			}
+		} else if e.Kind == protocol.Morgrave {
+			gait += sign * float64(stride.Length()) * 5
+			// A short fade on gait envelopes avoids popping the feet
+			// into a fresh stride at an approach/attack boundary. The
+			// sprint uses its own explicit phase-II curve unchanged.
+			fade := float32(tick-old.tick) / 3
+			if e.Velocity.Length() > .05 {
+				walk = min(1, walk+fade)
+			} else {
+				walk = max(0, walk-fade)
+			}
 		} else {
 			gait += sign * float64(stride.Length()) * 5
 		}

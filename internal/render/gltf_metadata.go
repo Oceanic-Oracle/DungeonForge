@@ -52,7 +52,7 @@ func readModelMetadata(path string) ([]meshMetadata, error) {
 		return nil, err
 	}
 	if strings.EqualFold(filepath.Ext(path), ".glb") {
-		if len(data) < 20 || string(data[:4]) != "glTF" {
+		if len(data) < 20 || string(data[:4]) != "glTF" || binary.LittleEndian.Uint32(data[4:8]) != 2 || uint64(binary.LittleEndian.Uint32(data[8:12])) != uint64(len(data)) {
 			return nil, fmt.Errorf("invalid GLB header")
 		}
 		length := int(binary.LittleEndian.Uint32(data[12:16]))

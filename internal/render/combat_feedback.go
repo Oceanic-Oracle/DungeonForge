@@ -15,6 +15,32 @@ func hitAge(s protocol.Snapshot, tick uint64) float32 {
 	return float32(s.Tick-tick)/protocol.TickRate + s.FrameOffset
 }
 
+// Enemy boss motion uses a buffered server clock. Damage numbers, sparks
+// and reactions for those confirmed hits must use that exact same clock.
+func combatHitAge(s protocol.Snapshot, h protocol.HitEffect) float32 {
+	kingTarget := false
+	if s.King != nil && h.TargetID == s.King.ID {
+		kingTarget = true
+	} else {
+		for _, e := range s.Enemies {
+			if e.ID == h.TargetID && e.Kind == protocol.Morgrave {
+				kingTarget = true
+				break
+			}
+		}
+	}
+	if !h.Boss && !kingTarget {
+		return hitAge(s, h.Tick)
+	}
+	// Lead is the exact fractional tick at which the swept blade (or
+	// rushing body) first intersected the victim in the server step.
+	now := float64(s.Tick) + float64(s.FrameOffset)*protocol.TickRate
+	if s.SwarmTick > 0 {
+		now = s.SwarmTick
+	}
+	return float32(now-float64(h.Tick)+float64(max(0, min(1, h.BossLead)))) / protocol.TickRate
+}
+
 type swordImpact struct {
 	origin, tangent point3
 	metal           bool
@@ -91,10 +117,10 @@ func drawSwordImpact(s protocol.Snapshot, hit protocol.HitEffect, age float32) {
 func (r *Renderer) drawHitEffects3D(snapshot protocol.Snapshot) {
 	for _, hit := range snapshot.Hits {
 		if hit.Sword != nil {
-			drawSwordImpact(snapshot, hit, hitAge(snapshot, hit.Tick))
+			drawSwordImpact(snapshot, hit, combatHitAge(snapshot, hit))
 			continue
 		}
-		age := hitAge(snapshot, hit.Tick)
+		age := combatHitAge(snapshot, hit)
 		if age < 0 || age > .6 {
 			continue
 		}
@@ -127,7 +153,7 @@ func (r *Renderer) drawHitEffects3D(snapshot protocol.Snapshot) {
 func angle32(value float64) float32 { return float32(value) }
 func (r *Renderer) drawDamageNumbers(snapshot protocol.Snapshot, localID protocol.EntityID) {
 	for _, hit := range snapshot.Hits {
-		age := hitAge(snapshot, hit.Tick)
+		age := combatHitAge(snapshot, hit)
 		if age < 0 || age > .6 {
 			continue
 		}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"unicode/utf8"
 
 	rl "github.com/gen2brain/raylib-go/raylib"
 )
@@ -103,4 +104,20 @@ func resourcePath(root, name string) string {
 		return name
 	}
 	return filepath.Join(root, filepath.FromSlash(name))
+}
+
+// raylib 5.5 opens a native narrow-character path on Windows. The portable
+// launcher runs inside bin: an ASCII resource name relative to that directory
+// works even if the user's Downloads/extraction directory contains Cyrillic.
+// Keep the canonical absolute path for Go's Unicode-aware IO and cache keys.
+func nativeAssetPath(path string) string {
+	if path == "" {
+		return path
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		if relative, err := filepath.Rel(cwd, path); err == nil && len(relative) == utf8.RuneCountInString(relative) {
+			return filepath.ToSlash(relative)
+		}
+	}
+	return filepath.ToSlash(path)
 }
