@@ -2,10 +2,11 @@ package network
 
 import (
 	"context"
-	"dungeonforge/internal/protocol"
-	"dungeonforge/internal/simulation"
 	"testing"
 	"time"
+
+	"dungeonforge/internal/protocol"
+	"dungeonforge/internal/simulation"
 )
 
 func TestPrivateRewardSnapshot(t *testing.T) {
@@ -58,20 +59,40 @@ func TestQUICFountainReconnect(t *testing.T) {
 }
 func checkQUICReward(t *testing.T, ability protocol.SkillID) {
 	class := protocol.Ranger
-	equip := func(w *simulation.World) {
-		if ability == protocol.Aegis || ability == protocol.Snare || ability == protocol.Wave {
-			w.Players[1].Skills["R"] = ability
-		}
-	}
 	if ability == protocol.Aegis {
 		class = protocol.Guardian
 	} else if ability == protocol.Wave {
 		class = protocol.Cleric
 	}
+	checkQUICRewardForSkill(t, class, protocol.PowerShot, ability)
+}
+
+// Cast each granted skill through the ordinary campaign flow with no client
+// authority over the selected reward or its cooldown. Test both a new skill
+// and an equipped skill's upgrade through pending/claimed reconnects.
+func Test46ANewFountainRewardsQUIC(t *testing.T) {
+	for _, tc := range []struct {
+		class protocol.ClassID
+		id    protocol.SkillID
+	}{
+		{protocol.Guardian, protocol.ShieldBash}, {protocol.Ranger, protocol.HareTurn}, {protocol.Cleric, protocol.CenserSweep},
+	} {
+		t.Run(string(tc.class)+"/new", func(t *testing.T) { checkQUICRewardForSkill(t, tc.class, tc.id, "") })
+		t.Run(string(tc.class)+"/upgrade", func(t *testing.T) { checkQUICRewardForSkill(t, tc.class, tc.id, tc.id) })
+	}
+}
+
+func checkQUICRewardForSkill(t *testing.T, class protocol.ClassID, wantedSkill, ability protocol.SkillID) {
+	active := ability != "" && ability != protocol.Dash && ability != protocol.BasicAttack
+	equip := func(w *simulation.World) {
+		if active {
+			w.Players[1].Skills["R"] = ability
+		}
+	}
 	dash := ability == protocol.Dash
 	matches := func(r protocol.Reward) bool {
 		if ability == "" {
-			return r.Skill == protocol.PowerShot
+			return r.Skill == wantedSkill
 		}
 		if ability == protocol.BasicAttack {
 			return r.Upgrade.Ability == ability && r.Upgrade.Rarity == "Legendary"
@@ -189,7 +210,7 @@ func checkQUICReward(t *testing.T, ability protocol.SkillID) {
 		if p.Level != 2 || p.Offer.Token != 0 || !p.Used[offer.Fountain] || len(p.RewardHistory) != 1 {
 			return false
 		}
-		if ability == protocol.Aegis || ability == protocol.Snare || ability == protocol.Wave {
+		if active {
 			return p.Skills["Q"] == ability && p.Cooldowns["Q"] > 0 && matches(p.RewardHistory[0]) && p.Upgrades[p.RewardHistory[0].Upgrade]
 		}
 		if ability == protocol.BasicAttack {

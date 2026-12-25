@@ -214,11 +214,24 @@ func (f *hudMotion) drawHotbar(h p.PlayerState, now float32, hover int) {
 		} else {
 			drawText(t.key, x+5, y+3, 14, gold)
 		}
-		rewardLine(t.label, mid, y+49, w-5, 15, white)
-		if t.blocked != "" {
-			rewardLine(t.blocked, mid, y+65, w-4, 14, rgb(0xff9880))
+		costY := y + 65
+		if textWidth(t.label, 12) > w-5 {
+			// Use the full slot for multiword names. Maintaining a tiny
+			// one-line label still lets some localized names cross the border.
+			lines, n := fittedLines(t.label, w-5, 12, 29)
+			for j, line := range lines {
+				rewardLine(line, mid, y+46+int32(j)*(n+1), w-5, n, white)
+			}
+			if len(lines) > 1 {
+				costY = y + 70
+			}
 		} else {
-			rewardLine(t.cost, mid, y+65, w-4, 14, mist)
+			rewardLine(t.label, mid, y+49, w-5, 15, white)
+		}
+		if t.blocked != "" {
+			rewardLine(t.blocked, mid, costY, w-4, 14, rgb(0xff9880))
+		} else {
+			rewardLine(t.cost, mid, costY, w-4, 14, mist)
 		}
 	}
 	if alpha := motion.hotbarHintAlpha(id); alpha > 0 && len(lines) > 0 {
@@ -240,8 +253,5 @@ func (f *hudMotion) drawHotbar(h p.PlayerState, now float32, hover int) {
 }
 
 func hintHeight(s string, w int32) int32 {
-	if textWidth(s, 16) > w-32 {
-		return 38
-	}
-	return 20
+	return 1 + int32(len(wrapSkillText(s, w-32, 16)))*19
 }

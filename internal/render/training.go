@@ -104,6 +104,7 @@ func (m *Menu) trainingContents(s p.Snapshot, hero p.PlayerState, send func(p.Ac
 	}
 	if m.trainingClass != hero.Class {
 		m.ResetTrainingPassive()
+		m.trainingSkillPage, m.trainingSkillDetail = 0, ""
 		m.trainingClass = hero.Class
 	}
 	for i, label := range []string{Text("Hero and bosses"), Text("Skills"), Text("Relics"), altarText("Passives", "Пассивки")} {
@@ -150,42 +151,7 @@ func (m *Menu) trainingContents(s p.Snapshot, hero p.PlayerState, send func(p.Ac
 		drawText(Text("Test revival at a fountain"), x+290, y+401, 17, mist)
 		drawText(Text("Changing class resets the build."), x+18, y+457, 16, mist)
 	case 1:
-		for i, label := range []string{Text("Common"), Text("Rare"), Text("Epic"), Text("Legendary")} {
-			centerText(label, x+416+int32(i)*86, y+151, 15, mist)
-		}
-		for i, id := range append([]p.SkillID{p.BasicAttack, p.Dash}, config.UpgradeableSkills[hero.Class]...) {
-			top := y + 173 + int32(i)*42
-			name := Text(config.Classes[hero.Class].Abilities[id].Name)
-			if i == 0 {
-				name = Text("Attack") + " · " + bindPrimary(config.BindAttack)
-			} else if i == 1 {
-				name = Text("Dash")
-			}
-			rewardLine(name, x+108, top+8, 185, 18, white)
-			if i >= 2 {
-				for j, k := range []p.AbilitySlot{"Q", "E", "R"} {
-					if button("bind."+string(id)+string(k), x+211+int32(j)*52, top, 46, 35, bindPrimary(skillBind(k)), hero.Skills[k] == id) {
-						act(p.Action{Command: "bind", Slot: k, Upgrade: p.Upgrade{Ability: id}})
-					}
-				}
-			}
-			for j, rar := range config.UpgradeRarities {
-				u := p.Upgrade{Ability: id, Rarity: rar}
-				on := hero.Upgrades[u]
-				label := "-"
-				if on {
-					label = "+"
-				}
-				if button("upgrade."+string(id)+rar, x+376+int32(j)*86, top, 80, 35, label, on) {
-					act(p.Action{Command: "toggle", Upgrade: u})
-				}
-			}
-		}
-		for i, label := range []string{Text("No upgrades"), Text("All upgrades")} {
-			if button(fmt.Sprint("training.max.", i), x+16+int32(i)*354, y+438, 346, 40, label, false) {
-				act(p.Action{Command: []string{"base", "max"}[i]})
-			}
-		}
+		m.trainingSkills(x, y, hero, act)
 	case 2:
 		drawText(Text("Choose a chest drop or equip it directly in a slot below."), x+18, y+161, 18, mist)
 		for i := 0; i < int(p.RelicCount-1); i++ {
@@ -211,8 +177,15 @@ func (m *Menu) trainingContents(s p.Snapshot, hero p.PlayerState, send func(p.Ac
 }
 
 func (m *Menu) ToggleTraining(escape bool) {
+	if escape && !m.trainingReset && m.trainingPage == 1 && m.trainingSkillDetail != "" {
+		m.trainingSkillDetail = ""
+		return
+	}
 	if !escape || !m.trainingReset {
 		m.TrainingOpen = !m.TrainingOpen
+		if !m.TrainingOpen {
+			m.trainingSkillDetail = ""
+		}
 	}
 	m.trainingReset = false
 }

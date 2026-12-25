@@ -811,7 +811,7 @@ func main() {
 		}
 		var overlay func()
 		if ui.TrainingOpen {
-			renderer.UpdateCamera(snapshot, localID, rl.GetFrameTime())
+			renderer.UpdateTrainingCamera(snapshot, localID, rl.GetFrameTime())
 			overlay = func() { ui.TrainingPanel(snapshot, local, sendAction) }
 		} else if menu {
 			overlay = func() { ui.Overlay(local, sendAction) }

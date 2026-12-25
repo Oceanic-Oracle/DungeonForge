@@ -90,6 +90,8 @@ type Menu struct {
 	seed                       seedEditor
 	TrainingOpen               bool
 	trainingPage               int
+	trainingSkillPage          int
+	trainingSkillDetail        protocol.SkillID
 	trainingReset              bool
 	trainingPassive            protocol.Passive
 	trainingClass              protocol.ClassID

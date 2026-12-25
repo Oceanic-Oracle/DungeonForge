@@ -1,8 +1,10 @@
 package config
 
 import (
-	"dungeonforge/internal/protocol"
+	"maps"
 	"testing"
+
+	"dungeonforge/internal/protocol"
 )
 
 func TestEveryClassHasCompleteLoadout(t *testing.T) {
@@ -14,8 +16,21 @@ func TestEveryClassHasCompleteLoadout(t *testing.T) {
 		if RewardWeights["Common"] <= RewardWeights["Legendary"] {
 			t.Fatal("rarity weights")
 		}
-		if len(c.Abilities) != 4 {
-			t.Fatal(id)
+		if len(c.Abilities) != 10 || len(UpgradeableSkills[id]) != len(c.Abilities) {
+			t.Fatalf("%s: catalog=%d, upgradeable=%d", id, len(c.Abilities), len(UpgradeableSkills[id]))
+		}
+		catalog := map[protocol.SkillID]bool{}
+		rarities := map[string]int{}
+		for _, k := range UpgradeableSkills[id] {
+			a, exists := c.Abilities[k]
+			if !exists || catalog[k] {
+				t.Fatalf("%s: duplicate or unknown %s", id, k)
+			}
+			catalog[k] = true
+			rarities[a.Rarity]++
+		}
+		if !maps.Equal(rarities, map[string]int{"Common": 4, "Rare": 2, "Epic": 2, "Legendary": 2}) {
+			t.Fatalf("%s: %v", id, rarities)
 		}
 		for slot, a := range c.Abilities {
 			if a.Name == "" || a.Effect == "" || RewardWeights[a.Rarity] <= 0 || a.Cooldown <= 0 {

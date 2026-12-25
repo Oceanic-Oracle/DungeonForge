@@ -45,6 +45,10 @@ func (s *StylizedScene) DrawPlayer(player protocol.PlayerState, tick uint64) {
 	pose.walk.sample(player.ID, frame, player.Position, vel, yaw, .157, 1.98, .17)
 	pose.syncAttack(player)
 	pose.stomp = s.effects.guardianStomp(player)
+	pose.cast = cast46Pose{}
+	if s.effects != nil && pose.stomp.weight == 0 && s.blade.weight() == 0 && s.gesture == 0 {
+		pose.cast = s.effects.actorCast46(player)
+	}
 	pose.head = rl.Vector3Add(base, v3(0, 2.18-pose.stomp.dip, 0))
 	moving := player.Velocity.Length() > .1
 	if !s.drawActorModelMotion(modelName, player.ID, clip, loop, moving, base, yaw) && !s.drawActorModelMotion("player", player.ID, clip, loop, moving, base, yaw) {

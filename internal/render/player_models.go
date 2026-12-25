@@ -27,18 +27,22 @@ func (r *Renderer) drawPlayerModel(player protocol.PlayerState, tick uint64) {
 	}
 	rl.DrawCircle3D(worldPosition(player.Position, .02), .65, rl.Vector3{X: 1}, 90, color.RGBA{R: 12, G: 13, B: 16, A: 180})
 	shift := r.effects.playerReaction(player).shoulders
+	cast := cast46Pose{}
+	if !r.ghost {
+		cast = r.effects.actorCast46(player)
+	}
 	switch player.Class {
 	case protocol.Guardian:
 		r.drawGuardianModel(base, shift, yaw, tint, player)
 	case protocol.Ranger:
-		r.drawRangerModel(base, shift, yaw, tint, player.Velocity, player.ID)
+		r.drawRangerModel(base, shift, yaw, tint, player.Velocity, player.ID, cast)
 	case protocol.Cleric:
 		player = clericCastPose(player, tick)
 		progress := float32(0)
 		if player.AttackPending && player.AttackDuration > 0 {
 			progress = min(1, max(0, 1-player.AttackStateLeft/player.AttackDuration))
 		}
-		r.drawClericModel(base, shift, yaw, tint, progress, player.Velocity, player.ID)
+		r.drawClericModel(base, shift, yaw, tint, progress, player.Velocity, player.ID, cast)
 	}
 	if player.RootedUntil > float32(tick)/30 {
 		drawSnare(player.Position)
@@ -66,6 +70,10 @@ func (r *Renderer) drawGuardianModel(base, shift rl.Vector3, yaw float32, tint c
 	stamp := r.effects.guardianStomp(player)
 	if r.ghost {
 		stamp = guardianStomp{}
+	}
+	cast := cast46Pose{}
+	if !r.ghost && stamp.weight == 0 && cleave == 0 {
+		cast = r.effects.actorCast46(player)
 	}
 	base.Y *= 1 - stamp.weight
 	origin, aim := base, yaw
@@ -110,17 +118,27 @@ func (r *Renderer) drawGuardianModel(base, shift rl.Vector3, yaw float32, tint c
 	} else {
 		r.drawModelLegs(origin, aim, player.Velocity, player.ID, darkMetal, .1)
 	}
+	castBase, castYaw := base, yaw
+	if cast.weight > 0 {
+		base = modelPoint(base, yaw, 0, 0, cast.k.lean*cast.weight)
+		yaw += (cast.k.turn + .65*cast.bearing(yaw)) * cast.weight
+		headYaw += cast.k.turn * cast.weight * .32
+	}
 	r.modelCube(base, yaw, 0, 1.03, 0, .8, .72, .5, tint)
 	r.modelCube(belt, beltYaw, 0, .76, .02, .84, .13, .53, color.RGBA{R: 160, G: 125, B: 65, A: 255})
 	for _, side := range []float32{-.49, .49} {
 		r.modelCube(base, yaw, side, 1.28, 0, .34, .28, .58, metal)
-		if side > 0 || (cleave == 0 && !swinging) {
+		if cast.weight == 0 && (side > 0 || (cleave == 0 && !swinging)) {
 			r.modelCube(base, yaw, side, .96, 0, .18, .5, .22, darkMetal)
 		}
 	}
 	r.modelCube(base, headYaw, 0, 1.6, 0, .56, .5, .52, metal)
 	r.modelCube(base, headYaw, 0, 1.65, .275, .48, .13, .035, voxelDark)
 	r.modelCube(base, headYaw, 0, 1.87, 0, .62, .12, .56, tint)
+	if cast.weight > 0 {
+		r.drawVoxelCast46(castBase, castYaw, cast, protocol.Guardian, metal, darkMetal, player.ID, motion)
+		return
+	}
 	shieldOffset := view.OrbitOffset(yaw, .68, .12)
 	shieldPosition := rl.Vector3Add(base, rl.Vector3{X: shieldOffset.X, Y: .95, Z: shieldOffset.Y})
 	if h := r.effects.shields[player.ID]; h != nil && !r.ghost {
@@ -161,40 +179,66 @@ func (r *Renderer) drawGuardianModel(base, shift rl.Vector3, yaw float32, tint c
 		r.meleeBlade(base, yaw, -.58, progress, attacking && !player.Dead, white, motion)
 	}
 }
-func (r *Renderer) drawRangerModel(base, shift rl.Vector3, yaw float32, tint color.RGBA, velocity protocol.Vec2, id protocol.EntityID) {
+func (r *Renderer) drawRangerModel(base, shift rl.Vector3, yaw float32, tint color.RGBA, velocity protocol.Vec2, id protocol.EntityID, casts ...cast46Pose) {
 	leather := color.RGBA{R: 85, G: 65, B: 45, A: 255}
 	skin := color.RGBA{R: 195, G: 150, B: 110, A: 255}
 	r.drawModelLegs(base, yaw, velocity, id, leather, .09)
 	r.modelCube(base, yaw, 0, .78, .02, .7, .12, .45, leather)
 	base = rl.Vector3Add(base, shift)
+	cast := firstCast46(casts)
+	castBase, castYaw := base, yaw
+	if cast.weight > 0 {
+		base = modelPoint(base, yaw, 0, 0, cast.k.lean*cast.weight)
+		yaw += (cast.k.turn + .65*cast.bearing(yaw)) * cast.weight
+	}
 	r.modelCube(base, yaw, 0, 1.05, 0, .66, .68, .42, tint)
 	r.modelCube(base, yaw, 0, 1.02, -.245, .58, .78, .08, color.RGBA{R: 35, G: 100, B: 55, A: 255})
 	for _, side := range []float32{-.4, .4} {
-		r.modelCube(base, yaw, side, 1.02, 0, .16, .55, .18, leather)
+		if cast.weight <= 0 {
+			r.modelCube(base, yaw, side, 1.02, 0, .16, .55, .18, leather)
+		}
 	}
 	r.drawHumanHead(base, yaw, skin)
 	r.modelCube(base, yaw, 0, 1.83, -.04, .54, .22, .46, tint)
 	r.modelCube(base, yaw, 0, 1.63, -.235, .5, .4, .08, tint)
 	r.drawQuiver(base, yaw, leather)
+	if cast.weight > 0 {
+		r.drawVoxelCast46(castBase, castYaw, cast, protocol.Ranger, leather, skin, id, bladeMotion{})
+		return
+	}
 	r.drawArcherBow(base, yaw, "")
 }
-func (r *Renderer) drawClericModel(base, shift rl.Vector3, yaw float32, tint color.RGBA, progress float32, velocity protocol.Vec2, id protocol.EntityID) {
+func (r *Renderer) drawClericModel(base, shift rl.Vector3, yaw float32, tint color.RGBA, progress float32, velocity protocol.Vec2, id protocol.EntityID, casts ...cast46Pose) {
 	ivory := color.RGBA{R: 220, G: 215, B: 180, A: 255}
 	skin := color.RGBA{R: 195, G: 150, B: 110, A: 255}
 	r.drawModelLegs(base, yaw, velocity, id, color.RGBA{R: 90, G: 75, B: 55, A: 255}, .08)
 	r.modelCube(base, yaw, 0, .55, 0, .72, .85, .52, color.RGBA{R: 145, G: 115, B: 55, A: 255})
 	turn, lean := clericBodyMotion(progress, velocity.Length() > .1)
 	base = rl.Vector3Add(base, shift)
+	cast := firstCast46(casts)
+	if progress > 0 || waveGesture(r.effects.snapshot, id) > 0 {
+		cast = cast46Pose{}
+	}
+	if cast.weight > 0 {
+		lean += cast.k.lean * cast.weight
+		turn -= (cast.k.turn + .65*cast.bearing(yaw)) * cast.weight
+	}
 	body := modelPoint(base, yaw, 0, 0, .54*lean)
 	r.modelCube(body, yaw-turn, 0, 1.05, 0, .68, .62, .44, ivory)
 	for _, side := range []float32{-.2, .2} {
 		r.modelCube(body, yaw-turn, side, 1.05, .235, .11, .7, .05, tint)
-		r.modelCube(body, yaw-turn, side*2, 1.03, 0, .17, .55, .2, ivory)
+		if cast.weight <= 0 {
+			r.modelCube(body, yaw-turn, side*2, 1.03, 0, .17, .55, .2, ivory)
+		}
 	}
 	r.drawHumanHead(base, yaw, skin)
 	r.modelCube(body, yaw, 0, 1.84, 0, .56, .12, .48, tint)
 	r.modelCube(body, yaw, 0, 1.69, -.23, .52, .32, .08, ivory)
 	r.geometry.Draw(ShapeSphere, modelPoint(body, yaw-turn, 0, 1.12, .29), rl.Vector3{X: .2, Y: .2, Z: .2}, 0, color.RGBA{R: 110, G: 255, B: 190, A: 255})
+	if cast.weight > 0 {
+		r.drawVoxelCast46(base, yaw, cast, protocol.Cleric, ivory, skin, id, bladeMotion{})
+		return
+	}
 	g := waveGesture(r.effects.snapshot, id)
 	base.Y += .24 * g
 	if g > 0 {

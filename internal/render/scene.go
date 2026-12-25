@@ -281,6 +281,16 @@ func classColor(class protocol.ClassID) color.RGBA {
 }
 
 func (r *Renderer) UpdateCamera(snapshot protocol.Snapshot, localID protocol.EntityID, dt float32) {
+	r.updateCamera(snapshot, localID, dt, true)
+}
+
+// A modal training catalog can scroll between pages while the camera keeps
+// following the player. The same wheel gesture must not also zoom the world.
+func (r *Renderer) UpdateTrainingCamera(snapshot protocol.Snapshot, localID protocol.EntityID, dt float32) {
+	r.updateCamera(snapshot, localID, dt, false)
+}
+
+func (r *Renderer) updateCamera(snapshot protocol.Snapshot, localID protocol.EntityID, dt float32, zoom bool) {
 	local, ok := LocalPlayer(snapshot, localID)
 	if !ok {
 		return
@@ -299,7 +309,9 @@ func (r *Renderer) UpdateCamera(snapshot protocol.Snapshot, localID protocol.Ent
 		amount = 1
 	}
 	r.cameraTarget = rl.Vector3Lerp(r.cameraTarget, target, amount)
-	r.distance -= rl.GetMouseWheelMove() * 1.4
+	if zoom {
+		r.distance -= rl.GetMouseWheelMove() * 1.4
+	}
 	minimum, maximum := float32(13), float32(30)
 	if r.mode == ModeStylized {
 		minimum, maximum = 11, 24

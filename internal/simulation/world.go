@@ -316,6 +316,9 @@ func (w *World) AddPlayer(id protocol.EntityID, name string, classID protocol.Cl
 		for i := range w.Areas {
 			if w.Areas[i].owner == oldID {
 				w.Areas[i].owner = id
+				if w.Areas[i].Area.Owner == oldID {
+					w.Areas[i].Area.Owner = id
+				}
 			}
 		}
 		for _, shot := range w.Projectiles {
@@ -901,9 +904,10 @@ func (w *World) Snapshot() protocol.Snapshot {
 		}
 	}
 	for _, a := range w.Areas {
-		if a.Skill == protocol.Cleave || a.Skill == protocol.Shout || a.Skill == protocol.Rain || a.Skill == protocol.Wave || a.Skill == protocol.Sanctuary {
+		if _, expanded := expandedSkills[a.Skill]; expanded || a.Skill == protocol.Cleave || a.Skill == protocol.Shout || a.Skill == protocol.Rain || a.Skill == protocol.Wave || a.Skill == protocol.Sanctuary {
 			a.Area.Owner = a.owner
 		}
+		a.Area.Path = slices.Clone(a.Area.Path)
 		s.Areas = append(s.Areas, a.Area)
 	}
 	for _, p := range w.sortedPlayers() {
@@ -1064,6 +1068,10 @@ func (w *World) damagePlayer(p *Player, damage float32) {
 
 func (w *World) damagePlayerAlong(p *Player, damage float32, incoming protocol.Vec2) {
 	if p.Dead || p.InvulnerableUntil > w.Time {
+		return
+	}
+	damage = w.guardian46aGuard(p, damage, incoming)
+	if damage <= 0 {
 		return
 	}
 	if damage > 0 && !p.runeUsed && p.Owner == 0 && w.curse.WithRune && !w.curse.Open && p.RoomID == w.curse.Room && w.Dungeon.Room(p.RoomID).State == dungeon.RoomActive {

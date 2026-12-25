@@ -10,6 +10,8 @@ import (
 func frameTime(s p.Snapshot) float32 { return float32(s.Tick)/p.TickRate + s.FrameOffset }
 
 type skillFrame struct {
+	castHistory map[p.EntityID]p.Area // short-lived owner gestures; independent of changes to spell geometry
+
 	shields  shieldMarks
 	fire     *flameBatch
 	aura     armorFire
@@ -25,6 +27,7 @@ type skillFrame struct {
 func (f *skillFrame) update(s p.Snapshot) {
 	f.swordTip = point3{}
 	prev := f.snapshot
+	f.observeCasts46(s, prev)
 	if f.aura.update(prev, s) {
 		f.embers = fireHistory{}
 	}

@@ -22,6 +22,9 @@ var skillUpgrades = map[protocol.SkillID]map[string]string{
 }
 
 func skillEffect(id protocol.SkillID, a config.Ability) string {
+	if describe := expandedDescriptions[id]; describe != nil {
+		return describe(a)
+	}
 	var effect string
 	switch id {
 	case protocol.Heal:

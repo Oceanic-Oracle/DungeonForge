@@ -177,6 +177,9 @@ func SkillStats(id protocol.SkillID, a Ability, upgrades protocol.Upgrades) Abil
 		}
 		a.Count = int(a.Duration)
 	default:
+		if stats := expandedSkillStats[id]; stats != nil {
+			return stats(a, upgrades)
+		}
 		return a
 	}
 	a.Legendary = has("Legendary")

@@ -9,6 +9,9 @@ import (
 
 type zone struct {
 	protocol.Area
+	guardian46         *guardian46Harpoon
+	cleric46           *cleric46State
+	ranger46           *rangerZone46
 	nextVolley         uint64
 	remaining          int
 	damage, lastDamage float32
@@ -57,6 +60,10 @@ func (w *World) applySkill(p *Player, id protocol.SkillID, dir, point protocol.V
 }
 
 func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point protocol.Vec2, a config.Ability) {
+	if spec, ok := expandedSkills[id]; ok {
+		spec.cast(w, p, id, dir, point, a)
+		return
+	}
 	area := func(pos protocol.Vec2, radius, duration float32) {
 		w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: id, Center: pos, Direction: dir, Radius: radius, Until: w.Time + duration}, owner: p.ID})
 	}
@@ -232,8 +239,17 @@ func (w *World) updateSkills(dt float32) {
 			e.NextBurn += protocol.TickRate
 		}
 	}
-	keep := w.Areas[:0]
-	for _, a := range w.Areas {
+	// Tick in place before compacting: a damage reaction may consume another
+	// skill's ward, so copying a zone before its last reaction would restore
+	// already spent charges. Zones spawned during the update tick next frame.
+	startLen := len(w.Areas)
+	alive := make([]bool, startLen)
+	for i := 0; i < startLen && i < len(w.Areas); i++ {
+		a := &w.Areas[i]
+		if spec, ok := expandedSkills[a.Skill]; ok && spec.tick != nil {
+			alive[i] = spec.tick(w, a, dt)
+			continue
+		}
 		var pulse protocol.LightPulse
 		if a.Skill == protocol.Sanctuary {
 			pulse = protocol.LightPulse{Skill: a.Skill, Owner: a.owner, Tick: w.Tick, Center: a.Center}
@@ -271,7 +287,7 @@ func (w *World) updateSkills(dt float32) {
 				a.remaining--
 			}
 			if a.remaining > 0 {
-				keep = append(keep, a)
+				alive[i] = true
 			}
 			continue
 		}
@@ -284,10 +300,19 @@ func (w *World) updateSkills(dt float32) {
 			a.next += a.interval
 		}
 		if a.Until > w.Time+.0001 {
-			keep = append(keep, a)
+			alive[i] = true
 		}
 	}
-	w.Areas = keep
+	// Boss defeat can deliberately clear every active area during damage.
+	if len(w.Areas) >= startLen {
+		keep := w.Areas[:0]
+		for i, a := range w.Areas {
+			if i >= startLen || alive[i] {
+				keep = append(keep, a)
+			}
+		}
+		w.Areas = keep
+	}
 	w.updateGhosts(dt)
 }
 

@@ -8,6 +8,10 @@ import (
 
 // Paths use coordinates relative to the centre of a 40px emblem.
 func spellIcon(x, y int32, id protocol.ClassID, index int, c color.RGBA) {
+	if draw := expandedIcons[skillIconKey{id, index}]; draw != nil {
+		draw(x, y, c)
+		return
+	}
 	p := func(a, b int32) rl.Vector2 { return rl.Vector2{X: float32(x + a), Y: float32(y + b)} }
 	stroke := func(coords ...int32) {
 		for i := 2; i < len(coords); i += 2 {

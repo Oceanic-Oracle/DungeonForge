@@ -1,10 +1,11 @@
 package simulation
 
 import (
+	"testing"
+
 	"dungeonforge/internal/config"
 	"dungeonforge/internal/dungeon"
 	p "dungeonforge/internal/protocol"
-	"testing"
 )
 
 func TestTraining(t *testing.T) {
@@ -40,8 +41,8 @@ func TestTraining(t *testing.T) {
 	repeat := func() { cmd("repeat", p.Action{}); w.Step(config.FixedDelta) }
 	cmd("bind", p.Action{Slot: p.SlotQ, Upgrade: p.Upgrade{Ability: p.Heal}})
 	cmd("max", p.Action{})
-	if len(w.Players[1].Upgrades) != 24 {
-		t.Fatal("upgrades")
+	if got, want := len(w.Players[1].Upgrades), (2+len(config.UpgradeableSkills[p.Cleric]))*len(config.UpgradeRarities); got != want {
+		t.Fatalf("max: got %d upgrades, want %d", got, want)
 	}
 	enter("yard")
 	if len(w.Players) != 3 || len(w.Enemies) != 4 {

@@ -103,7 +103,7 @@ func makeCryptRig(name string, m rl.Model) *cryptRig {
 	return r
 }
 
-func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position point3, yaw float32, tint color.RGBA, throwing, released bool, progress, bowRun float32, stamp guardianStomp, head *point3, walk *groundWalk) {
+func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position point3, yaw float32, tint color.RGBA, throwing, released bool, progress, bowRun float32, stamp guardianStomp, head *point3, walk *groundWalk, cast cast46Pose) {
 	poses := s.poseTransforms[name]
 	var motion bladeMotion
 	// Dash copies use the same rig, but never own sockets or blade effects.
@@ -207,6 +207,16 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 	}
 	pos := func(id int) point3 {
 		p := basePos(id)
+		if cast.weight > 0 && (id == rig.head || id == rig.chest || id == rig.grip) {
+			p = cast.shift(p, 1.35, yaw)
+		} else if cast.weight > 0 {
+			for _, arm := range rig.arms {
+				if id == arm[0] || id == arm[1] || id == arm[2] {
+					p = cast.shift(p, 1.35, yaw)
+					break
+				}
+			}
+		}
 		if stamp.weight <= 0 {
 			return p
 		}
@@ -230,6 +240,13 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 		tr := poses[joint]
 		tr.Translation = p
 		tr.Rotation = reaction.rotate(rig, joint, tr.Rotation)
+		if cast.weight > 0 && (joint == rig.chest || joint == rig.head) {
+			angle := (cast.k.turn + .65*cast.bearing(yaw)) * cast.weight
+			if joint == rig.head {
+				angle *= .40
+			}
+			tr.Rotation = rl.QuaternionMultiply(rl.QuaternionFromAxisAngle(v3(0, 1, 0), angle), tr.Rotation)
+		}
 		if walkWeight > 0 && (joint == rig.legs[0][2] || joint == rig.legs[1][2]) {
 			side := 0
 			if bind[joint].Translation.X > (bind[rig.legs[0][2]].Translation.X+bind[rig.legs[1][2]].Translation.X)*.5 {
@@ -318,14 +335,40 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 
 	var bow bowPose
 	if name == "ranger" {
+		if cast.bow {
+			progress = cast.bowTime
+		}
 		bow = rangerBow(grip.Translation, pos(rig.arms[1][1]), pos(rig.arms[0][2]), pos(rig.arms[0][1]), progress, bowRun)
+		if cast.weight > 0 {
+			// Carry the entire bow (including string, nock and arrow) to the
+			// skill's hand. An ordinary shot still uses the original rangerBow.
+			delta := rl.Vector3Scale(rl.Vector3Subtract(cast.target(cast.k.weapon, yaw, false), bow.grip), cast.weight)
+			bow.grip = rl.Vector3Add(bow.grip, delta)
+			old := bow.transform
+			if cast.bow {
+				turn := cast.bearing(yaw) * cast.weight
+				matrix := rl.MatrixMultiply(rl.MatrixTranslate(-old.M12, -old.M13, -old.M14), rl.MatrixRotateY(-turn))
+				matrix = rl.MatrixMultiply(matrix, rl.MatrixTranslate(bow.grip.X, bow.grip.Y, bow.grip.Z))
+				bow.transform = rl.MatrixMultiply(old, matrix)
+				bow.nock = rl.Vector3Transform(bow.nock, matrix)
+				bow.palm = rl.Vector3Transform(bow.palm, matrix)
+			} else {
+				bow.transform = cast46Equipment(old, bow.grip, cast.target(cast.k.axis, yaw, false), cast.weight)
+				bow.nock = rl.Vector3Transform(v3(0, 0, bowLimb(1, 1).Z), bow.transform)
+				bow.palm = rl.Vector3Lerp(bow.palm, cast.target(cast.k.free, yaw, false), cast.weight)
+			}
+		}
 		equipment = bow.transform
 		bottom := rl.Vector3Transform(bowLimb(-1, 1), equipment)
 		top := rl.Vector3Transform(bowLimb(1, 1), equipment)
 		link(bowStringPart, bottom, bow.nock)
 		link(bowStringPart, bow.nock, top)
 		if bow.loaded {
-			draw(rangerArrowPart, rl.MatrixTranslate(bow.nock.X, bow.nock.Y, bow.nock.Z))
+			arrow := rl.MatrixTranslate(bow.nock.X, bow.nock.Y, bow.nock.Z)
+			if cast.bow {
+				arrow = rl.MatrixMultiply(rl.MatrixRotateY(-cast.bearing(yaw)*cast.weight), arrow)
+			}
+			draw(rangerArrowPart, arrow)
 		}
 	} else if name == "cleric" {
 		grip.Translation.Y += .21 * s.gesture
@@ -334,6 +377,10 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 			top := rl.Vector3Transform(v3(0, crystalHeight, 0), rl.MatrixMultiply(equipment, base))
 			gleam(top, .52*s.gesture, rgb(0xffedb5))
 		}
+	}
+	if cast.weight > 0 && !rig.ranger {
+		hand := rl.Vector3Lerp(rl.Vector3Transform(point3{}, equipment), cast.target(cast.k.weapon, yaw, false), cast.weight)
+		equipment = cast46Equipment(equipment, hand, cast.target(cast.k.axis, yaw, false), cast.weight)
 	}
 	for i, arm := range rig.arms {
 		leg := rig.legs[i]
@@ -366,6 +413,14 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 			palm, elbow = bow.palm, bow.elbow
 		} else if name == "skeleton_warrior" {
 			palm = pos(rig.shield)
+		}
+		if cast.weight > 0 {
+			if i == 0 && !rig.ranger {
+				palm = rl.Vector3Lerp(palm, cast.target(cast.k.free, yaw, false), cast.weight)
+			}
+			side := float32(1 - 2*i)
+			bend := rl.Vector3Add(rl.Vector3Lerp(shoulder, palm, .48), v3(.13*side, -.14, -.095))
+			elbow = rl.Vector3Lerp(elbow, bend, cast.weight)
 		}
 		if weight > 0 && i == 1 {
 			bend := rl.Vector3Add(rl.Vector3Lerp(shoulder, palm, .46), v3(-.15, -.18, .02))

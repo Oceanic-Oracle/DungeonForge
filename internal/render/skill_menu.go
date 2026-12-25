@@ -214,6 +214,33 @@ func (m *Menu) drawSkillPanel(p protocol.PlayerState, x, y, width int32, send fu
 		}
 		rewardLine(title, cx+18, row, width-60, 16, white)
 	}
+	// Inspect an equipped skill without beginning a swap. Its tooltip uses
+	// the whole history pane, not a one-line truncation above the slot.
+	if id := p.Skills[hot]; id != "" && s.pressed == "" && motion.hint("inventory.skill."+string(id)) {
+		lines := skillTooltip(p, id, view.Assigned(p, hot))
+		contentWidth := width - 44
+		size := int32(16)
+		var heights []int32
+		var total int32
+		for ; size >= 11; size-- {
+			heights = heights[:0]
+			total = 0
+			for _, line := range lines {
+				ht := int32(len(wrapSkillText(line, contentWidth, size)))*(size+3) + 2
+				heights = append(heights, ht)
+				total += ht
+			}
+			if total <= 194 || size == 11 {
+				break
+			}
+		}
+		panel(x+9, y+191, width-18, 210, uiBronze)
+		top := y + 198
+		for i, line := range lines {
+			fitDescription(line, cx, top, contentWidth, size, heights[i])
+			top += heights[i]
+		}
+	}
 	if id := p.Skills[s.pressed]; id != "" && hot != s.pressed {
 		mx, my := rl.GetMouseX(), rl.GetMouseY()
 		rl.DrawCircle(mx, my, 24, ink)

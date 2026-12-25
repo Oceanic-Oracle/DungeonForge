@@ -1,14 +1,14 @@
 package simulation
 
 import (
-	"dungeonforge/internal/config"
-	"dungeonforge/internal/dungeon"
-	"dungeonforge/internal/protocol"
 	"fmt"
 	"hash/fnv"
 	"math/rand"
 	"slices"
-	"sort"
+
+	"dungeonforge/internal/config"
+	"dungeonforge/internal/dungeon"
+	"dungeonforge/internal/protocol"
 )
 
 func (w *World) discoverFountain(room *dungeon.Room) {
@@ -86,24 +86,28 @@ func (w *World) rollWithActive(p *Player, fountain string, activeWeights map[str
 	offer := protocol.Offer{Token: hash.Sum64() | 1, Fountain: fountain}
 	rng := rand.New(rand.NewSource(int64(offer.Token)))
 	type option struct {
-		reward  protocol.Reward
-		weight  int
-		targets []protocol.SkillID
+		reward    protocol.Reward
+		weight    int
+		targets   []protocol.SkillID // eligible active upgrades of one rarity
+		newSkills []protocol.SkillID // eligible new bindings of one rarity
 	}
 	var pool []option
 	for _, stat := range []string{"health", "resource"} {
 		pool = append(pool, option{reward: protocol.Reward{Stat: stat}, weight: config.RewardWeights[stat]})
 	}
 	abilities := config.Classes[p.Class].Abilities
-	var ids []protocol.SkillID
-	for id := range abilities {
-		if !p.equipped(id) {
-			ids = append(ids, id)
+	// One weighted entry per nonempty rarity, not per member of a rarity.
+	// Use a stable class-catalog order for reproducible draws across peers.
+	for _, rarity := range config.UpgradeRarities {
+		var group []protocol.SkillID
+		for _, id := range config.UpgradeableSkills[p.Class] {
+			if abilities[id].Rarity == rarity && !p.equipped(id) {
+				group = append(group, id)
+			}
 		}
-	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	for _, id := range ids {
-		pool = append(pool, option{reward: protocol.Reward{Skill: id}, weight: config.RewardWeights[abilities[id].Rarity]})
+		if len(group) != 0 && config.RewardWeights[rarity] > 0 {
+			pool = append(pool, option{weight: config.RewardWeights[rarity], newSkills: group})
+		}
 	}
 	for _, ability := range []protocol.SkillID{protocol.Dash, protocol.BasicAttack} {
 		for _, rarity := range config.UpgradeRarities {
@@ -113,8 +117,7 @@ func (w *World) rollWithActive(p *Player, fountain string, activeWeights map[str
 			}
 		}
 	}
-	// Each available rarity enters once. Resolve its skill only after drawing it.
-
+	// Active skill upgrades also enter by rarity, but may be selected only once per offer.
 	if skills := config.UpgradeableSkills[p.Class]; len(skills) > 0 {
 		for _, rarity := range config.UpgradeRarities {
 			var targets []protocol.SkillID
@@ -138,7 +141,15 @@ func (w *World) rollWithActive(p *Player, fountain string, activeWeights map[str
 			n -= o.weight
 			if n < 0 {
 				offer.Choices[i] = o.reward
-				if len(o.targets) > 0 {
+				if len(o.newSkills) > 0 {
+					k := rng.Intn(len(o.newSkills))
+					offer.Choices[i].Skill = o.newSkills[k]
+					// Another card may roll the same rarity, but not the same skill.
+					pool[j].newSkills = slices.Delete(o.newSkills, k, k+1)
+					if len(pool[j].newSkills) == 0 {
+						pool = slices.Delete(pool, j, j+1)
+					}
+				} else if len(o.targets) > 0 {
 					offer.Choices[i].Upgrade.Ability = o.targets[rng.Intn(len(o.targets))]
 					pool = slices.DeleteFunc(pool, func(other option) bool { return len(other.targets) > 0 })
 				} else if ability := o.reward.Upgrade.Ability; ability != "" {

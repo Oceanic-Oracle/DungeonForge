@@ -7,6 +7,8 @@ import (
 	"fmt"
 	rl "github.com/gen2brain/raylib-go/raylib"
 	"image/color"
+	"math"
+	"strconv"
 	"strings"
 )
 
@@ -26,7 +28,9 @@ func skillCost(a config.Ability) string {
 	return fmt.Sprintf(Text("%.0f mana"), a.Mana)
 }
 func skillDetails(a config.Ability) string {
-	return fmt.Sprintf(Text("%s / %s / CD %.0f s"), Text(a.Rarity), skillCost(a), a.Cooldown)
+	// Preserve short fractional cooldowns of the expanded skills without displaying float noise.
+	seconds := strconv.FormatFloat(math.Round(float64(a.Cooldown)*100)/100, 'f', -1, 64)
+	return fmt.Sprintf(altarText("%s / %s / CD %s s", "%s / %s / КД %s с"), Text(a.Rarity), skillCost(a), seconds)
 }
 
 type rewardSelection struct {
@@ -153,26 +157,37 @@ func rewardDescription(desc string, x, y, width int32) {
 	fitDescription(desc, x, y, width, 18, 100)
 }
 func fitDescription(desc string, x, y, width, size, height int32) {
-	var lines []string
-	for ; size >= 12; size-- {
-		lines = lines[:0]
-		line := ""
-		for _, word := range strings.Fields(desc) {
-			next := strings.TrimSpace(line + " " + word)
-			if line != "" && textWidth(next, size) > width {
-				lines = append(lines, line)
-				line = word
-			} else {
-				line = next
-			}
-		}
-		lines = append(lines, line)
-		if int32(len(lines))*(size+3) <= height {
-			break
-		}
-	}
+	lines, size := fittedLines(desc, width, size, height)
 	for i, line := range lines {
 		rewardLine(line, x, y+int32(i)*(size+3), width, size, white)
+	}
+}
+
+// Use the same wrapping to reserve screen space and to paint. In particular,
+// a translated description has no fixed "one or two lines" assumption.
+func wrapSkillText(s string, width, size int32) []string {
+	lines := []string{}
+	line := ""
+	for _, word := range strings.Fields(s) {
+		next := word
+		if line != "" {
+			next = line + " " + word
+		}
+		if line != "" && textWidth(next, size) > width {
+			lines = append(lines, line)
+			line = word
+		} else {
+			line = next
+		}
+	}
+	return append(lines, line)
+}
+func fittedLines(desc string, width, preferred, height int32) ([]string, int32) {
+	for size := preferred; ; size-- {
+		lines := wrapSkillText(desc, width, size)
+		if int32(len(lines))*(size+3) <= height || size <= 10 {
+			return lines, size
+		}
 	}
 }
 
@@ -244,8 +259,14 @@ func drawRewardCard(p protocol.PlayerState, o protocol.Reward, key string, c rew
 	}
 	choiceKey(x, y, key, edge)
 	rewardLine(title, x, y+89, w-28, 22, gold)
-	rewardLine(details, x, y+117, w-28, 16, mist)
-	rl.DrawRectangle(x-w/4, y+144, w/2, 1, edge)
+	// Let long localized cell costs use a second line rather than shrinking
+	// a complete slot/cost/cooldown summary down to a tiny 10 px label.
+	meta, n := fittedLines(details, w-28, 16, 33)
+	top := y + 112 + (33-int32(len(meta))*(n+3))/2
+	for i, line := range meta {
+		rewardLine(line, x, top+int32(i)*(n+3), w-28, n, mist)
+	}
+	rl.DrawRectangle(x-w/4, y+146, w/2, 1, edge)
 	rewardDescription(desc, x, y+155, w-32)
 }
 

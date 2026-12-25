@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 50
+	Version       = 51
 	TickRate      = 30
 	SnapshotEvery = 2
 )

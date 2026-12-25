@@ -20,6 +20,10 @@ func (r *Renderer) drawSkills(s protocol.Snapshot) {
 	r.flames.usedTrails = 0
 	now := float32(s.Tick) / protocol.TickRate
 	for _, a := range s.Areas {
+		if draw := expandedVisuals[a.Skill]; draw != nil {
+			draw(r, s, a)
+			continue
+		}
 		c := gold
 		switch a.Skill {
 		case protocol.BasicAttack:

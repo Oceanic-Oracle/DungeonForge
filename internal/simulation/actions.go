@@ -208,6 +208,11 @@ func (w *World) cast(p *Player, a protocol.Action) error {
 	if dir == (protocol.Vec2{}) {
 		dir = protocol.Vec2{Y: 1}
 	}
+	if spec, ok := expandedSkills[skill]; ok && spec.validate != nil {
+		if err := spec.validate(w, p, dir, point, ability); err != nil {
+			return err
+		}
+	}
 	if skill == protocol.Rain || skill == protocol.Sanctuary {
 		if point.Distance(p.Position) > config.Classes[p.Class].AttackRange || !w.Dungeon.LineClear(p.Position, point) {
 			return fmt.Errorf("target out of reach")

@@ -17,6 +17,7 @@ type modelPlacement struct {
 
 type actorPose struct {
 	walk                       groundWalk
+	cast                       cast46Pose
 	stomp                      guardianStomp
 	head                       point3
 	markFrame                  float32
@@ -426,14 +427,16 @@ func (s *StylizedScene) drawActorModelMotionTint(name string, id protocol.Entity
 	}
 	if rig := s.cryptActors[name]; rig != nil && hasClip {
 		stamp := guardianStomp{}
+		var cast cast46Pose
 		var head *point3
 		if !copyPose && !rig.dead && tint.A == 255 {
 			head = &pose.head
+			cast = pose.cast
 			if name == "guardian" {
 				stamp = pose.stomp
 			}
 		}
-		s.drawCryptActor(name, rig, position, yaw, tint, clipName == "Throw", pose.netReleased, progress, pose.bowRun, stamp, head, &pose.walk)
+		s.drawCryptActor(name, rig, position, yaw, tint, clipName == "Throw", pose.netReleased, progress, pose.bowRun, stamp, head, &pose.walk, cast)
 		return true
 	} else if !s.drawModel(name, position, rl.Vector3{X: 1, Y: 1, Z: 1}, yaw, tint) {
 		return false
