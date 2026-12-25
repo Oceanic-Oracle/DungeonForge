@@ -10,8 +10,17 @@ import (
 )
 
 func (r *Renderer) drawPlayerModel(player protocol.PlayerState, tick uint64) {
-	base := worldPosition(player.Position, modelBob(player.Velocity, player.ID))
+	base := worldPosition(player.Position, 0)
 	yaw := float32(math.Atan2(float64(player.Aim.X), float64(player.Aim.Y)))
+	frame := float64(tick)
+	if r.effects.snapshot.SwarmTick > 0 {
+		frame = r.effects.snapshot.SwarmTick
+	}
+	vel := player.Velocity
+	if player.Dead || vel.Length() > 11 {
+		vel = protocol.Vec2{}
+	}
+	r.geometry.walkFor(player.ID).sample(player.ID, frame, player.Position, vel, yaw, .157, 1.98, .17)
 	tint := classColor(player.Class)
 	if player.Dead {
 		tint = color.RGBA{R: 80, G: 82, B: 88, A: 255}

@@ -1,8 +1,10 @@
 package network
 
 import (
+	"dungeonforge/internal/config"
 	"dungeonforge/internal/dungeon"
 	"dungeonforge/internal/protocol"
+	"reflect"
 	"testing"
 )
 
@@ -87,5 +89,106 @@ func TestSeedPolicy(t *testing.T) {
 	p, err = s.prepareLobby(info)
 	if err != nil || p.meta.Seed != 42 || !s.settings().Fixed {
 		t.Fatal(err)
+	}
+}
+
+// Same client path as solo mode: choose the effective seed at create, *then*
+// choose a class. A public map hash alone cannot detect different private
+// rosters, so compare every plan and an actual first wave received over QUIC.
+func TestCampaignSeedAcrossClassesQUIC(t *testing.T) {
+	s, ctx, _, pause := mazeClockWithSeedPolicy(t, true)
+	const seed int64 = -8281379412234
+	expected, err := dungeon.GenerateMaze(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := expected.Layout.NewDungeon()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, hash, err := d.Public().Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, class := range []protocol.ClassID{protocol.Ranger, protocol.Guardian, protocol.Cleric} {
+		l, err := Dial(ctx, s.Addr())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(l.Close)
+		reply, err := l.Request(ctx, protocol.MessageCreate, string(class), protocol.LobbyInfo{Limit: 1, HasSeed: true, Seed: seed}, "")
+		if err != nil || !reply.Lobby.HasSeed || reply.Lobby.Seed != seed {
+			t.Fatal("seed at create", err, reply.Lobby)
+		}
+		c, err := l.Join(ctx, string(class), class)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(c.Close)
+		if c.Run.Seed != seed || c.Run.MapHash != hash || c.Run.Generator != dungeon.MazeVersion {
+			t.Fatal("choosing class changed map", class, c.Run)
+		}
+		if err := c.SendAction(protocol.Action{Kind: protocol.ActionStart, Sequence: 1}); err != nil {
+			t.Fatal(err)
+		}
+		waitSnapshot(t, c, func(s protocol.Snapshot) bool { return s.WaitingHost == 0 })
+		pause(c, func(p *party) {
+			w := p.world
+			var horde, patrol *dungeon.Room
+			for _, r := range w.Dungeon.AllRooms() {
+				want := d.Room(r.ID)
+				if want == nil || !reflect.DeepEqual(r.Spawns, want.Spawns) || !reflect.DeepEqual(r.Waves, want.Waves) {
+					t.Fatalf("%s: different encounter in %s", class, r.ID)
+				}
+				if len(r.Waves) != 0 {
+					horde = r
+				}
+				if len(r.Spawns) > 1 && r.Spawns[0].Kind == protocol.Spearman && r.Spawns[1].Kind != protocol.Spearman {
+					patrol = r
+				}
+			}
+			if patrol == nil || horde == nil {
+				t.Fatal("seed fixture must cover both a mixed patrol and a horde")
+			}
+			hero := w.Players[c.PlayerID()]
+			hero.Position = patrol.Bounds.Center().Add(protocol.Vec2{X: 7})
+			w.Step(config.FixedDelta)
+			s.broadcastSnapshot(p)
+			first := waitSnapshot(t, c, func(v protocol.Snapshot) bool { return v.Tick == w.Tick && len(v.Enemies) > 0 })
+			if len(first.Enemies) != len(patrol.Spawns) {
+				t.Fatal("wrong visible patrol count", class, first.Enemies)
+			}
+			for i, mob := range first.Enemies {
+				want := d.Room(patrol.ID).Spawns[i]
+				// Unlike rising waves, ordinary mobs can take one real AI step
+				// before the first post-entry snapshot is sent.
+				if mob.RoomID != patrol.ID || mob.Kind != want.Kind || mob.Position.Distance(want.Position) > .3 {
+					t.Fatal("wrong visible patrol", class, mob, want)
+				}
+				w.Enemies[mob.ID].Dead = true
+				w.Enemies[mob.ID].HP = 0
+			}
+			w.Step(config.FixedDelta)
+			if patrol.State != dungeon.RoomCleared {
+				t.Fatal("patrol did not clear")
+			}
+			// Skip travel only. Step still executes normal room activation and
+			// releases the genuine roster. Keep hero off reserved spawn points.
+			hero.Position = horde.Bounds.Center().Add(protocol.Vec2{X: 7})
+			w.Step(config.FixedDelta)
+			s.broadcastSnapshot(p)
+			got := waitSnapshot(t, c, func(v protocol.Snapshot) bool { return v.Tick == w.Tick && len(v.Enemies) > 0 })
+			wave := d.Room(horde.ID).Waves[0]
+			kinds := wave.ForParty(1)
+			if len(got.Enemies) != len(kinds) {
+				t.Fatal(class, "wrong mob count", len(got.Enemies), kinds)
+			}
+			for i, mob := range got.Enemies {
+				if mob.RoomID != horde.ID || mob.Kind != kinds[i] || mob.Position != wave.Points[i] || mob.State != protocol.Emerging {
+					t.Fatal(class, "wrong live spawn", i, mob)
+				}
+			}
+		})
+		c.Close()
 	}
 }

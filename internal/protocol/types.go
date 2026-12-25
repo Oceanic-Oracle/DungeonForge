@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 49
+	Version       = 50
 	TickRate      = 30
 	SnapshotEvery = 2
 )
@@ -121,18 +121,19 @@ type Input struct {
 type ActionKind string
 
 const (
-	ActionAwaken       ActionKind = "awaken"
-	ActionClaim        ActionKind = "claim_chest"
-	ActionImproveRelic ActionKind = "improve_relic"
-	ActionEquip        ActionKind = "equip_relic"
-	ActionStart        ActionKind = "start"
-	ActionAttack       ActionKind = "attack"
-	ActionDash         ActionKind = "dash"
-	ActionAbility      ActionKind = "ability"
-	ActionFountain     ActionKind = "fountain"
-	ActionDeal         ActionKind = "deal"
-	ActionUpgrade      ActionKind = "upgrade"
-	ActionSwapSkills   ActionKind = "swap_skills"
+	ActionAwaken         ActionKind = "awaken"
+	ActionClaim          ActionKind = "claim_chest"
+	ActionImproveRelic   ActionKind = "improve_relic"
+	ActionDismantleRelic ActionKind = "dismantle_relic"
+	ActionEquip          ActionKind = "equip_relic"
+	ActionStart          ActionKind = "start"
+	ActionAttack         ActionKind = "attack"
+	ActionDash           ActionKind = "dash"
+	ActionAbility        ActionKind = "ability"
+	ActionFountain       ActionKind = "fountain"
+	ActionDeal           ActionKind = "deal"
+	ActionUpgrade        ActionKind = "upgrade"
+	ActionSwapSkills     ActionKind = "swap_skills"
 )
 
 const TrainingSeed int64 = 260026

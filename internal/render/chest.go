@@ -16,6 +16,7 @@ type chestArt struct {
 	slot             int
 	opened           float64
 	pending, refused bool
+	salvaging        bool
 	closing          p.RoomID
 	closed           float64
 	from             float32
@@ -177,7 +178,7 @@ func (r *Renderer) OpenChest(hero p.PlayerState) bool {
 		start = max(start, born+.18)
 	}
 	c.room, c.token, c.revision, c.slot, c.opened = v.Nearby.Room, v.OfferToken, v.Revision, -1, start
-	c.refused = false
+	c.refused, c.salvaging = false, false
 	c.clicked = false
 	c.click = start + .055
 	if _, shared := c.permanent[c.room]; shared {
@@ -202,7 +203,7 @@ func (r *Renderer) CloseChest() {
 func (r *Renderer) AwaitingChest() bool { return r.chest.pending }
 func (r *Renderer) RefreshChest() {
 	if r.chest.pending {
-		r.chest.pending = false
+		r.chest.pending, r.chest.salvaging = false, false
 		r.chest.slot = -1
 		r.chest.refused = true
 	}
@@ -220,7 +221,7 @@ func (r *Renderer) ChestOpen(s p.Snapshot, h p.PlayerState) bool {
 		c.observeLids(s, h)
 	}
 	if c.room != "" && (c.refused || c.pending) && v != nil && c.token == v.OfferToken && c.revision != v.Revision {
-		c.refused = true
+		c.refused, c.salvaging = true, false
 		c.slot = -1
 		c.pending = false
 		c.revision = v.Revision
@@ -363,6 +364,25 @@ func (r *Renderer) chestContents(h p.PlayerState, send func(p.Action)) {
 	relicIcon(k, cx-258, y+49, 1.4)
 	rewardLine(relicName(k, drop.Rank), cx, y+21, 440, 24, gold)
 	rewardLine(relicEffect(k, drop.Rank), cx, y+57, 455, 18, white)
+	if c.salvaging {
+		rewardLine(altarText("Dismantle this find?", "Разобрать находку?"), cx, y+122, 590, 25, gold)
+		rewardLine(fmt.Sprintf(altarText("Shards   %d → %d", "Осколки   %d → %d"), v.Shards, v.Shards+1), cx, y+177, 550, 22, white)
+		rewardLine(altarText("The find is lost. Your equipped and reserve items stay.", "Находка исчезнет. Надетые вещи и запас сохранятся."), cx, y+225, 610, 18, mist)
+		by := y + boxH - 66
+		if c.pending {
+			rewardLine(waitRelic(), cx, by+10, 600, 18, gold)
+			return
+		}
+		// Neither confirmation button overlaps the original middle action. A
+		// double-click on Dismantle can never commit the trade by accident.
+		if choiceButton("chest.cancelShard", cx+112, by, 200, 44, Text("Cancel"), false, true) {
+			c.salvaging = false
+		} else if choiceButton("chest.confirmShard", cx-312, by, 200, 44, altarText("Dismantle for 1 shard", "Разобрать за 1 осколок"), false, true) {
+			c.pending = true
+			send(p.Action{Kind: p.ActionClaim, Chest: c.room, OfferToken: c.token, RelicRevision: c.revision, Choice: p.DismantleChestChoice})
+		}
+		return
+	}
 	hasFree := slices.Contains(v.Slots[:], 0)
 	hint := Text("Select slot 1, 2 or 3")
 	if hasFree {
@@ -464,8 +484,16 @@ func (r *Renderer) chestContents(h p.PlayerState, send func(p.Action)) {
 		rewardLine(waitRelic(), cx, by+10, 600, 18, gold)
 		return
 	}
-	leave := choiceButton("chest.leave", cx+5, by, 307, 44, "[Esc] "+Text("Leave in chest"), false, true)
-	take := choiceButton("chest.take", cx-312, by, 307, 44, "[Enter] "+confirm, true, ready)
+	bw := int32(307)
+	if old < drop.Rank {
+		bw = 200
+		if choiceButton("chest.shard", cx-bw/2, by, bw, 44, altarText("Dismantle +1", "Разобрать +1"), false, true) {
+			c.salvaging, c.refused = true, false
+			return
+		}
+	}
+	leave := choiceButton("chest.leave", cx+312-bw, by, bw, 44, "[Esc] "+Text("Leave in chest"), false, true)
+	take := choiceButton("chest.take", cx-312, by, bw, 44, "[Enter] "+confirm, true, ready)
 	if leave {
 		r.CloseChest()
 	} else if take || ready && uiKeyPressed(rl.KeyEnter) {

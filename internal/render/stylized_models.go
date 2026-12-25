@@ -16,6 +16,7 @@ type modelPlacement struct {
 }
 
 type actorPose struct {
+	walk                       groundWalk
 	stomp                      guardianStomp
 	head                       point3
 	markFrame                  float32
@@ -357,6 +358,9 @@ func (s *StylizedScene) drawActorModelMotionTint(name string, id protocol.Entity
 		if loop && (moving || name == "cleric" && clipName == "Idle") {
 			request.frame = animationFrame(clip, s.time, true)
 		}
+		if moving && loop && pose.walk.ready && clipName == "Running_A" {
+			request.frame = stepUnit(pose.walk.cycle) * float32(max(0, clip.FrameCount-1))
+		}
 		if age := max(0, s.time-pose.transitionStart); age < animationTransition {
 			request.previous = pose.previous
 			request.transition = age / animationTransition
@@ -378,6 +382,9 @@ func (s *StylizedScene) drawActorModelMotionTint(name string, id protocol.Entity
 			if locomotion, exists := actorAnimation(s.animations[name], name, "Running_A"); exists {
 				request.locomotion = &locomotion
 				request.locomotionFrame = animationFrame(locomotion, s.time, true)
+				if pose.walk.ready {
+					request.locomotionFrame = stepUnit(pose.walk.cycle) * float32(max(0, locomotion.FrameCount-1))
+				}
 			}
 		}
 		if mixer := s.animationMixers[name]; mixer != nil {
@@ -426,7 +433,7 @@ func (s *StylizedScene) drawActorModelMotionTint(name string, id protocol.Entity
 				stamp = pose.stomp
 			}
 		}
-		s.drawCryptActor(name, rig, position, yaw, tint, clipName == "Throw", pose.netReleased, progress, pose.bowRun, stamp, head)
+		s.drawCryptActor(name, rig, position, yaw, tint, clipName == "Throw", pose.netReleased, progress, pose.bowRun, stamp, head, &pose.walk)
 		return true
 	} else if !s.drawModel(name, position, rl.Vector3{X: 1, Y: 1, Z: 1}, yaw, tint) {
 		return false

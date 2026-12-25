@@ -88,7 +88,7 @@ func TestAwakeningOrders(t *testing.T) {
 						t.Fatal("claim", a)
 					}
 					if swap && n == 2 {
-						if option.Level != 2 || option.ID == prev.ID {
+						if option.Level != n+1 || option.ID == prev.ID {
 							t.Fatal(option)
 						}
 					} else if option.Level != n+1 || n > 0 && option.ID != prev.ID {

@@ -47,6 +47,32 @@ func receiveRelic(r *p.Relics, drop p.RelicDrop, slot int) {
 	r.Revision++
 }
 
+// Dismantling yields exactly one shard for the sacrificed item, never a
+// refund of past purchases. The history entry refers to its original rank.
+func recordDismantle(r *p.Relics, drop p.RelicDrop) {
+	drop.Previous = r.Best[drop.Kind]
+	drop.Dismantled, drop.ShardDelta = true, 1
+	r.Shards++
+	r.History = append(r.History, drop)
+	r.Revision++
+}
+
+func (w *World) dismantleRelic(h *Player, a p.Action) error {
+	r, k := &h.Relics, a.Relic
+	if w.inCombat() || h.Offer.Token != 0 || a.RelicRevision != r.Revision || k < p.Feather || k >= p.RelicCount || r.Best[k] == 0 {
+		return fmt.Errorf("invalid relic dismantle")
+	}
+	recordDismantle(r, p.RelicDrop{Kind: k, Rank: r.Best[k]})
+	for i, item := range r.Slots {
+		if item == k {
+			r.Slots[i] = 0
+		}
+	}
+	r.Best[k] = 0
+	r.LastTick = w.Tick
+	return nil
+}
+
 func improveRelic(r *p.Relics, k p.Relic, cost int) bool {
 	if k < p.Feather || k >= p.RelicCount || r.Best[k] == 0 || r.Best[k] >= 3 || cost <= 0 || r.Shards < cost {
 		return false

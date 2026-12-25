@@ -34,6 +34,15 @@ func (s *StylizedScene) DrawPlayer(player protocol.PlayerState, tick uint64) {
 		s.actorPoses[player.ID] = &actorPose{}
 	}
 	pose := s.actorPoses[player.ID]
+	vel := player.Velocity
+	if player.Dead || vel.Length() > 11 {
+		vel = protocol.Vec2{}
+	}
+	frame := float64(tick)
+	if s.effects != nil && s.effects.snapshot.SwarmTick > 0 {
+		frame = s.effects.snapshot.SwarmTick
+	}
+	pose.walk.sample(player.ID, frame, player.Position, vel, yaw, .157, 1.98, .17)
 	pose.syncAttack(player)
 	pose.stomp = s.effects.guardianStomp(player)
 	pose.head = rl.Vector3Add(base, v3(0, 2.18-pose.stomp.dip, 0))
@@ -64,20 +73,20 @@ func (s *StylizedScene) DrawPlayer(player protocol.PlayerState, tick uint64) {
 }
 
 func (s *StylizedScene) styledLegs(base rl.Vector3, yaw float32, velocity protocol.Vec2, id protocol.EntityID, material styledMaterial, tint color.RGBA, width float32) {
-	left, right := view.StepPose{}, view.StepPose{}
-	if velocity.Length() >= .1 {
-		left, right = view.GaitPose(motionPhase(velocity, id))
+	var w *groundWalk
+	if a := s.actorPoses[id]; a != nil {
+		w = &a.walk
 	}
-	for _, leg := range []struct {
-		side float32
-		pose view.StepPose
-	}{{-.16, left}, {.16, right}} {
-		hip := modelPoint(base, yaw, leg.side, .72, 0)
-		knee := modelPoint(base, yaw, leg.side, .39+leg.pose.Knee*.06, leg.pose.Stride*.12+leg.pose.Knee*.1)
-		foot := modelPoint(base, yaw, leg.side, .1+leg.pose.Lift*.2, leg.pose.Stride*.3)
+	mat := modelTransform(base, v3(1, 1, 1), yaw)
+	for i := 0; i < 2; i++ {
+		hip, knee, foot, bootYaw := blockLeg(w, base, yaw, i, width)
+		hip, knee, foot = rl.Vector3Transform(hip, mat), rl.Vector3Transform(knee, mat), rl.Vector3Transform(foot, mat)
 		s.segment(hip, knee, width*1.8, material, tint)
 		s.segment(knee, foot, width*1.55, material, tint)
-		s.draw(styledBlock, materialLeather, foot, rl.Vector3{X: width * 2.4, Y: width * 1.4, Z: width * 3.8}, yaw, styledWood)
+		if material == materialMetal {
+			s.draw(styledSphere, material, knee, v3(.25, .22, .18), bootYaw, rgb(0x7e97b0))
+		}
+		s.draw(styledBlock, materialLeather, foot, v3(width*2.4, width*1.4, width*3.8), bootYaw, styledWood)
 	}
 }
 
@@ -100,9 +109,6 @@ func (s *StylizedScene) drawStyledGuardian(base rl.Vector3, yaw float32, tint co
 		base = rl.Vector3Add(base, rl.Vector3Transform(body.shift, rl.MatrixRotateY(-yaw)))
 	} else {
 		s.styledLegs(base, yaw, player.Velocity, player.ID, materialMetal, darkMetal, .12)
-		for _, side := range []float32{-.16, .16} {
-			s.draw(styledSphere, materialMetal, modelPoint(base, yaw, side, .4, .08), rl.Vector3{X: .25, Y: .22, Z: .18}, yaw, steel)
-		}
 	}
 	base = rl.Vector3Add(base, s.reaction.shoulders)
 	s.draw(styledCylinder, materialMetal, modelPoint(base, yaw, 0, 1.04, 0), rl.Vector3{X: .9, Y: .68, Z: .62}, yaw, tint)
@@ -251,6 +257,11 @@ func (s *StylizedScene) DrawEnemy(enemy protocol.EnemyState, snapshot protocol.S
 		s.actorPoses[enemy.ID] = &actorPose{}
 	}
 	pose := s.actorPoses[enemy.ID]
+	vel := enemy.Velocity
+	if enemy.Dead || enemy.State == protocol.Emerging {
+		vel = protocol.Vec2{}
+	}
+	pose.walk.sample(enemy.ID, swarmTime(snapshot), enemy.Position, vel, yaw, .155, 1.83, .14)
 	pose.markFrame = 0
 	if enemy.Trait == protocol.ThunderMark && !enemy.Dead {
 		for _, a := range snapshot.TraitAreas {

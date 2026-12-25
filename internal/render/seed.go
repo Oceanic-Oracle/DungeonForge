@@ -107,6 +107,13 @@ func (e *seedEditor) field(x, y int32, fixed bool, value string) {
 	}
 	rl.EndScissorMode()
 }
+func (m *Menu) effectiveSeedText() string {
+	if m.Server.Fixed {
+		return strconv.FormatInt(m.Server.Seed, 10)
+	}
+	return m.seed.value
+}
+
 func (m *Menu) createLobby(x, y int32) {
 	solo := m.screen == soloScreen
 	if !solo {
@@ -123,15 +130,11 @@ func (m *Menu) createLobby(x, y int32) {
 		centerText(Text("Choose a hero and start immediately"), x, y-102, 18, mist)
 	}
 	if m.Server.Mode != "" {
-		v := m.seed.value
-		if m.Server.Fixed {
-			v = strconv.FormatInt(m.Server.Seed, 10)
-		}
 		drawText(Text("Seed"), x-246, y-41, 19, mist)
 		if m.Server.Fixed && m.Server.Mode == "maze" && m.Server.Seed == protocol.TrainingSeed {
 			m.seed.field(x-184, y-52, true, "—")
 		} else {
-			m.seed.field(x-184, y-52, m.Server.Fixed, v)
+			m.seed.field(x-184, y-52, m.Server.Fixed, m.effectiveSeedText())
 		}
 		if m.Server.Fixed {
 			label := "Server seed"
@@ -141,9 +144,9 @@ func (m *Menu) createLobby(x, y int32) {
 			centerText(Text(label), x+199, y-39, 14, mist)
 		} else if button("seed.random", x+124, y-52, 132, 42, Text("Random"), false) {
 			m.seed.random()
-			v = m.seed.value
 		}
-		n, err := parseSeed(v)
+		// Read after editing, paste or Random: never submit the previous frame.
+		n, err := parseSeed(m.effectiveSeedText())
 		if err == "" {
 			err = m.roomRequestError(n)
 		}

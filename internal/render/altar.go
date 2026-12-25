@@ -69,7 +69,11 @@ func (r *Renderer) altarContents(send func(p.Action)) {
 		if current.ID == v.ID {
 			action = altarText("Upgrade", "Улучшить")
 		} else if current.ID != "" {
-			action = altarText("Replace", "Заменить")
+			if v.Level > current.Level {
+				action = altarText("Replace & upgrade", "Сменить и усилить")
+			} else {
+				action = altarText("Replace", "Заменить")
+			}
 		}
 		centerText(fmt.Sprintf("%d   /   %s", i+1, action), left+115, y+148-lift, 17, tint)
 		rewardLine(passiveTitle(v), left+115, y+189-lift, 216, 20, white)

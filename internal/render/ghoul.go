@@ -39,6 +39,7 @@ func drawGhoulWarning(e p.EnemyState, tick float64) {
 func drawUndead(g *PrimitiveGeometry, e p.EnemyState, tick float64, s *StylizedScene) {
 	if e.Dead && e.Kind != p.Ghoul {
 		delete(g.poses, e.ID)
+		delete(g.walks, e.ID)
 		return
 	}
 	if e.Kind == p.Ghoul {
@@ -74,15 +75,18 @@ func drawUndead(g *PrimitiveGeometry, e p.EnemyState, tick float64, s *StylizedS
 	}
 	skin, dark, teeth := rgb(0x73968b), rgb(0x39463d), rgb(0xf5dfaa)
 	cloth := classColor(e.FormerClass)
-	stride := float32(math.Sin(pose.gait)) * min(1, e.Velocity.Length()*.3)
+	walk := g.walkFor(e.ID)
+	walk.sample(e.ID, tick, e.Position, e.Velocity, yaw, .23, 1.54, .12)
+	stride := animSin(float32(stepUnit(walk.cycle))*2*math.Pi) * walk.weight
 	hip, shoulder, neck := float32(.79), float32(1.38), float32(.26)
 	part(at(0, hip, -.16), v3(.65, .38, .48), cloth, false)
 	body := cloth
 	part(at(0, shoulder-.19, 0), v3(.88, .77, .63), body, false)
 	part(at(0, shoulder, .1), v3(1, .51, .51), body, false)
-	for _, k := range []float32{-1, 1} {
-		foot := at(.29*k, .1+max(0, stride*k)*.14, .28*stride*k-.1)
-		knee := at(.34*k, hip*.61, .17+.11*stride*k)
+	for i, k := range []float32{-1, 1} {
+		q := rl.Vector3Lerp(v3(.23*k, .09, -.10), walk.local(i, e.Position, yaw, .09), walk.weight)
+		n := walkKnee(v3(.18*k, hip, -.14), q, .79, walkAngle(walk.heading-yaw)*walk.weight)
+		foot, knee := at(q.X, q.Y, q.Z), at(n.X, n.Y, n.Z)
 		rod(at(.18*k, hip, -.14), knee, .24, dark)
 		rod(knee, foot, .17, skin)
 		part(knee, v3(.26, .26, .26), dark, false)

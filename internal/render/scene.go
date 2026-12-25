@@ -191,6 +191,7 @@ func (r *Renderer) ResetSession() {
 	r.melee.stop()
 	r.rats.stop()
 	if r.geometry != nil {
+		r.geometry.walks = nil
 		r.geometry.poses = nil
 		r.geometry.spearActions = nil
 		r.geometry.spearGaits = nil
@@ -340,9 +341,8 @@ func (r *Renderer) floorAxes() floorAxes {
 	return floorAxes{forward, forward.Perp()}
 }
 
-func (r *Renderer) Movement(mouse ...bool) protocol.Vec2 {
-	allowMouse := len(mouse) > 0 && mouse[0]
-	return r.movementActions(func(a config.BindAction) bool { return BindDown(a, allowMouse) })
+func (r *Renderer) Movement(f GameplayFrame) protocol.Vec2 {
+	return r.movementActions(func(a config.BindAction) bool { return f.down[a] })
 }
 
 // Keep the injectable keyboard path used by deterministic camera tests;

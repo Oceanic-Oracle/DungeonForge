@@ -104,7 +104,8 @@ func ghoulStep(cycle float64) (forward, lift float32) {
 		return half - u*ghoulStride/ghoulScale, 0
 	}
 	t := (u - stance) / (1 - stance)
-	return half * (2*animStep(t) - 1), .192 * animSin(t*math.Pi)
+	arc := animSin(t * math.Pi)
+	return half * (2*animStep(t) - 1), .171 * arc * arc
 }
 
 func drawGhoul(g *PrimitiveGeometry, e p.EnemyState, tick float64, s *StylizedScene) {
@@ -150,11 +151,20 @@ func drawGhoul(g *PrimitiveGeometry, e p.EnemyState, tick float64, s *StylizedSc
 	for i, k := range []float32{-1, 1} {
 		thigh := rl.Vector3Add(hip, v3(.107*k, 0, 0))
 		forward, lift := ghoulStep(face.gait + .5*float64(i))
-		foot := v3(.181*k, .082+lift*step+.12*m.air, -.078+forward*step-.53*m.air+.085*m.lean*k)
+		// Feet travel along the real approach instead of through the
+		// opponent when an obstacle sends the ghoul sideways.
+		dir := e.Velocity.Normalize()
+		fwd := p.Vec2{X: kingSin(yaw), Y: kingCos(yaw)}
+		right := p.Vec2{X: fwd.Y, Y: -fwd.X}
+		side, along := dir.Dot(right), dir.Dot(fwd)
+		if along < 0 {
+			side, along = -side, -along
+		}
+		foot := v3(.181*k+forward*step*side, .082+lift*step+.12*m.air, -.078+forward*step*along-.53*m.air+.085*m.lean*k)
 		knee, foot := bentLimb(thigh, foot, v3(.32*k, 0, 1), .417, .409)
 		rig.limb(ghThigh, thigh, knee, .05)
 		rig.limb(ghShin, knee, foot, .06)
-		rig.draw(ghFoot, jointAt(foot, .24*k, .7*m.air), .06)
+		rig.draw(ghFoot, jointAt(foot, .14*k+.45*side*step, .7*m.air), .06)
 		shoulder := jointPoint(chest, .212*k, .441, .003)
 		hand := v3(.393*k, .553+.117*max(0, k*stride)-.208*m.coil+.47*m.air-.13*m.dive, .344+.355*k*stride-.062*m.coil+.49*m.dive)
 		if m.feed > 0 {

@@ -139,11 +139,7 @@ func TestTrainingAltarWalk(t *testing.T) {
 		}
 		seen := map[p.PassiveID]bool{}
 		for i, v := range a.Options {
-			want := level
-			if (level == 2 || level == 3 && turn != 3) && i > 0 {
-				want--
-			}
-			if seen[v.ID] || v.Level != want || (v.ID == a.Current.ID) != (turn != 0 && turn != 3 && i == 0) {
+			if seen[v.ID] || v.Level != level || (v.ID == a.Current.ID) != (turn != 0 && turn != 3 && i == 0) {
 				t.Fatal(turn, a)
 			}
 			seen[v.ID] = true

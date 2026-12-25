@@ -18,6 +18,7 @@ type Geometry interface {
 	Draw(shape Shape, position, scale rl.Vector3, yaw float32, tint color.RGBA)
 }
 type PrimitiveGeometry struct {
+	walks                map[protocol.EntityID]*groundWalk
 	ghoul, spirit, spear [2][]rl.Mesh
 	spearStances         map[protocol.EntityID]spearPose
 	spearActions         map[protocol.EntityID]spearAction

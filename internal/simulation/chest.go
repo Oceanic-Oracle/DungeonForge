@@ -88,7 +88,14 @@ func (w *World) claim(hero *Player, a p.Action) error {
 	if hero.Offer.Token != 0 || token == 0 || token != a.OfferToken || drop.Room != a.Chest || r.Revision != a.RelicRevision || w.inCombat() {
 		return fmt.Errorf("expired chest offer")
 	}
-	if r.Best[drop.Kind] == 0 {
+	salvage := a.Choice == p.DismantleChestChoice
+	if salvage {
+		// Equal/weaker copies already have their own duplicate result; don't
+		// allow a forged manual claim to mint shards for a maxed collection.
+		if drop.Rank <= r.Best[drop.Kind] {
+			return fmt.Errorf("expired chest offer")
+		}
+	} else if r.Best[drop.Kind] == 0 {
 		if a.Choice < 0 || a.Choice >= len(r.Slots) || r.Slots[a.Choice] != 0 && slices.Contains(r.Slots[:], 0) {
 			return fmt.Errorf("invalid relic slot")
 		}
@@ -97,7 +104,11 @@ func (w *World) claim(hero *Player, a p.Action) error {
 	}
 	i := slices.Index(hero.pending, drop)
 	hero.pending = slices.Delete(hero.pending, i, i+1)
-	receiveRelic(r, drop, a.Choice)
+	if salvage {
+		recordDismantle(r, drop)
+	} else {
+		receiveRelic(r, drop, a.Choice)
+	}
 	r.LastTick = w.Tick
 	// Only the successful, authenticated claim opens the shared prop.
 	// A duplicate shard is also a claim; each other participant's pending

@@ -23,6 +23,8 @@ type spearGait struct {
 	swingStart, swingEnd float64
 	speed                float32
 	liftHeight, liftFrom float32
+	soleYaw              [2]float32
+	yawFrom, yawTo       float32
 }
 
 func spearWorldFoot(at p.Vec2, yaw float32, local point3) p.Vec2 {
@@ -45,7 +47,9 @@ func (gait *spearGait) sampleSwing(tick float64) {
 	j := gait.swing
 	u := float32(max(0, min(1, (tick-gait.swingStart)/max(.001, gait.swingEnd-gait.swingStart))))
 	gait.feet[j] = gait.swingFrom.Add(gait.swingTo.Sub(gait.swingFrom).Mul(animStep(u)))
-	gait.lift[j] = gait.liftFrom*(1-animStep(u)) + gait.liftHeight*animSin(float32(math.Pi)*u)
+	arc := animSin(float32(math.Pi) * u)
+	gait.lift[j] = gait.liftFrom*(1-animStep(u)) + gait.liftHeight*arc*arc
+	gait.soleYaw[j] = walkAngle(gait.yawFrom + walkAngle(gait.yawTo-gait.yawFrom)*animStep(u))
 	if u >= 1 {
 		gait.feet[j] = gait.swingTo
 		gait.lift[j] = 0
@@ -66,7 +70,7 @@ func (g *PrimitiveGeometry) spearFeet(e p.EnemyState, a spearAction, tick float6
 	}
 	dt := tick - old.tick
 	if !ok || dt < 0 || dt > 9 || e.Position.Distance(old.position) > 2.2 || dt == 0 && (old.state != a.state || old.start != a.start || old.position != e.Position || old.yaw != yaw) {
-		old = spearGait{tick: tick, position: e.Position, yaw: yaw, state: a.state, start: a.start, feet: goals, goals: goals, swing: -1, last: -1}
+		old = spearGait{tick: tick, position: e.Position, yaw: yaw, state: a.state, start: a.start, feet: goals, goals: goals, soleYaw: [2]float32{yaw - .10, yaw + .10}, swing: -1, last: -1}
 		g.spearGaits[e.ID] = old
 		return old.localFeet(e, yaw)
 	}
@@ -98,7 +102,7 @@ func (g *PrimitiveGeometry) spearFeet(e p.EnemyState, a spearAction, tick float6
 				if gait.swing == j {
 					// Continue the same step from its attained airborne
 					// position to a further reachable landing point.
-					gait.swingFrom, gait.liftFrom = gait.feet[j], gait.lift[j]
+					gait.swingFrom, gait.liftFrom, gait.yawFrom = gait.feet[j], gait.lift[j], gait.soleYaw[j]
 					gait.swingStart = tick
 					gait.swingEnd = max(tick+1, gait.swingEnd)
 				}
@@ -112,7 +116,7 @@ func (g *PrimitiveGeometry) spearFeet(e p.EnemyState, a spearAction, tick float6
 		j := gait.swing
 		gait.swingFrom, gait.swingTo = gait.feet[j], goals[j]
 		gait.swingStart, gait.swingEnd = tick, tick+max(2, gait.swingEnd-tick)
-		gait.liftFrom, gait.liftHeight = gait.lift[j], .03
+		gait.liftFrom, gait.liftHeight, gait.yawFrom = gait.lift[j], .03, gait.soleYaw[j]
 	}
 	if gait.swing < 0 {
 		threshold := float32(.16)
@@ -168,11 +172,11 @@ func (g *PrimitiveGeometry) spearFeet(e p.EnemyState, a spearAction, tick float6
 			f = float32(max(0, min(1, (begin-old.tick)/dt)))
 			goal := old.goals[j].Add(goals[j].Sub(old.goals[j]).Mul(f))
 			duration := float64(3.0)
-			lift := float32(.105)
+			lift := float32(.075)
 			if speed > .13 {
-				stride := float32(.54)
+				stride := float32(.60)
 				if abs32(lateral) > .65 {
-					stride = .39
+					stride = .42
 				}
 				duration = max(2.6, min(8, float64(stride/speed*p.TickRate)))
 				travel := speed * float32(duration/p.TickRate)
@@ -183,7 +187,7 @@ func (g *PrimitiveGeometry) spearFeet(e p.EnemyState, a spearAction, tick float6
 				}
 				lead := min(float32(.28), .13+.035*speed)
 				goal = goal.Add(motion.Mul(travel + lead))
-				lift = .135
+				lift = .118
 				if push {
 					lift = .17
 				}
@@ -201,6 +205,14 @@ func (g *PrimitiveGeometry) spearFeet(e p.EnemyState, a spearAction, tick float6
 			gait.swing, gait.swingFrom, gait.swingTo = j, gait.feet[j], goal
 			gait.swingStart, gait.swingEnd = begin, begin+duration
 			gait.liftFrom, gait.liftHeight = gait.lift[j], lift
+			gait.yawFrom = gait.soleYaw[j]
+			toe := float32(2*j-1) * .10
+			if speed > .13 && !push {
+				// Turn the lifting boot into a sidestep; the supporting boot
+				// keeps its absolute yaw even as the shield tracks its target.
+				toe += .52 * lateral
+			}
+			gait.yawTo = walkAngle(yaw + toe)
 			gait.sampleSwing(tick)
 		}
 	}

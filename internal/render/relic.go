@@ -37,6 +37,8 @@ func relicEffect(k p.Relic, rank uint8) string {
 func relicResult(d p.RelicDrop) string {
 	label := "In reserve"
 	switch {
+	case d.Dismantled:
+		return relicName(d.Kind, d.Rank) + " · " + altarText("Dismantled", "Разобрано") + " · " + Text("+1 shard")
 	case d.ShardDelta > 0:
 		return relicName(d.Kind, d.Previous) + " · " + Text("Duplicate") + " · " + Text("+1 shard")
 	case d.ShardDelta < 0:
@@ -52,7 +54,7 @@ func relicResult(d p.RelicDrop) string {
 }
 
 func (m *Menu) CancelRelicSelection() {
-	m.selectedRelic, m.previewRelic, m.relicSlot = 0, 0, 0
+	m.selectedRelic, m.previewRelic, m.relicSlot, m.dismantlingRelic = 0, 0, 0, false
 }
 
 func waitRelic() string {
@@ -71,6 +73,7 @@ func (m *Menu) syncRelics(r *p.Relics) {
 	if m.relicRevision != r.Revision {
 		m.relicPending = false
 		m.relicRevision = r.Revision
+		m.relicError = ""
 		m.relicPage = 0
 		m.CancelRelicSelection()
 	}
@@ -106,7 +109,7 @@ func (m *Menu) pickRelic(r *p.Relics, k p.Relic, slot int) {
 	}
 	if k != 0 {
 		m.focusRelic = k
-		m.previewRelic = 0
+		m.previewRelic, m.dismantlingRelic = 0, false
 	}
 }
 
@@ -228,7 +231,11 @@ func (m *Menu) drawRelics(hero p.PlayerState, x, y, width int32, send func(p.Act
 	line := func(t string, top int32) { rewardLine(t, cx, y+top, width-18, 17, white) }
 	relicIcon(shardIcon, x+28, y+76, .82)
 	line(fmt.Sprintf(altarText("Shards   %d", "Осколки   %d"), r.Shards), 65)
-	rewardLine(altarText("Duplicate gives 1 shard. Upgrade costs 3", "Повтор даёт 1 осколок. Улучшение стоит 3"), cx, y+94, width-14, 16, mist)
+	hint := altarText("Dismantle: +1 shard. Upgrade: 3 shards", "Разбор: +1 осколок. Улучшение: 3 осколка")
+	if m.relicError != "" {
+		hint = m.relicError
+	}
+	rewardLine(hint, cx, y+94, width-14, 16, mist)
 	k := m.focusRelic
 	if k == 0 {
 		line(altarText("No relics yet", "Пока нет реликвий"), 197)
@@ -259,9 +266,6 @@ func (m *Menu) drawRelics(hero p.PlayerState, x, y, width int32, send func(p.Act
 	if reason != "" {
 		label(reason, 309)
 		return
-	}
-	if m.relicError != "" {
-		line(m.relicError, 331)
 	}
 	half := (width - 30) / 2
 	btn := func(right bool, name string) bool {
@@ -309,6 +313,13 @@ func (m *Menu) drawRelics(hero p.PlayerState, x, y, width int32, send func(p.Act
 		confirm(p.Action{Kind: p.ActionEquip, Relic: k, Choice: m.relicSlot - 1})
 		return
 	}
+	if m.previewRelic == k && m.dismantlingRelic {
+		label(altarText("Dismantle this relic?", "Разобрать эту реликвию?"), 193)
+		line(fmt.Sprintf(altarText("Shards   %d → %d", "Осколки   %d → %d"), r.Shards, r.Shards+1), 231)
+		line(altarText("You will lose this item and its rank.", "Предмет и его ранг будут потеряны."), 267)
+		confirm(p.Action{Kind: p.ActionDismantleRelic, Relic: k})
+		return
+	}
 	cost := config.RelicUpgradeCost
 	if rank == 3 {
 		label(altarText("Maximum rank", "Максимальный ранг"), 215)
@@ -335,10 +346,16 @@ func (m *Menu) drawRelics(hero p.PlayerState, x, y, width int32, send func(p.Act
 			line(fmt.Sprintf(altarText("Upgrade %d   ·   %d%% → %d%%", "Улучшение %d   ·   %d%% → %d%%"), d.ShardDelta, config.RelicPercent[k][d.Previous], config.RelicPercent[k][rank]), 282)
 		}
 	}
+	if button("relic.dismantle", x+10, y+314, width-20, 34, altarText("Dismantle   +1 shard", "Разобрать   +1 осколок"), false) {
+		m.previewRelic, m.dismantlingRelic, m.relicError = k, true, ""
+		return
+	}
 	swap := "Equip"
 	if slices.Contains(r.Slots[:], k) {
 		if len(spares) == 0 {
-			line(altarText("No replacement in reserve", "В запасе нет замены"), 308)
+			if len(r.History) == 0 || r.History[len(r.History)-1].Kind != k || r.History[len(r.History)-1].ShardDelta >= 0 {
+				line(altarText("No replacement in reserve", "В запасе нет замены"), 282)
+			}
 			return
 		}
 		swap = "Replace"

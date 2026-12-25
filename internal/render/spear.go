@@ -59,7 +59,11 @@ func drawSpearman(g *PrimitiveGeometry, e p.EnemyState, snapshot p.Snapshot, s *
 		rig.limb(shinPart, pose.knees[i], pose.feet[i], 0)
 		foot := pose.feet[i]
 		foot.Y -= .119 * (1 - fall)
-		rig.draw(bootPart, jointAt(foot, k*(.22+.29*fall), -1.43*fall), 0)
+		toe := k * (.22 + .29*fall)
+		if !e.Dead {
+			toe = walkAngle(g.spearGaits[e.ID].soleYaw[i] - yaw)
+		}
+		rig.draw(bootPart, jointAt(foot, toe, -1.43*fall), 0)
 		if s != nil {
 			s.contact(rl.Vector3Transform(foot, root), .221, .317, yaw, uint8(172*max(0, 1-foot.Y*5)))
 		}

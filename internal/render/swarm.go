@@ -70,6 +70,12 @@ func (g *PrimitiveGeometry) swarmFacing(e protocol.EnemyState, tick float64) swa
 			} else {
 				walk = max(0, walk-fade)
 			}
+		} else if e.Kind == protocol.BoneRat {
+			// A quadruped trot, only on the ground. A pounce must not
+			// fast-forward several paw cycles before the landing.
+			if e.State != "pounce" && e.State != "dead" {
+				gait += sign * float64(stride.Length()) * (2 * math.Pi / 1.05)
+			}
 		} else if e.Kind == protocol.Morgrave {
 			gait += sign * float64(stride.Length()) * 5
 			// A short fade on gait envelopes avoids popping the feet
@@ -221,7 +227,19 @@ func drawSwarm(g *PrimitiveGeometry, e protocol.EnemyState, tick float64, s *Sty
 				if z > 0 {
 					angle += snap * .83
 				}
-				draw(ratLeg, mul(rl.MatrixRotateX(angle), tr(x*.168, .277-.05*stride*stride, z*.228)), rl.White)
+				pawY := float32(.277)
+				// Diagonal pairs alternate. Flex the returning paws into the
+				// body rather than rocking all four rigid legs into the floor.
+				if e.State != "pounce" {
+					arc := max(float32(0), float32(math.Cos(pose.gait))*x*z)
+					pawY += .067 * arc * arc * speed
+					// Rotate about the toes at touchdown: the arc's apparent
+					// fore/rear reach no longer lifts the standing leg.
+					if arc == 0 {
+						pawY -= .263*(1-kingCos(angle)) - .04*kingSin(angle)
+					}
+				}
+				draw(ratLeg, mul(rl.MatrixRotateX(angle), tr(x*.168, pawY, z*.228)), rl.White)
 			}
 		}
 		tail := tr(0, .335, -.348)

@@ -77,6 +77,13 @@ func checkAltarQUIC(t *testing.T, real bool) {
 	for n, id := range []p.RoomID{"altar1", "altar2", "altar3"} {
 		visit(id)
 		first, second := read(a, id, n), read(b, id, n)
+		for _, offer := range []p.Awakening{first, second} {
+			for _, v := range offer.Options {
+				if v.Level != n+1 {
+					t.Fatalf("altar %d offered rank %d to %v", n+1, v.Level, offer.Offer.Hero)
+				}
+			}
+		}
 		if n == 1 {
 			send(a, stale, 0)
 			staleSequence := seq

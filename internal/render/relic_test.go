@@ -164,13 +164,13 @@ func TestRelicFrames(t *testing.T) {
 				ui := Menu{Settings: config.DefaultClientSettings(), inventory: true, showRelics: true}
 				ui.Settings.Language = lang
 				ui.Settings.Renderer = string(r.Mode())
-				for _, stage := range []string{"approach", "chest", "duplicate", "rank-up", "maxed", "compare", "chest-wait", "chest-refused", "drop", "shard", "reserve-first", "reserve-middle", "replace", "equipped", "shared-repeat", "preview", "complete", "locked", "dead", "ended", "waiting", "short", "choose-reserve", "choose-slot", "receipt", "chains-info"} {
+				for _, stage := range []string{"approach", "chest", "chest-dismantle", "inventory-dismantle", "duplicate", "rank-up", "maxed", "compare", "chest-wait", "chest-refused", "drop", "shard", "reserve-first", "reserve-middle", "replace", "equipped", "shared-repeat", "preview", "complete", "locked", "dead", "ended", "waiting", "short", "choose-reserve", "choose-slot", "receipt", "chains-info"} {
 					s := drop
 					chest := false
 					switch stage {
 					case "approach":
 						s = victory
-					case "chest":
+					case "chest", "chest-dismantle":
 						s = firstChest
 						chest = true
 					case "rank-up", "maxed":
@@ -205,6 +205,9 @@ func TestRelicFrames(t *testing.T) {
 							t.Fatal(stage)
 						}
 						r.chest.opened -= 1
+						if stage == "chest-dismantle" {
+							r.chest.salvaging = true
+						}
 						if stage == "chest-wait" || stage == "chest-refused" {
 							r.chest.pending = true
 							if stage == "chest-refused" {
@@ -219,7 +222,7 @@ func TestRelicFrames(t *testing.T) {
 					}
 					if stage == "shard" {
 						s = shard
-					} else if stage == "preview" || stage == "locked" || stage == "dead" || stage == "ended" || stage == "waiting" || stage == "short" || stage == "choose-reserve" || stage == "choose-slot" || stage == "chains-info" || stage == "receipt" {
+					} else if stage == "inventory-dismantle" || stage == "preview" || stage == "locked" || stage == "dead" || stage == "ended" || stage == "waiting" || stage == "short" || stage == "choose-reserve" || stage == "choose-slot" || stage == "chains-info" || stage == "receipt" {
 						s = collection
 						v := *collection.Players[0].Relics
 						v.Locked = stage == "locked"
@@ -246,6 +249,8 @@ func TestRelicFrames(t *testing.T) {
 						case "chains-info":
 							s.Players[0].Deal.Chains = true
 							ui.focusRelic = chainsIcon
+						case "inventory-dismantle":
+							ui.previewRelic, ui.dismantlingRelic = p.HunterTip, true
 						case "preview", "locked":
 							ui.previewRelic = p.HunterTip
 						}

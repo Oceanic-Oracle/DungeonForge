@@ -213,6 +213,7 @@ var translations = map[string]string{
 	"Equip":                 "Надеть", "Replace": "Заменить", "Now": "Сейчас", "After replacement": "После замены",
 	"Take +1 shard":           "Забрать +1 осколок",
 	"invalid relic upgrade":   "Улучшение недоступно. Проверьте ранг, осколки и состояние боя.",
+	"invalid relic dismantle": "Разбор недоступен. Проверьте предмет и состояние боя.",
 	"invalid relic swap":      "Замена недоступна. Проверьте слоты и состояние боя.",
 	"expired chest offer":     "Сундук недоступен. Проверьте расстояние, бой и состав реликвий.",
 	"invalid relic slot":      "Выберите доступный слот.",

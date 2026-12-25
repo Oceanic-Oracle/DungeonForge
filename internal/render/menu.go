@@ -108,6 +108,7 @@ type Menu struct {
 	relicPage                  int
 	selectedRelic              protocol.Relic
 	previewRelic               protocol.Relic
+	dismantlingRelic           bool // previewRelic indicates which item is being confirmed
 	relicRevision              uint32
 }
 

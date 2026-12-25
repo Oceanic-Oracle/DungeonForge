@@ -195,7 +195,7 @@ func poseSpearFeet(e p.EnemyState, a spearAction, tick float64, reaction rigReac
 		right := p.Vec2{X: f.Y, Y: -f.X}
 		lean += .095 * move.Dot(f) / max(float32(3.6), move.Length())
 		twist += .12 * move.Dot(right) / max(float32(3.6), move.Length())
-		drop += .045 * motionSpeed
+		drop -= .035 * motionSpeed
 		shield.Y += .035 * motionSpeed
 	}
 	switch a.state {
@@ -308,7 +308,7 @@ func poseSpearFeet(e p.EnemyState, a spearAction, tick float64, reaction rigReac
 		}
 		pose.elbows[i], pose.hands[i] = spearBend(pose.shoulders[i], goal, v3(.84*k, -1, -.28), spearArmLength)
 		pose.thighs[i] = jointPoint(pose.hip, .126*k, 0, 0)
-		pose.knees[i], pose.feet[i] = spearBend(pose.thighs[i], feet[i], v3(.26*k, 0, 1), spearLegLength)
+		pose.knees[i], pose.feet[i] = spearBend(pose.thighs[i], feet[i], v3(.10*k, 0, 1), spearLegLength)
 	}
 	pose.shield = jointAt(pose.hands[1], .21+twist*.32, -.13-.14*w)
 	return pose

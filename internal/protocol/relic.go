@@ -14,8 +14,12 @@ const (
 	RelicCount
 )
 
+// DismantleChestChoice converts only the offered find, never an owned copy.
+const DismantleChestChoice = -2
+
 type RelicDrop struct {
-	ShardDelta     int // Positive for duplicates, negative for purchases.
+	Dismantled     bool `json:",omitempty"`
+	ShardDelta     int  // Positive for dismantling and duplicates, negative for purchases.
 	Room           RoomID
 	Kind           Relic
 	Rank, Previous uint8

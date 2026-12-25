@@ -11,11 +11,9 @@ import (
 )
 
 func passiveResult(current p.Passive, id p.PassiveID) p.Passive {
-	level := max(1, current.Level)
-	if id == current.ID {
-		level = min(3, level+1)
-	}
-	return p.Passive{ID: id, Level: level}
+	// Each accepted altar increases the slot's rank, not a particular
+	// passive's rank. The first is I, every option at the next is II, etc.
+	return p.Passive{ID: id, Level: min(3, max(1, current.Level+1))}
 }
 
 func (w *World) awakeningFor(h *Player) *p.Awakening {

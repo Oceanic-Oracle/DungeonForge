@@ -47,31 +47,28 @@ func motionPhase(velocity protocol.Vec2, id protocol.EntityID) float32 {
 	seconds := float64(time.Now().UnixNano()) / float64(time.Second)
 	return view.MotionPhase(seconds, speed, uint64(id))
 }
-func (r *Renderer) drawVoxelLeg(base rl.Vector3, yaw, side, width float32, tint color.RGBA, pose view.StepPose) {
-	tint = r.modelTint(tint)
-	const hipY = float32(.7)
-	footY := float32(.08) + pose.Lift*.22
-	footForward := pose.Stride * .32
-	kneeY := (hipY+footY)*.52 + pose.Knee*.06
-	kneeForward := footForward*.35 + pose.Knee*.12
-	hip := modelPoint(base, yaw, side, hipY, 0)
-	knee := modelPoint(base, yaw, side, kneeY, kneeForward)
-	foot := modelPoint(base, yaw, side, footY, footForward)
-	rl.DrawCylinderEx(hip, knee, width, width, 4, tint)
-	rl.DrawCylinderEx(knee, foot, width*.85, width*.85, 4, tint)
-	r.modelCube(base, yaw, side, kneeY, kneeForward, width*2.2, width*2.2, width*2.2, tint)
-	r.modelCube(base, yaw, side, footY, footForward+.06, width*2.4, width*1.4, width*4, tint)
-}
 func (r *Renderer) drawModelLegs(base rl.Vector3, yaw float32, velocity protocol.Vec2, id protocol.EntityID, tint color.RGBA, width float32) {
-	left, right := view.StepPose{}, view.StepPose{}
-	if velocity.Length() >= .1 {
-		left, right = view.GaitPose(motionPhase(velocity, id))
+	w := r.geometry.walks[id]
+	if r.ghost {
+		w = nil
 	}
-	r.drawVoxelLeg(base, yaw, -.16, width, tint, left)
-	r.drawVoxelLeg(base, yaw, .16, width, tint, right)
+	mat := modelTransform(base, v3(1, 1, 1), yaw)
+	for i := 0; i < 2; i++ {
+		hip, knee, foot, bootYaw := blockLeg(w, base, yaw, i, width)
+		hip, knee, foot = rl.Vector3Transform(hip, mat), rl.Vector3Transform(knee, mat), rl.Vector3Transform(foot, mat)
+		rl.DrawCylinderEx(hip, knee, width, width, 4, r.modelTint(tint))
+		rl.DrawCylinderEx(knee, foot, width*.85, width*.85, 4, r.modelTint(tint))
+		r.geometry.Draw(ShapeCube, knee, v3(width*2.2, width*2.2, width*2.2), bootYaw, r.modelTint(tint))
+		r.geometry.Draw(ShapeCube, modelPoint(foot, bootYaw, 0, 0, .06), v3(width*2.4, width*1.4, width*4), bootYaw, r.modelTint(tint))
+	}
 }
 func (r *Renderer) drawSkeletonArms(base rl.Vector3, yaw float32, velocity protocol.Vec2, id protocol.EntityID, reaction bodyReaction) {
-	left, right := view.GaitOffsets(motionPhase(velocity, id))
+	left, right := float32(0), float32(0)
+	if w := r.geometry.walks[id]; w != nil {
+		left, right = view.GaitOffsets(float32(stepUnit(w.cycle)) * 2 * math.Pi)
+		left *= w.weight
+		right *= w.weight
+	}
 	const width = .055
 	shoulders := rl.Vector3Add(base, reaction.shoulders)
 	hands := rl.Vector3Add(base, reaction.weapon)

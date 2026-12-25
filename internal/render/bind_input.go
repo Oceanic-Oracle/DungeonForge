@@ -46,17 +46,20 @@ func bindingActive(b config.Bindings, action config.BindAction, mouseAllowed boo
 		return false
 	}
 	for _, key := range b[action] {
-		if key == "" {
-			continue
-		}
-		if code, ok := bindKeyboard[key]; ok && keyboard != nil && keyboard(code) {
+		if key != "" && physicalBind(key, mouseAllowed, keyboard, mouse) {
 			return true
 		}
-		if mouseAllowed && mouse != nil {
-			for _, m := range bindMouse {
-				if m.key == key && mouse(m.button) {
-					return true
-				}
+	}
+	return false
+}
+func physicalBind(key config.BindKey, mouseAllowed bool, keyboard func(int32) bool, mouse func(rl.MouseButton) bool) bool {
+	if code, ok := bindKeyboard[key]; ok {
+		return keyboard != nil && keyboard(code)
+	}
+	if mouseAllowed && mouse != nil {
+		for _, m := range bindMouse {
+			if m.key == key {
+				return mouse(m.button)
 			}
 		}
 	}

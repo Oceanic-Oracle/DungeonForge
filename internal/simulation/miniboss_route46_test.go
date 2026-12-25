@@ -207,10 +207,7 @@ func (r *altarRoute46) choose(hero *Player, room *d.Room, wantCurrent bool) {
 			break
 		}
 	}
-	wantLevel := max(1, before.Level)
-	if before.ID != "" && wantCurrent {
-		wantLevel = min(3, wantLevel+1)
-	}
+	wantLevel := min(3, before.Level+1)
 	if option.ID == "" || option.Level != wantLevel {
 		r.t.Fatal("incorrect rank option", before, option, wantLevel)
 	}
@@ -319,7 +316,7 @@ func TestMinibossRoute46(t *testing.T) {
 					t.Fatal("missing/repeated Morgrave battle or death case")
 				}
 				for _, h := range []*Player{r.hero, r.partner} {
-					if h.awakening.Current.Level != 2 || h.awakening.Used != ([3]p.RoomID{order[0], order[1], order[2]}) {
+					if h.awakening.Current.Level != 3 || h.awakening.Used != ([3]p.RoomID{order[0], order[1], order[2]}) {
 						t.Fatal("rank/swap order", h.Class, h.awakening)
 					}
 				}

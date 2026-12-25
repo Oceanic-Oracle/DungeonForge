@@ -35,3 +35,40 @@ func TestSeedEditor(t *testing.T) {
 		}
 	}
 }
+
+// A class selection, going back and selecting solo again must not roll
+// another seed. Only Random (or an initially empty editor) chooses one.
+func TestCampaignSeedThroughSoloMenu(t *testing.T) {
+	m := Menu{}
+	for _, class := range []protocol.ClassID{protocol.Ranger, protocol.Cleric, protocol.Guardian} {
+		m.selectFront(soloScreen)
+		if m.seed.value == "" {
+			t.Fatal("no initial seed")
+		}
+		if class == protocol.Ranger {
+			m.seed.all = true
+			m.seed.insert("  -8281379412234\n")
+		}
+		m.Server = protocol.LobbySettings{Mode: "maze"}
+		n, msg := parseSeed(m.effectiveSeedText())
+		if msg != "" || n != -8281379412234 {
+			t.Fatal("seed changed", class, n, msg)
+		}
+		m.requestRoom(1, n)
+		if !m.Target.HasSeed || m.Target.Seed != n || m.Target.Limit != 1 {
+			t.Fatal("not creating the displayed solo seed", m.Target)
+		}
+		m.Party = m.Target
+		m.Party.ID = 1
+		m.Selected = class
+		if !m.CanCopySeed() || m.Party.Seed != n {
+			t.Fatal("wrong class/pause copy seed")
+		}
+		m.LeftParty()
+		m.Home()
+	}
+	m.Server = protocol.LobbySettings{Mode: "maze", Fixed: true, Seed: 42}
+	if m.effectiveSeedText() != "42" {
+		t.Fatal("fixed server must display/use its authoritative seed")
+	}
+}

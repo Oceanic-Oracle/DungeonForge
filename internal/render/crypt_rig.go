@@ -2,6 +2,7 @@ package render
 
 import (
 	"dungeonforge/internal/config"
+	p "dungeonforge/internal/protocol"
 	"image/color"
 	"math"
 	"strings"
@@ -102,7 +103,7 @@ func makeCryptRig(name string, m rl.Model) *cryptRig {
 	return r
 }
 
-func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position point3, yaw float32, tint color.RGBA, throwing, released bool, progress, bowRun float32, stamp guardianStomp, head *point3) {
+func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position point3, yaw float32, tint color.RGBA, throwing, released bool, progress, bowRun float32, stamp guardianStomp, head *point3, walk *groundWalk) {
 	poses := s.poseTransforms[name]
 	var motion bladeMotion
 	// Dash copies use the same rig, but never own sockets or blade effects.
@@ -123,7 +124,7 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 	if rig.dead || tint.A == 255 {
 		reaction = s.reaction.local(yaw)
 	}
-	basePos := func(id int) point3 {
+	clipPos := func(id int) point3 {
 		p := rl.Vector3Scale(poses[id].Translation, scale)
 		if id == rig.legs[0][2] || id == rig.legs[1][2] {
 			return p
@@ -140,6 +141,55 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 			p = rl.Vector3Add(p, rl.Vector3Scale(shift, weight))
 		}
 		return reaction.joint(rig, id, p)
+	}
+	// The shipped costume rig is drawn socket-to-socket, not skinned. Apply
+	// planted ankles in world metres *after* retargeting the longer human
+	// torsos / undead legs, but before any stomp, weapon or death overlay.
+	var locomotion [2][3]point3
+	walkWeight := walk.weight
+	if tint.A != 255 {
+		walkWeight = 0
+	} // dash copies are separate, displaced actors
+	var heading float32
+	if walkWeight > 0 {
+		heading = walkAngle(walk.heading - yaw)
+		mid := rl.Vector3Lerp(clipPos(rig.legs[0][0]), clipPos(rig.legs[1][0]), .5)
+		for i, leg := range rig.legs {
+			side := 0
+			if bind[leg[0]].Translation.X > bind[rig.legs[1-i][0]].Translation.X {
+				side = 1
+			}
+			sign := float32(2*side - 1)
+			hip := clipPos(leg[0])
+			spread := max(float32(.078), abs32(hip.X-mid.X))
+			hip.X, hip.Z = mid.X+sign*spread*kingCos(heading), mid.Z-sign*spread*kingSin(heading)
+			floor := float32(.013)
+			if rig.dead {
+				floor = .119
+			}
+			foot := walk.local(side, p.Vec2{X: position.X, Y: position.Z}, yaw, floor)
+			ankle := foot
+			if !rig.dead {
+				ankle.Y += .09
+			}
+			// A little relaxed flex over mid-stance, with a straighter
+			// knee as the stride opens. Width/reach follow this rig.
+			reach := max(float32(.42), hip.Y-(floor+.09)+.10)
+			locomotion[i] = [3]point3{hip, walkKnee(hip, ankle, reach, heading), foot}
+		}
+	}
+	basePos := func(id int) point3 {
+		q := clipPos(id)
+		if walkWeight > 0 {
+			for i, leg := range rig.legs {
+				for j, k := range leg {
+					if id == k {
+						return rl.Vector3Lerp(q, locomotion[i][j], walkWeight)
+					}
+				}
+			}
+		}
+		return q
 	}
 	// The animation mixer remains untouched. Apply the stomp only in the
 	// final socket/limb presentation, after ordinary gait, sword poses and
@@ -180,6 +230,14 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 		tr := poses[joint]
 		tr.Translation = p
 		tr.Rotation = reaction.rotate(rig, joint, tr.Rotation)
+		if walkWeight > 0 && (joint == rig.legs[0][2] || joint == rig.legs[1][2]) {
+			side := 0
+			if bind[joint].Translation.X > (bind[rig.legs[0][2]].Translation.X+bind[rig.legs[1][2]].Translation.X)*.5 {
+				side = 1
+			}
+			flat := rl.QuaternionMultiply(rl.QuaternionFromAxisAngle(v3(0, 1, 0), walkAngle(walk.soleYaw[side]-yaw)), bind[joint].Rotation)
+			tr.Rotation = rl.QuaternionSlerp(tr.Rotation, flat, walkWeight)
+		}
 		if stamp.weight > 0 {
 			if joint == rig.legs[0][2] || joint == rig.legs[1][2] {
 				// The boot's bind-axis sole is flat on the floor at contact.

@@ -273,6 +273,19 @@ func TestRelicQUIC(t *testing.T) {
 	if after.Shards != 0 || after.Best[p.HunterTip] != 2 || after.Slots[0] != spare || after.Revision != before.Revision+2 {
 		t.Fatal(after)
 	}
+	// B breaks an equipped relic and A's inventory is unchanged. The
+	// first reliable action wins even if a stale UI retries with a new sequence.
+	dismantle := p.Action{Kind: p.ActionDismantleRelic, Relic: spare, RelicRevision: after.Revision, Sequence: seq + 6}
+	for range 2 {
+		if err := b.SendAction(dismantle); err != nil {
+			t.Fatal(err)
+		}
+		dismantle.Sequence++
+	}
+	after = inventory(b, after.Revision+1)
+	if after.Best[spare] != 0 || after.Slots[0] != 0 || after.Shards != 1 || !after.History[len(after.History)-1].Dismantled || !reflect.DeepEqual(got, inventory(a, got.Revision)) {
+		t.Fatal("private inventory dismantle", after)
+	}
 	b.Close()
 	waitSnapshot(t, a, func(s p.Snapshot) bool { return len(s.Players) == 1 })
 	b = connect(p.Guardian)

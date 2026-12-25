@@ -245,7 +245,8 @@ func main() {
 	var inputSequence, actionSequence uint32
 	var attackGuard clickGuard
 	var mouseGuard mouseControlGuard
-	lastInput := time.Now()
+	var gameplay gameRender.GameplayInput
+	var inputClock inputCadence
 	notices := make([]notice, 0, 8)
 	var failedCompletion gameConfig.Completion
 	var retryCompletionAt time.Time
@@ -565,11 +566,11 @@ func main() {
 					if event.Kind == protocol.EventRejected && event.PlayerID == client.PlayerID() {
 						fountainRequested = time.Time{}
 						switch event.Text {
-						case "invalid relic upgrade", "invalid relic swap":
+						case "invalid relic upgrade", "invalid relic swap", "invalid relic dismantle":
 							ui.RejectRelic()
 						case "expired chest offer", "invalid relic slot", "duplicate needs no slot":
 							renderer.RefreshChest()
-						case "you are stunned", "dead players cannot act":
+						case "you are stunned", "you are afraid", "dead players cannot act":
 							ui.RejectRelic()
 							renderer.RejectChest()
 						}
@@ -720,12 +721,11 @@ func main() {
 		aim := renderer.MouseGround()
 		mouseBlocked := !focused || menu || practiceUI || choiceOpen || mapInput || choosing || dealToken != 0 || local.Dead || snapshot.Defeat || snapshot.Victory || gameRender.UIBlocksAttack() || renderer.OverHotbar() || gameRender.OverConditions(local, snapshot)
 		mouseAllowed := mouseGuard.allow(mouseBlocked, gameRender.AnyBindMouseDown())
-		move := protocol.Vec2{}
-		if focused && !practiceUI && !choiceOpen && !mapInput && !menu && !choosing && dealToken == 0 && !local.Dead && !snapshot.Defeat && !snapshot.Victory {
-			move = renderer.Movement(mouseAllowed)
-		}
+		worldBlocked := !focused || menu || ui.InventoryVisible() || practiceUI || choiceOpen || mapInput || choosing || dealToken != 0 || !fountainRequested.IsZero() || local.Dead || snapshot.WaitingHost != 0 || snapshot.Defeat || snapshot.Victory
+		keys := gameplay.Sample(worldBlocked, mouseAllowed)
+		move := renderer.Movement(keys)
 		aimDirection := protocol.Vec2{Y: 1}
-		if !focused || practiceUI || choiceOpen || choosing || menu || mapInput || dealToken != 0 {
+		if keys.Blocked {
 			aimDirection = local.Aim
 			aim = local.Position.Add(local.Aim)
 		} else {
@@ -734,17 +734,16 @@ func main() {
 				aimDirection = local.Aim
 			}
 		}
-		if now.Sub(lastInput) >= time.Second/30 {
+		if inputClock.due(now, keys.Blocked) {
 			inputSequence++
 			_ = client.SendInput(protocol.Input{Epoch: epoch, Sequence: inputSequence, Move: move, Aim: aimDirection})
-			lastInput = now
 		}
 		sendAction := func(action protocol.Action) {
 			actionSequence++
 			action.Epoch = epoch
 			action.Sequence = actionSequence
 			if err := client.SendAction(action); err != nil {
-				if action.Kind == protocol.ActionEquip || action.Kind == protocol.ActionImproveRelic {
+				if action.Kind == protocol.ActionEquip || action.Kind == protocol.ActionImproveRelic || action.Kind == protocol.ActionDismantleRelic {
 					ui.RejectRelic()
 				}
 				if action.Kind == protocol.ActionClaim {
@@ -774,7 +773,7 @@ func main() {
 				if slot, choice := renderer.RewardInput(local); choice != 0 {
 					send(protocol.ActionUpgrade, slot, choice)
 				}
-			} else if gameRender.BindPressed(gameConfig.BindInteract, mouseAllowed) && interaction != "" {
+			} else if keys.Pressed(gameConfig.BindInteract) && interaction != "" {
 				attackGuard.captured = true
 				switch interaction {
 				case protocol.ActionAwaken:
@@ -790,20 +789,20 @@ func main() {
 					send(protocol.ActionFountain, "", 0)
 				}
 			} else if !local.Conditions.Active(protocol.Fear, snapshot.Tick) && !local.Conditions.Active(protocol.Stun, snapshot.Tick) {
-				if attackAllowed && !gameRender.UIBlocksAttack() && gameRender.BindPressed(gameConfig.BindAttack, mouseAllowed) {
+				if attackAllowed && !gameRender.UIBlocksAttack() && keys.Pressed(gameConfig.BindAttack) {
 					send(protocol.ActionAttack, "", 0)
 				}
-				if gameRender.BindPressed(gameConfig.BindDash, mouseAllowed) {
+				if keys.Pressed(gameConfig.BindDash) {
 					send(protocol.ActionDash, "", 0)
 				}
 				if !local.Conditions.Active(protocol.Silence, snapshot.Tick) {
-					if gameRender.BindPressed(gameConfig.BindSkillQ, mouseAllowed) {
+					if keys.Pressed(gameConfig.BindSkillQ) {
 						send(protocol.ActionAbility, protocol.SlotQ, 0)
 					}
-					if gameRender.BindPressed(gameConfig.BindSkillE, mouseAllowed) {
+					if keys.Pressed(gameConfig.BindSkillE) {
 						send(protocol.ActionAbility, protocol.SlotE, 0)
 					}
-					if gameRender.BindPressed(gameConfig.BindSkillR, mouseAllowed) {
+					if keys.Pressed(gameConfig.BindSkillR) {
 						send(protocol.ActionAbility, protocol.SlotR, 0)
 					}
 				}

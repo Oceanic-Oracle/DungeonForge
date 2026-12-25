@@ -112,9 +112,20 @@ rejectionReceived:
 	waitSnapshot(t, b, func(s p.Snapshot) bool { return len(s.Players) == 1 })
 	a = connect(p.Ranger)
 	pause(b, func(l *party) { l.world.Players[a.PlayerID()].Position = l.world.Snapshot().Chests[0].Position })
-	send(a, offer(a, true, 3, 0))
+	// A chooses to dismantle a new find instead of spending a slot. The
+	// pending reward, spent entitlement and shard survive reconnect.
+	salvage := offer(a, true, 3, p.DismantleChestChoice)
+	send(a, salvage)
+	salvage.Sequence++
+	send(a, salvage)
 	wait(a, func(ch p.Chest, r *p.Relics) bool {
-		return ch.Opened && r.Revision == 1 && r.OfferToken == 0 && len(r.History) == 1
+		return ch.Opened && r.Revision == 1 && r.OfferToken == 0 && r.Shards == 1 && r.Slots == ([3]p.Relic{}) && len(r.History) == 1 && r.History[0].Dismantled
+	})
+	a.Close()
+	waitSnapshot(t, b, func(s p.Snapshot) bool { return len(s.Players) == 1 })
+	a = connect(p.Ranger)
+	wait(a, func(ch p.Chest, r *p.Relics) bool {
+		return ch.Opened && r.Shards == 1 && r.Revision == 1 && len(r.History) == 1 && r.History[0].Dismantled
 	})
 	wait(b, func(ch p.Chest, r *p.Relics) bool {
 		return ch.Opened && r.Revision == 1 && r.Shards == 1 && len(r.History) == 1

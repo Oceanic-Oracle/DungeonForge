@@ -44,7 +44,7 @@ func (w *World) ApplyAction(id protocol.EntityID, action protocol.Action) error 
 		err = fmt.Errorf("you are stunned")
 	}
 	if err != nil {
-		if action.Kind == protocol.ActionClaim || action.Kind == protocol.ActionEquip || action.Kind == protocol.ActionImproveRelic {
+		if action.Kind == protocol.ActionClaim || action.Kind == protocol.ActionEquip || action.Kind == protocol.ActionImproveRelic || action.Kind == protocol.ActionDismantleRelic {
 			w.reject(id, err)
 		}
 		return err
@@ -54,6 +54,8 @@ func (w *World) ApplyAction(id protocol.EntityID, action protocol.Action) error 
 		err = w.awaken(p, action.Awakening)
 	case protocol.ActionClaim:
 		err = w.claim(p, action)
+	case protocol.ActionDismantleRelic:
+		err = w.dismantleRelic(p, action)
 	case protocol.ActionImproveRelic:
 		if w.inCombat() || action.RelicRevision != p.Relics.Revision || !improveRelic(&p.Relics, action.Relic, config.RelicUpgradeCost) {
 			err = fmt.Errorf("invalid relic upgrade")

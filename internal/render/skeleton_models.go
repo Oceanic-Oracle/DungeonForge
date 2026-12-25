@@ -9,13 +9,19 @@ import (
 )
 
 func (r *Renderer) drawSkeletonModel(enemy protocol.EnemyState, tick uint64) {
-	base := worldPosition(enemy.Position, modelBob(enemy.Velocity, enemy.ID)+summonHeight(enemy, tick))
+	base := worldPosition(enemy.Position, summonHeight(enemy, tick))
 	yaw := float32(math.Atan2(float64(enemy.Aim.X-enemy.Position.X), float64(enemy.Aim.Y-enemy.Position.Y)))
 	if enemy.Dead {
 		delete(r.attackStarted, enemy.ID)
+		delete(r.geometry.walks, enemy.ID)
 		r.drawSkeletonRemains(base, yaw)
 		return
 	}
+	frame := float64(tick)
+	if r.effects.snapshot.SwarmTick > 0 {
+		frame = r.effects.snapshot.SwarmTick
+	}
+	r.geometry.walkFor(enemy.ID).sample(enemy.ID, frame, enemy.Position, enemy.Velocity, yaw, .155, 1.83, .14)
 	reaction := enemyReaction(r.effects.snapshot, enemy)
 	r.drawSkeletonBody(base, yaw, enemy, reaction)
 	gear := rl.Vector3Add(base, reaction.weapon)

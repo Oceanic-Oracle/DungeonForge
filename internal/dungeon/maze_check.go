@@ -118,7 +118,8 @@ func CheckMaze(l Layout) (MazeStats, error) {
 					return s, fmt.Errorf("invalid maze group %s", r.ID)
 				}
 			}
-			if err != nil || len(r.Spawns) > len(slots) || len(r.Spawns) < 2 || (w+a+c > 0 && (w < 2 || a < 1 || danger.Band != High || w+a+c != len(r.Spawns))) {
+			soloScout := len(r.Spawns) == 1 && r.Spawns[0].Kind == spear
+			if err != nil || len(r.Spawns) > len(slots) || (len(r.Spawns) < 2 && !soloScout) || (w+a+c > 0 && (w < 2 || a < 1 || danger.Band != High || w+a+c != len(r.Spawns))) {
 				return s, fmt.Errorf("invalid maze group %s", r.ID)
 			}
 		}
