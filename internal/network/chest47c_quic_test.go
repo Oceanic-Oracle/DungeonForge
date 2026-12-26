@@ -22,6 +22,7 @@ func TestChest47cSharedLidQUIC(t *testing.T) {
 	}
 	send(a, p.Action{Kind: p.ActionStart, Sequence: 1})
 	waitSnapshot(t, a, func(s p.Snapshot) bool { return len(s.Players) == 2 && s.WaitingHost == 0 })
+	finishOpeningQUIC(t, a, b)
 	pause(a, func(l *party) {
 		w := l.world
 		room := w.Dungeon.Room("m01")
@@ -76,7 +77,7 @@ func TestChest47cSharedLidQUIC(t *testing.T) {
 		})
 		return out
 	}
-	bad := offer(b, false, 1, 0) // duplicate requires -1, so it must be rejected
+	bad := offer(b, false, 2, 0) // duplicate requires -1, so it must be rejected
 	send(b, bad)
 	rejected := time.NewTimer(4 * time.Second)
 	defer rejected.Stop()
@@ -98,7 +99,7 @@ rejectionReceived:
 	pause(a, func(l *party) { l.world.Players[b.PlayerID()].Position = l.world.Dungeon.Start })
 	wait(b, func(ch p.Chest, r *p.Relics) bool { return !ch.Opened && r.OfferToken == 0 && r.Revision == 0 })
 	pause(a, func(l *party) { l.world.Players[b.PlayerID()].Position = l.world.Snapshot().Chests[0].Position })
-	claim := offer(b, false, 2, -1)
+	claim := offer(b, false, 3, -1)
 	send(b, claim)
 	send(b, claim)
 	wait(b, func(ch p.Chest, r *p.Relics) bool {

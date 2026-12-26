@@ -22,6 +22,7 @@ func checkAltarQUIC(t *testing.T, real bool) {
 		t.Fatal(err)
 	}
 	waitSnapshot(t, a, func(s p.Snapshot) bool { return len(s.Players) == 2 && s.WaitingHost == 0 })
+	finishOpeningQUIC(t, a, b)
 	visit := func(id p.RoomID) {
 		pause(a, func(l *party) {
 			w := l.world

@@ -96,6 +96,9 @@ func (w *World) attack(p *Player) error {
 	}
 	definition := config.Classes[p.Class]
 	direction := p.Aim.Normalize()
+	if p.Class == protocol.Guardian && p.Input.Sequence > 0 && p.InputAge <= config.InputTimeout && p.Input.Aim != (protocol.Vec2{}) {
+		direction = p.Input.Aim.Normalize()
+	}
 	if direction == (protocol.Vec2{}) {
 		direction = protocol.Vec2{Y: 1}
 	}
@@ -145,7 +148,12 @@ func (w *World) dash(p *Player) error {
 	if direction == (protocol.Vec2{}) {
 		direction = protocol.Vec2{Y: 1}
 	}
-	path := w.dashPath(p.Position, direction)
+	distance := config.DashDistance
+	threat := w.retreatThreat(p, direction)
+	if threat != nil {
+		distance += config.RangerWithdrawExtra
+	}
+	path := w.dashPathDistance(p.Position, direction, distance)
 	if len(path) < 2 {
 		return fmt.Errorf("dash blocked")
 	}
@@ -159,6 +167,10 @@ func (w *World) dash(p *Player) error {
 	w.DashEffects = append(w.DashEffects, protocol.DashEffect{EntityID: p.ID, From: path[0], To: p.Position, StartTick: w.Tick, Teleport: cleanse && p.Class == protocol.Cleric})
 	p.RoomID = w.Dungeon.FindRoom(p.Position)
 	p.Resources.Mana -= mana
+	// A blocked or heavily deflected escape does not earn the refund.
+	if threat != nil && p.Position.Sub(path[0]).Dot(direction) > config.DashDistance && p.Position.Distance(threat.Position) > path[0].Distance(threat.Position) {
+		p.Resources.Mana = min(p.Resources.MaxMana, p.Resources.Mana+config.RangerWithdrawRefund)
+	}
 	if w.participants[p] && p.bonus(protocol.WindSpurs) > 0 {
 		p.spursUntil = w.Time + config.SpursDuration
 	}

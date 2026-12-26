@@ -99,7 +99,16 @@ func (w *World) updateSwarm(e *Enemy, p *Player, dt float32) {
 				ready = false
 			}
 		}
-	} else if delta.Length() < 5 {
+		// Do not just trail behind the rats: stalk the runner's next lane,
+		// but commit and stop tracking on the original fuse schedule.
+		if d > reach && d < 8 && p.Velocity.Length() > 1 {
+			lead := p.Velocity.Normalize().Mul(min(2.4, p.Velocity.Length()*.50))
+			goal := w.Dungeon.Move(p.Position, lead, e.Radius)
+			if w.Dungeon.LineClear(e.Position, goal) {
+				delta = goal.Sub(e.Position)
+			}
+		}
+	} else if d < 9 {
 		if !ready && w.Tick+6 < e.SwarmReadyTick {
 			delta = delta.Normalize().Mul(d - 1.38)
 		}
@@ -119,6 +128,22 @@ func (w *World) updateSwarm(e *Enemy, p *Player, dt float32) {
 		if count > 1 && (!ready || d > reach) {
 			angle := 2 * math.Pi * float64(rank) / float64(count)
 			offset := protocol.Vec2{X: float32(math.Cos(angle)), Y: float32(math.Sin(angle))}.Mul(.94)
+			if d > 3.2 {
+				// Use opposite wings of the approach, not the same point
+				// behind a runner. Close to prey, reform the old bite ring.
+				heading := p.Velocity.Normalize()
+				if p.Velocity.Length() < 1 {
+					heading = delta.Normalize()
+				}
+				wing := float32(0)
+				if rank%3 == 0 {
+					wing = -1
+				} else if rank%3 == 1 {
+					wing = 1
+				}
+				spread := min(2.7, (d-2)*.62)
+				offset = heading.Perp().Mul(wing * spread).Add(heading.Mul(min(1.7, p.Velocity.Length()*.32)))
+			}
 			goal := w.Dungeon.Move(p.Position, offset, e.Radius)
 			if w.Dungeon.LineClear(e.Position, goal) {
 				delta = goal.Sub(e.Position)

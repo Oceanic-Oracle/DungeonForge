@@ -80,10 +80,14 @@ func (w *World) rollOffer(p *Player, fountain string) protocol.Offer {
 	return w.rollWithActive(p, fountain, config.BasicWeights)
 }
 
-func (w *World) rollWithActive(p *Player, fountain string, activeWeights map[string]int) protocol.Offer {
+func (w *World) personalOffer(p *Player, fountain string) protocol.Offer {
 	hash := fnv.New64a()
 	fmt.Fprintf(hash, "%d/%q/%q/%q", w.seed, p.Name, p.Class, fountain)
-	offer := protocol.Offer{Token: hash.Sum64() | 1, Fountain: fountain}
+	return protocol.Offer{Token: hash.Sum64() | 1, Fountain: fountain}
+}
+
+func (w *World) rollWithActive(p *Player, fountain string, activeWeights map[string]int) protocol.Offer {
+	offer := w.personalOffer(p, fountain)
 	rng := rand.New(rand.NewSource(int64(offer.Token)))
 	type option struct {
 		reward    protocol.Reward
@@ -215,6 +219,9 @@ func (w *World) ActivateFountain(id protocol.EntityID) error {
 		if p.Used[f.ID] {
 			return fmt.Errorf("this player has already used the fountain")
 		}
+		if !w.springReady(p) {
+			return fmt.Errorf("clear a new encounter to awaken another fountain")
+		}
 		p.Offer = w.rollOffer(p, f.ID)
 		w.syncRewardLocks()
 		return nil
@@ -266,6 +273,14 @@ func (w *World) ChooseUpgrade(id protocol.EntityID, action protocol.Action) erro
 			return fmt.Errorf("invalid fountain choice")
 		}
 	}
+	if p.Offer.Fountain == protocol.StartingLoadout {
+		// The draft binds a skill only. Never count it as a visit, level or refill.
+		p.Offer = protocol.Offer{}
+		w.syncRewardLocks()
+		w.emit(protocol.Event{Kind: protocol.EventInfo, PlayerID: id, Text: p.Name + " chose a starting skill"})
+		return nil
+	}
+	p.springExhausted = w.campaignProgression
 	r.HP = min(r.MaxHP, r.HP+old*.5+(r.MaxHP-old))
 	r.Mana, r.Ordinary, r.Heavy = r.MaxMana, r.MaxOrdinary, r.MaxHeavy
 	p.Level++

@@ -9,7 +9,8 @@ import (
 	"dungeonforge/internal/protocol"
 )
 
-const GeneratorVersion = 4
+// v5 changes only the multi-player horde roster; layoutStreamVersion stays fixed.
+const GeneratorVersion = 5
 
 // Keep v2 geometry, groups, decor and horde streams identical.
 const layoutStreamVersion = 2

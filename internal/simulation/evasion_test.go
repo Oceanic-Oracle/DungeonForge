@@ -87,27 +87,45 @@ func TestEnemyIgnoresProjectileFromAnotherEnemy(t *testing.T) {
 		t.Fatalf("enemy dodged friendly projectile: %+v", direction)
 	}
 }
-func TestArcherPlacesTrapUnderSelf(t *testing.T) {
-	w, p := newTestWorld(t, protocol.Guardian)
-	room := w.Dungeon.Room("hall")
-	room.State = dungeon.RoomActive
-	p.Position = protocol.Vec2{X: 0, Y: 19}
-	p.RoomID = room.ID
-	p.Resources.HP = 10000
-	p.Resources.MaxHP = 10000
-	w.Enemies = make(map[protocol.EntityID]*Enemy)
-	enemy := &Enemy{ID: 50, RoomID: room.ID, Kind: protocol.SkeletonArcher, Position: protocol.Vec2{X: 0, Y: 26}, HP: 60, MaxHP: 60, Damage: 12, Radius: .5, Brain: ai.NewArcherBrain(50), Threat: make(map[protocol.EntityID]float32)}
+func TestArcherThrowsSnareAtCommittedPath(t *testing.T) {
+	w, h := newTestWorld(t, protocol.Guardian)
+	r := w.Dungeon.Room("warrior")
+	r.State = dungeon.RoomActive
+	h.RoomID = r.ID
+	h.Position = r.Bounds.Center().Add(protocol.Vec2{Y: -2})
+	h.Velocity = protocol.Vec2{X: 3}
+	enemy := &Enemy{ID: 50, RoomID: r.ID, Kind: protocol.SkeletonArcher, Position: h.Position.Add(protocol.Vec2{Y: 6}), HP: 60, MaxHP: 60, Radius: .5, Brain: ai.NewArcherBrain(50)}
 	w.Enemies[enemy.ID] = enemy
-	for i := 0; i < 180; i++ {
-		w.Step(config.FixedDelta)
-		for _, trap := range w.Traps {
-			if trap.Hostile {
-				if trap.Position.Distance(enemy.Position) > .01 {
-					t.Fatalf("trap placed too far: %+v archer %+v", trap.Position, enemy.Position)
+	var started bool
+	var point protocol.Vec2
+	for i := 0; i < 200; i++ {
+		w.Tick++
+		w.Time += config.FixedDelta
+		w.updateArcher(enemy, h, config.FixedDelta)
+		if enemy.State == "place_trap" {
+			if !started {
+				point = enemy.Aim
+				started = true
+				if point.X <= h.Position.X+1.4 {
+					t.Fatalf("snare not on future path: hero %v announced %v", h.Position, point)
 				}
-				return
+				// Reversal after the throw cannot move the snare.
+				h.Velocity.X = -h.Velocity.X
+			} else if point != enemy.Aim {
+				t.Fatal("aim tracked player after commitment")
 			}
 		}
+		for _, trap := range w.Traps {
+			if !started || !trap.Hostile || trap.Position != point || trap.ArmTime < .75 || trap.Position.Distance(enemy.Position) < 1.5 {
+				t.Fatalf("unexpected snare %v target %v", trap, point)
+			}
+			for _, door := range w.Dungeon.RoomDoors(r) {
+				if w.safeHostileTrap(enemy, door.Position) {
+					t.Fatal("door mouth accepted")
+				}
+			}
+			return
+		}
 	}
-	t.Fatal("archer never placed trap")
+	t.Fatal("archer never placed a route snare")
 }

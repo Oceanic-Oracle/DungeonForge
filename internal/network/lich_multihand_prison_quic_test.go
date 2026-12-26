@@ -35,6 +35,7 @@ func lichCueQA(t *testing.T, classes ...p.ClassID) (*spearQAClock, *simulation.E
 	}
 	q.pump(func() bool { return q.room.started })
 	q.w = q.room.world
+	finishOpeningOnStoppedClock(t, q.w)
 	for _, r := range q.w.Dungeon.Rooms {
 		if r.Role == dungeon.RoleFinal {
 			q.arena = r

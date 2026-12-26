@@ -8,6 +8,16 @@ import (
 )
 
 func (r *Renderer) Interaction(s p.Snapshot, h p.PlayerState) p.ActionKind {
+	kind := interactionCandidate(s, h)
+	if kind == p.ActionFountain && h.SpringExhausted {
+		// Still show the explanation, but pressing Interact must not freeze
+		// movement while waiting for an offer that cannot exist.
+		return ""
+	}
+	return kind
+}
+
+func interactionCandidate(s p.Snapshot, h p.PlayerState) p.ActionKind {
 	if s.Defeat || s.Victory || s.WaitingHost != 0 || h.Dead || h.StunnedUntil > frameTime(s) || h.Conditions.Until(p.Fear) > frameTime(s) || h.Offer.Token != 0 || h.Relics != nil && h.Relics.Locked {
 		return ""
 	}
@@ -36,8 +46,14 @@ func (r *Renderer) Interaction(s p.Snapshot, h p.PlayerState) p.ActionKind {
 	return ""
 }
 func (r *Renderer) interactionHint(s p.Snapshot, h p.PlayerState) {
-	kind := r.Interaction(s, h)
+	kind := interactionCandidate(s, h)
 	if kind == "" {
+		return
+	}
+	if kind == p.ActionFountain && h.SpringExhausted {
+		x, y := int32(rl.GetScreenWidth()/2), int32(abilityPanel().Y)-49
+		panel(x-186, y, 372, 38, uiBronze)
+		caption(altarText("Win a battle to awaken this fountain", "Выиграйте бой, чтобы пробудить фонтан"), x, y+9, 352, 17, white)
 		return
 	}
 	a := motion.control("interaction."+string(kind), true, false, false).hover

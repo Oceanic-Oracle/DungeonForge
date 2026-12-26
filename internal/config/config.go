@@ -10,6 +10,8 @@ const (
 	StaffSide           = -.446
 	StaffForward        = .94
 	StaffHeight         = 1.18
+	ArcherTrapWindup    = .75
+	ArcherTrapArming    = .80
 	LungeCooldown       = float32(5)
 	LungeDuration       = float32(1)
 	LungeImpact         = float32(.6)

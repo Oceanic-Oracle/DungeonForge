@@ -89,3 +89,19 @@ func TestReleaseBeforeRecovery(t *testing.T) {
 		}
 	}
 }
+
+func TestArcherShotGivesAStationaryApproachWindow(t *testing.T) {
+	b := NewArcherBrain(7)
+	release := runUntil(t, b, 100, func(d Decision) bool { return d.Fire })
+	if release.State != Settle || release.Move != (protocol.Vec2{}) {
+		t.Fatal(release)
+	}
+	obs := observation()
+	obs.Distance = 2
+	for i := 0; i < 9; i++ {
+		d := b.Step(1.0/30, obs)
+		if d.State != Settle || d.Move != (protocol.Vec2{}) || d.Fire || d.Retreat || d.PlaceTrap || d.ThrowNet {
+			t.Fatal(i, d)
+		}
+	}
+}

@@ -64,18 +64,13 @@ func drawSkullWarning(e protocol.EnemyState, tick float64) {
 	if e.ImpactTick == 0 || tick >= float64(e.ImpactTick) {
 		return
 	}
-	center := e.SwarmPoint
-	tint := rgb(0xff5029)
-	if e.State == "track" {
-		tint = gold
-	}
-	rl.DrawCylinder(worldPosition(center, .08), config.BlastCore, config.BlastCore, .01, 48, rl.Fade(rl.Red, .32))
-	ring(center, .1, config.BlastCore, rl.Orange)
-	rl.DrawLine3D(worldPosition(e.Position, .12), worldPosition(center, .12), tint)
-	skullBand(center, .11, config.BlastRadius, .072, tint)
+	tint := uint32(0xf6ae4b)
 	if e.State != "track" {
-		skullBand(center, .13, config.BlastRadius*windup(e, tick), .035, rgb(0xffde82))
+		tint = 0xff6239
 	}
+	// Embers lift from the ground the skull is about to strike. The actual
+	// explosion still carries its own shock front.
+	groundWake(e.SwarmPoint, config.BlastCore+.52, .60+windup(e, tick)*.5, tick, e.ID, tint)
 }
 
 func skullWave(e protocol.EnemyState, tick float64) (age, radius float32) {

@@ -72,6 +72,7 @@ func TestLichTravelingReapQUIC(t *testing.T) {
 	}
 	pump(func() bool { return room.started })
 	w := room.world
+	finishOpeningOnStoppedClock(t, w)
 	var final *dungeon.Room
 	for _, r := range w.Dungeon.Rooms {
 		if r.Role == dungeon.RoleFinal {

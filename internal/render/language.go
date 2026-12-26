@@ -124,6 +124,9 @@ func eventText(s string) string {
 	for _, pair := range [][2]string{
 		{" left", " покидает группу"},
 		{" revived at the fountain", " воскресает у фонтана"}, {" gained a level", " повышает уровень"},
+		{" chose a starting skill", " выбирает стартовый навык"},
+		{" recovered after a difficult battle", " восстанавливает здоровье после тяжёлого боя"},
+		{" catches breath before the Lich", " переводит дух перед боем с Личом"},
 		{" died", " погибает"},
 		{" is on cooldown", " перезаряжается"},
 	} {
@@ -482,6 +485,7 @@ var translations = map[string]string{
 	"not enough heavy cells":                                "Не хватает тяжёлых ячеек",
 	"no injured ally in range":                              "Поблизости нет раненых союзников",
 	"this player has already used the fountain":             "Вы уже использовали фонтан",
+	"clear a new encounter to awaken another fountain":      "Выиграйте новый бой, чтобы пробудить следующий фонтан",
 	"move closer to the fountain":                           "Подойдите ближе к фонтану",
 	"connection closed":                                     "Соединение закрыто",
 	"action queue is full":                                  "Очередь действий заполнена",

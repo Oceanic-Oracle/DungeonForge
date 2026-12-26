@@ -37,7 +37,7 @@ func (w *World) updateUndead(e *Enemy, h *Player, dt float32) {
 		return
 	}
 	if food == nil && w.Dungeon.LineClear(e.Position, goal) {
-		if e.Kind == p.Ghoul && w.Time >= e.LungeReadyAt && distance <= 6 && e.RootUntil <= w.Time {
+		if e.Kind == p.Ghoul && w.Time >= e.LungeReadyAt && distance <= 6 && e.RootUntil <= w.Time && !w.meleeLaneBusy(e, h) {
 			e.SwarmPoint = goal
 			e.LungeReadyAt = w.Time + 8
 			begin("bite_ready", config.GhoulWindup+config.GhoulFlight)
@@ -54,6 +54,16 @@ func (w *World) updateUndead(e *Enemy, h *Player, dt float32) {
 				e.State = "recover"
 			}
 			return
+		}
+	}
+	// A hunter cuts across a stride before entering bite range. It
+	// cannot steer its old, timed bite after the telegraph locks.
+	if e.Kind == p.Ghoul && food == nil && h.Velocity.Length() > 1 && distance > 3.1 {
+		lead := h.Velocity.Normalize().Mul(min(2.5, h.Velocity.Length()*.55))
+		cross := w.Dungeon.Move(h.Position, lead, e.Radius)
+		if w.Dungeon.LineClear(e.Position, cross) {
+			dir = cross.Sub(e.Position).Normalize()
+			e.Aim = cross
 		}
 	}
 	e.State = "move"

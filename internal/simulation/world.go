@@ -17,6 +17,8 @@ import (
 )
 
 type Player struct {
+	// Personal campaign progression persists on the saved hero across reconnects.
+	springExhausted                           bool
 	swordStep                                 uint8
 	swordDeadline                             uint64
 	passive                                   passiveCombat
@@ -134,6 +136,7 @@ type Enemy struct {
 	EscapeUntil               float32
 	NextEscapeCheck           float32
 	HealCooldown              float32
+	healStartHP               float32 // Ordinary priest loses the channel when meaningfully wounded.
 	HealCharges               int
 	HealTargetID              protocol.EntityID
 }
@@ -169,43 +172,47 @@ type Trap struct {
 }
 
 type World struct {
-	practice         *trainingSession
-	participants     map[*Player]bool
-	runPlayed        map[*Player]bool
-	completedClasses map[*Player]bool
-	combatClears     int
-	chests           []protocol.Chest
-	bloodRoom        protocol.RoomID
+	campaignProgression bool
+	practice            *trainingSession
+	participants        map[*Player]bool
+	runPlayed           map[*Player]bool
+	completedClasses    map[*Player]bool
+	combatClears        int
+	chests              []protocol.Chest
+	bloodRoom           protocol.RoomID
 
 	// Optional local telemetry for melee and projectile hits, after mitigation.
-	onEnemyHit  func(source protocol.EntityID, target protocol.EntityID, loss float32)
-	king        *kingFight
-	lich        *lichFight
-	cryptKey    *protocol.CryptKeyState
-	curse       protocol.Curse
-	Defeat      bool
-	Ghosts      map[protocol.EntityID]*Player
-	Areas       []zone
-	Tick        uint64
-	Time        float32
-	Dungeon     *dungeon.Dungeon
-	Players     map[protocol.EntityID]*Player
-	Enemies     map[protocol.EntityID]*Enemy
-	Projectiles map[protocol.EntityID]*Projectile
-	Traps       map[protocol.EntityID]*Trap
-	DashEffects []protocol.DashEffect
-	HitEffects  []protocol.HitEffect
-	lightPulses []protocol.LightPulse
-	Victory     bool
-	Checkpoint  protocol.Vec2
+	onEnemyHit    func(source protocol.EntityID, target protocol.EntityID, loss float32)
+	king          *kingFight
+	lich          *lichFight
+	cryptKey      *protocol.CryptKeyState
+	cryptPrepared bool // one-time solo campaign preparation at the crypt
+	curse         protocol.Curse
+	Defeat        bool
+	Ghosts        map[protocol.EntityID]*Player
+	Areas         []zone
+	Tick          uint64
+	Time          float32
+	Dungeon       *dungeon.Dungeon
+	Players       map[protocol.EntityID]*Player
+	Enemies       map[protocol.EntityID]*Enemy
+	Projectiles   map[protocol.EntityID]*Projectile
+	Traps         map[protocol.EntityID]*Trap
+	DashEffects   []protocol.DashEffect
+	HitEffects    []protocol.HitEffect
+	lightPulses   []protocol.LightPulse
+	Victory       bool
+	Checkpoint    protocol.Vec2
 
-	wave       protocol.WaveState
-	hordeParty int
-	rng        *rand.Rand
-	seed       int64
-	nextID     protocol.EntityID
-	events     []protocol.Event
-	saved      map[string]*Player
+	wave            protocol.WaveState
+	hordeParty      int
+	roomParty       map[protocol.RoomID]int // initial expedition size at encounter entry
+	expeditionParty int                     // occupied slots when the host launches the campaign
+	rng             *rand.Rand
+	seed            int64
+	nextID          protocol.EntityID
+	events          []protocol.Event
+	saved           map[string]*Player
 }
 
 func NewWorld(seed int64) *World {
@@ -228,7 +235,7 @@ func newWorld(seed int64, d *dungeon.Dungeon) *World {
 	return &World{
 		Ghosts: make(map[protocol.EntityID]*Player), Dungeon: d, Players: make(map[protocol.EntityID]*Player), Enemies: make(map[protocol.EntityID]*Enemy),
 		Projectiles: make(map[protocol.EntityID]*Projectile), Traps: make(map[protocol.EntityID]*Trap),
-		rng: rand.New(rand.NewSource(seed)), seed: seed, nextID: 100, Checkpoint: d.Start, saved: make(map[string]*Player),
+		roomParty: make(map[protocol.RoomID]int), rng: rand.New(rand.NewSource(seed)), seed: seed, nextID: 100, Checkpoint: d.Start, saved: make(map[string]*Player),
 	}
 }
 
@@ -346,6 +353,8 @@ func (w *World) AddPlayer(id protocol.EntityID, name string, classID protocol.Cl
 		p.LastActionSequence = 0
 		p.Input = protocol.Input{}
 		delete(w.saved, name)
+	} else if w.campaignProgression {
+		p.Offer = w.startingOffer(p)
 	}
 	w.Players[id] = p
 	w.syncRewardLocks()
@@ -562,6 +571,7 @@ func (w *World) updatePlayers(dt float32) {
 		if !feared && p.Input.Aim != (protocol.Vec2{}) {
 			p.Aim = p.Input.Aim
 		}
+		before := p.Position // Snapshot velocity includes the physical sword step.
 		w.updatePlayerAttack(p, dt)
 		p.InputAge += dt
 		move := protocol.Vec2{}
@@ -582,7 +592,6 @@ func (w *World) updatePlayers(dt float32) {
 			speed *= .45
 		}
 		p.Velocity = move.Mul(speed)
-		before := p.Position
 		if feared && p.RootedUntil <= w.Time {
 			p.Position = w.flee(p, speed*dt)
 			if p.Position != before {
@@ -727,12 +736,18 @@ func (w *World) startRoom(room *dungeon.Room) {
 	w.Dungeon.SetRoomDoors(room, true)
 	w.emit(protocol.Event{Kind: protocol.EventCombatStart, RoomID: room.ID, Text: "Combat started: " + room.Name})
 	w.wave = protocol.WaveState{}
+	w.LockExpeditionParty() // also supports standalone simulation without a lobby
+	size := w.expeditionSize()
+	w.roomParty[room.ID] = size
 	if len(room.Waves) > 0 {
-		w.hordeParty = min(protocol.MaxParty, max(1, len(w.participants)))
+		w.hordeParty = size
 		w.wave = protocol.WaveState{RoomID: room.ID, Total: len(room.Waves)}
 		w.releaseWave(room)
 	}
-	for _, spawn := range room.Spawns {
+	for _, spawn := range room.PartySpawns(size) {
+		if size > 1 && w.Dungeon.IsMaze() && room.Role == dungeon.RoleCombat {
+			spawn = w.clearPartySpawn(room, spawn)
+		}
 		e := w.spawnEnemy(room, spawn)
 		if w.practice != nil {
 			if room.ID == "heal" && e.Kind == protocol.SkeletonWarrior {
@@ -973,6 +988,7 @@ func (w *World) Snapshot() protocol.Snapshot {
 	}
 	s.Chests = slices.Clone(w.chests)
 	showThresholds := !w.inCombat() && !w.Victory
+	previewParty := w.expeditionSize()
 	for _, room := range w.Dungeon.AllRooms() {
 		left := 0
 		for _, e := range w.Enemies {
@@ -990,7 +1006,11 @@ func (w *World) Snapshot() protocol.Snapshot {
 			if !room.Visited && !w.Dungeon.Room(e.To).Visited {
 				continue
 			}
-			danger, err := room.InitialDanger()
+			party := w.roomParty[room.ID]
+			if party == 0 {
+				party = previewParty
+			}
+			danger, err := room.PartyDanger(party)
 			if err != nil {
 				break
 			}
@@ -1043,7 +1063,7 @@ func playerState(p *Player) protocol.PlayerState {
 	return protocol.PlayerState{ID: p.ID, Name: p.Name, Class: p.Class, Position: p.Position, Velocity: p.Velocity, Aim: aim, RoomID: p.RoomID, Resources: p.Resources, Level: p.Level, Dead: p.Dead, Cooldowns: cooldowns,
 		Conditions: p.conditionSnapshot(), SwordStep: p.swordStep, AvatarStart: p.AvatarStart, IgnitedUntil: p.ignitedUntil, HolyFireUntil: p.holyFireUntil,
 		AttackCooldown: p.AttackCooldown, AttackPending: p.AttackPending, AttackStateLeft: p.AttackStateLeft, AttackDuration: p.AttackDuration, DashCooldown: p.DashCooldown, ShieldUntil: p.ShieldUntil, AvatarUntil: p.AvatarUntil, HasteUntil: p.HasteUntil, TemporaryHP: p.TemporaryHP, SlowUntil: p.SlowUntil, RootedUntil: p.RootedUntil, StunnedUntil: p.StunnedUntil, ControlImmuneUntil: p.ControlImmuneUntil, InvulnerableUntil: p.InvulnerableUntil,
-		BasicProgress: p.BasicProgress, Upgrades: maps.Clone(p.Upgrades), EmpoweredArrow: p.EmpoweredArrow, Decoy: p.Decoy, Skills: maps.Clone(p.Skills), Used: maps.Clone(p.Used), Offer: p.Offer, RewardHistory: slices.Clone(p.RewardHistory)}
+		SpringExhausted: p.springExhausted, BasicProgress: p.BasicProgress, Upgrades: maps.Clone(p.Upgrades), EmpoweredArrow: p.EmpoweredArrow, Decoy: p.Decoy, Skills: maps.Clone(p.Skills), Used: maps.Clone(p.Used), Offer: p.Offer, RewardHistory: slices.Clone(p.RewardHistory)}
 }
 
 func (w *World) enemyHit(source protocol.EntityID, p *Player, damage float32) {
@@ -1106,6 +1126,7 @@ func (w *World) damagePlayerAlong(p *Player, damage float32, incoming protocol.V
 		p.Resources.HP = max(1, p.Resources.HP)
 	}
 	w.recordHit(p.ID, p.Position, before-p.Resources.HP, absorb, incoming)
+	w.rememberCountercutWound(p, before)
 	if p.Resources.HP < before && w.passive(p, config.Counter) > 0 {
 		p.passive.until = w.Time + config.CounterWindow
 	}

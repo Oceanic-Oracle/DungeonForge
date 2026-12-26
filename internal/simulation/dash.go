@@ -11,8 +11,12 @@ import (
 // Sample through moveHero so sliding, doors and the party gate constrain
 // both the destination and the effects. Keep only the ends of straight runs.
 func (w *World) dashPath(start, dir protocol.Vec2) []protocol.Vec2 {
-	n := int(math.Ceil(float64(config.DashDistance / .12)))
-	step := dir.Mul(config.DashDistance / float32(n))
+	return w.dashPathDistance(start, dir, config.DashDistance)
+}
+
+func (w *World) dashPathDistance(start, dir protocol.Vec2, distance float32) []protocol.Vec2 {
+	n := int(math.Ceil(float64(distance / .12)))
+	step := dir.Mul(distance / float32(n))
 	path := []protocol.Vec2{start}
 	var previous protocol.Vec2
 	for i := 0; i < n; i++ {

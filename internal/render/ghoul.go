@@ -4,7 +4,6 @@ import (
 	"image/color"
 	"math"
 
-	"dungeonforge/internal/config"
 	p "dungeonforge/internal/protocol"
 	rl "github.com/gen2brain/raylib-go/raylib"
 )
@@ -19,20 +18,12 @@ func transformed(s p.Snapshot, id p.EntityID) bool {
 }
 
 func drawGhoulWarning(e p.EnemyState, tick float64) {
-	t := min(1, max(0, float32(tick-float64(e.PhaseTick))/config.GhoulWindup))
-	c, edge := rgb(0xffbf89), rgb(0xe05336)
-	if tick < float64(e.PhaseTick+config.GhoulTrackTicks) {
-		edge = rgb(0xe5a44c)
-	}
-	skullBand(e.SwarmPoint, .11, config.GhoulBiteRadius, .072, edge)
-	skullBand(e.SwarmPoint, .13, .12+(config.GhoulBiteRadius-.12)*t, .044, c)
-	dir := e.SwarmPoint.Sub(e.Position)
-	for d := float32(.7); d < dir.Length()-1.15; d += .76 {
-		tip := e.Position.Add(dir.Normalize().Mul(d))
-		for _, side := range []float32{-1, 1} {
-			tail := tip.Add(dir.Normalize().Mul(-.32)).Add(dir.Normalize().Perp().Mul(.24 * side))
-			rl.DrawCylinderEx(worldPosition(tip, .14), worldPosition(tail, .14), .028, .004, 4, rl.Fade(c, .8))
-		}
+	age := max(0, tick-float64(e.PhaseTick))
+	// Scrabbling feet and disturbed turf at the pounce's destination,
+	// instead of an arrow painted between the monster and the hero.
+	groundWake(e.Position, .37, .54, tick, e.ID, 0xc3a17d)
+	if age >= 3 {
+		groundWake(e.SwarmPoint, .67, .30, tick, e.ID, 0xc19870)
 	}
 }
 

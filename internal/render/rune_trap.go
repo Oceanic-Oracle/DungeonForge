@@ -38,6 +38,16 @@ func runeTrap(hostile bool) rl.Mesh {
 func (r *Renderer) drawTraps(snapshot protocol.Snapshot, localID protocol.EntityID) {
 	for _, t := range snapshot.Traps {
 		if !view.TrapVisible(t, localID) {
+			// The buried seal stays hidden once armed. A careful player
+			// can still notice the three dull gouges where it landed.
+			if t.Hostile && t.Armed {
+				for i := range 3 {
+					a := float64(uint64(t.ID)%11) + float64(i)*2.21
+					v := radial(a)
+					q := rl.Vector3Add(worldPosition(t.Position, .038), rl.Vector3Scale(v, .13+.07*float32(i)))
+					rl.DrawCylinderEx(q, rl.Vector3Add(q, rl.Vector3Scale(v, .18)), .046, .012, 4, rgb(0x706052))
+				}
+			}
 			continue
 		}
 		r.drawSeal(t)
@@ -75,6 +85,8 @@ func (r *Renderer) drawSeal(t protocol.TrapState) {
 	if !t.Hostile && !t.Triggered && t.Radius > 0 {
 		rl.DrawCircle3D(worldPosition(t.Position, .045), t.Radius, v3(1, 0, 0), 90, rl.Fade(tint, .35))
 	}
-	tint.A = 143
-	rl.DrawCircle3D(worldPosition(t.Position, .048), 1, v3(1, 0, 0), 90, tint)
+	if !t.Hostile {
+		tint.A = 143
+		rl.DrawCircle3D(worldPosition(t.Position, .048), 1, v3(1, 0, 0), 90, tint)
+	}
 }

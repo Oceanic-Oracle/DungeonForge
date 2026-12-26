@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 51
+	Version       = 52
 	TickRate      = 30
 	SnapshotEvery = 2
 )
@@ -211,7 +211,11 @@ func (r Resources) AfterDeal() (float32, float32) {
 	return min(r.HP, limit), limit
 }
 
+// StartingLoadout identifies the free campaign draft, not a physical fountain.
+const StartingLoadout = "starting_loadout"
+
 type PlayerState struct {
+	SpringExhausted                       bool        `json:",omitempty"`
 	Conditions                            *Conditions `json:",omitempty"`
 	Awakening                             *Awakening
 	IgnitedUntil                          uint64 `json:",omitempty"`
@@ -572,7 +576,7 @@ type Snapshot struct {
 // RewardOpen controls both the modal and input capture. An offer can be
 // pending but suspended while a reconnected hero fights.
 func (s Snapshot) RewardOpen(p PlayerState) bool {
-	return s.WaitingForReward && p.Offer.Token != 0 && !p.Dead && !s.Defeat && !s.Victory
+	return s.WaitingHost == 0 && s.WaitingForReward && p.Offer.Token != 0 && !p.Dead && !s.Defeat && !s.Victory
 }
 
 type EventKind string

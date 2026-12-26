@@ -59,6 +59,11 @@ func TestInteractionPriorityAndLid(t *testing.T) {
 	if r.Interaction(s, h) != p.ActionFountain {
 		t.Fatal("spring")
 	}
+	h.SpringExhausted = true
+	if r.Interaction(s, h) != "" || interactionCandidate(s, h) != p.ActionFountain {
+		t.Fatal("dormant spring should explain the missing fight without capturing input")
+	}
+	h.SpringExhausted = false
 	h.Dead = true
 	if r.Interaction(s, h) != "" {
 		t.Fatal("dead")

@@ -73,7 +73,7 @@ func TestThresholds(t *testing.T) {
 			t.Fatal(r.ID, signs)
 		}
 		h := signs[0]
-		danger, _ := r.InitialDanger()
+		danger, _ := r.PartyDanger(2)
 		want := map[dungeon.DangerBand]uint8{"": 1, dungeon.Low: 1, dungeon.Medium: 2, dungeon.High: 3}[danger.Band]
 		if h != (protocol.Threshold{Room: r.ID, Bones: want, Horde: danger.Horde, Blood: r.ID == "m46"}) {
 			t.Fatal(h)

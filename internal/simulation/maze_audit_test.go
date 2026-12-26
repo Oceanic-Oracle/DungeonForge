@@ -60,7 +60,7 @@ func studyMaze(seed int64) *mazeStudy {
 		for _, e := range es {
 			m.edges[r.ID] = append(m.edges[r.ID], e.To)
 		}
-		z, err := r.InitialDanger()
+		z, err := r.PartyDanger(1) // this route scout is solo
 		checkStudy(err)
 		b := uint8(1)
 		if z.Band == d.Medium {

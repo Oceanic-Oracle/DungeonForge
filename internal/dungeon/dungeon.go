@@ -30,15 +30,17 @@ type Spawn struct {
 }
 
 type Room struct {
-	Visited bool
-	ID      protocol.RoomID
-	Name    string
-	Bounds  Rect
-	State   string
-	Role    RoomRole
-	Spawns  []Spawn
-	Waves   []Wave `json:",omitempty"`
-	DoorIDs []string
+	partyPlan []Spawn // shared duo/trio roster, never sent in PublicMap
+	duoCount  int
+	Visited   bool
+	ID        protocol.RoomID
+	Name      string
+	Bounds    Rect
+	State     string
+	Role      RoomRole
+	Spawns    []Spawn
+	Waves     []Wave `json:",omitempty"`
+	DoorIDs   []string
 }
 
 type Door struct {

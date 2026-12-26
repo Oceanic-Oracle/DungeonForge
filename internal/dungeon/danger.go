@@ -67,9 +67,20 @@ func groupDanger(spawns []Spawn) (GroupDanger, error) {
 	return g, nil
 }
 
-// InitialDanger reads only the private encounter plan. Check Room.State
-// separately for a cleared passage. Groups follow the original wave order.
+// InitialDanger is the authored, party-independent score for legacy map and
+// reward rules (solo ordinary roster, full wave schedule). Use PartyDanger
+// for the actual encounter. Groups follow the original wave order.
 func (r *Room) InitialDanger() (Danger, error) {
+	return r.planDanger(0)
+}
+
+// PartyDanger reports the actual fixed roster, not the horde's full private
+// plan or the score of an unscaled solo room.
+func (r *Room) PartyDanger(size int) (Danger, error) {
+	return r.planDanger(max(1, min(size, protocol.MaxParty)))
+}
+
+func (r *Room) planDanger(size int) (Danger, error) {
 	if !r.Combat() {
 		return Danger{}, nil
 	}
@@ -79,9 +90,12 @@ func (r *Room) InitialDanger() (Danger, error) {
 	}
 	peak, sum := 0, 0
 	for i := 0; i < max(1, len(r.Waves)); i++ {
-		spawns := r.Spawns
+		spawns := r.PartySpawns(size)
 		if d.Horde {
 			kinds := r.Waves[i].Kinds
+			if size > 0 {
+				kinds = r.Waves[i].ForParty(size)
+			}
 			spawns = make([]Spawn, len(kinds))
 			for j, k := range kinds {
 				spawns[j].Kind = k

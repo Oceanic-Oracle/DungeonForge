@@ -448,6 +448,9 @@ func (w *World) lichSpawnWardCleric(pos p.Vec2) *Enemy {
 	e := w.spawnEnemy(w.Dungeon.Room(l.boss.RoomID), dungeon.Spawn{Kind: p.SkeletonCleric, Position: pos})
 	e.HP, e.MaxHP, e.Damage = config.LichWardClericHP, config.LichWardClericHP, config.LichWardClericDamage
 	e.HealCharges, e.HealCooldown = config.LichWardHealCount, 0
+	if l.soloCampaign {
+		e.HP, e.MaxHP, e.HealCharges = config.LichSoloWardClericHP, config.LichSoloWardClericHP, config.LichSoloWardHealCount
+	}
 	e.State, e.PhaseTick = p.Emerging, w.Tick
 	l.wardClerics[e] = 0
 	return e

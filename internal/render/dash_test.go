@@ -15,7 +15,14 @@ func TestDashTooltip(t *testing.T) {
 		p := protocol.PlayerState{Class: class, Upgrades: make(protocol.Upgrades)}
 		russian = false
 		cost, lines := dashTooltip(p)
-		if cost != "20 mana" || len(lines) != 1 || !strings.Contains(lines[0], "1.20") {
+		baseLines := 1
+		if class == protocol.Ranger {
+			baseLines++
+			if !strings.Contains(lines[1], "5.1 m") || !strings.Contains(lines[1], "6 mana") {
+				t.Fatal(lines)
+			}
+		}
+		if cost != "20 mana" || len(lines) != baseLines || !strings.Contains(lines[0], "1.20") {
 			t.Fatal(cost, lines)
 		}
 		for _, r := range config.UpgradeRarities {
@@ -26,7 +33,7 @@ func TestDashTooltip(t *testing.T) {
 		if class == protocol.Ranger {
 			mana, cd = "20 mana", "0.96"
 		}
-		if cost != mana || len(lines) != 5 || !strings.Contains(lines[0], cd) || !strings.Contains(lines[0], cost) {
+		if cost != mana || len(lines) != baseLines+4 || !strings.Contains(lines[0], cd) || !strings.Contains(lines[0], cost) {
 			t.Fatal(cost, lines)
 		}
 		for i, r := range config.UpgradeRarities {

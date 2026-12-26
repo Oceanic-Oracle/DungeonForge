@@ -95,6 +95,7 @@ func TestMazeHordeQUIC(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSnapshot(t, host, func(s protocol.Snapshot) bool { return len(s.Players) == 2 && s.WaitingHost == 0 })
+	finishOpeningQUIC(t, host, peer)
 	var arena *dungeon.Room
 	pause(host, func(room *party) {
 		w := room.world

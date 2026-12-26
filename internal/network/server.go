@@ -444,9 +444,15 @@ func (s *Server) processCommands(ctx context.Context) {
 				if command.action.Kind == protocol.ActionStart {
 					if command.id == p.host && !p.started && len(p.pending) == 0 {
 						p.started = true
+						p.world.LockExpeditionParty()
 						p.world.Dungeon.SetStartLocked(false)
 					}
 				} else {
+					if !p.started && command.action.Kind == protocol.ActionUpgrade {
+						if hero := p.world.Players[command.id]; hero != nil && hero.Offer.Fountain == protocol.StartingLoadout {
+							continue // lobby roster is still forming; the draft opens at Start
+						}
+					}
 					if p.meta.Mode != "training" || p.started {
 						if err := p.world.ApplyAction(command.id, command.action); err == nil && p.meta.Mode == "training" && command.action.Kind == protocol.ActionTraining {
 							hero := p.world.Players[command.id]
@@ -592,6 +598,7 @@ func personalSnapshot(s protocol.Snapshot, id protocol.EntityID) protocol.Snapsh
 			s.Players[i].Offer = protocol.Offer{}
 			s.Players[i].Deal = protocol.Deal{}
 			s.Players[i].Used = nil
+			s.Players[i].SpringExhausted = false
 			s.Players[i].RewardHistory = nil
 			s.Players[i].Relics = nil
 			s.Players[i].Awakening = nil

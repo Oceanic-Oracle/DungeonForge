@@ -265,9 +265,9 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 		panel(x, 16, w, 42, uiBronze)
 		centerText(text, x+w/2, 28, 18, gold)
 	}
-	if snapshot.WaitingForReward && !local.Dead {
+	if snapshot.WaitingHost == 0 && snapshot.WaitingForReward && local.Offer.Token == 0 && !local.Dead {
 		rewardLine(Text("Waiting for a teammate to choose a reward before combat."), int32(rl.GetScreenWidth()/2)+125, 158, int32(rl.GetScreenWidth())-300, 18, gold)
-	} else if local.Offer.Token != 0 && !local.Dead && !snapshot.Victory && !snapshot.Defeat {
+	} else if snapshot.WaitingHost == 0 && !snapshot.WaitingForReward && local.Offer.Token != 0 && !local.Dead && !snapshot.Victory && !snapshot.Defeat {
 		centerText(Text("Reward saved until combat ends."), int32(rl.GetScreenWidth()/2), 130, 18, gold)
 	}
 	cx := int32(rl.GetScreenWidth() / 2)

@@ -7,7 +7,7 @@ import (
 	"slices"
 )
 
-const MazeVersion = 13
+const MazeVersion = 14
 
 // Keep the v11 altar/guardian selection stream exactly; v12 only changes
 // the two boss-room environments and runtime entrance seals.
@@ -158,6 +158,7 @@ func mazeLayout(seed int64, attempt int, cosmetic int64) Layout {
 	}
 	l.styleBossArenas()
 	l.placeSpearPatrols(seed, attempt)
+	l.placePartyEncounters(seed, attempt)
 	return l
 }
 

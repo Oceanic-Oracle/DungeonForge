@@ -146,6 +146,9 @@ func (s *Server) prepareLobby(info protocol.LobbyInfo) (*party, error) {
 	if err != nil {
 		return nil, err
 	}
+	if meta.Mode == "maze" {
+		world.EnableCampaignProgression()
+	}
 	if meta.Mode == "training" {
 		world.EnableTraining(s.curse)
 	} else if (s.maze || s.generated && !meta.Fallback) && s.curse != "off" {

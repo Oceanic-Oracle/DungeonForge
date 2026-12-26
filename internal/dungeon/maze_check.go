@@ -191,21 +191,32 @@ func checkArena(d *Dungeon, r *Room) error {
 			}
 		}
 	}
-	for i, s := range r.Spawns {
-		if s.Trait != "" && !(s.Kind == W && s.Trait == protocol.BurningTrail || s.Kind == A && s.Trait == protocol.ThunderMark || s.Kind == C && s.Trait == protocol.Commander) {
-			return fmt.Errorf("invalid trait %s", r.ID)
-		}
-		if s.Kind == protocol.SummonAltar || s.Kind == protocol.LichCrystal || s.Kind == protocol.LichPrison || s.Kind == protocol.LichAnchor || (s.Kind == protocol.Morgrave) != (r.Role == RoleMiniboss) || (s.Kind == protocol.Lich) != (r.Role == RoleFinal) {
-			return fmt.Errorf("invalid boss plan %s", r.ID)
-		}
-		def, ok := config.Monsters[s.Kind]
-		if !ok || !inside(b, s.Position, 4) || !local.CanOccupy(s.Position, def.Radius) {
-			return fmt.Errorf("unsafe spawn %s", r.ID)
-		}
-		for _, q := range r.Spawns[:i] {
-			if q.Position.Distance(s.Position) < def.Radius+config.Monsters[q.Kind].Radius {
-				return fmt.Errorf("stacked spawn")
+	checkRoster := func(roster []Spawn) error {
+		for i, s := range roster {
+			if s.Trait != "" && !(s.Kind == W && s.Trait == protocol.BurningTrail || s.Kind == A && s.Trait == protocol.ThunderMark || s.Kind == C && s.Trait == protocol.Commander) {
+				return fmt.Errorf("invalid trait %s", r.ID)
 			}
+			if s.Kind == protocol.SummonAltar || s.Kind == protocol.LichCrystal || s.Kind == protocol.LichPrison || s.Kind == protocol.LichAnchor || (s.Kind == protocol.Morgrave) != (r.Role == RoleMiniboss) || (s.Kind == protocol.Lich) != (r.Role == RoleFinal) {
+				return fmt.Errorf("invalid boss plan %s", r.ID)
+			}
+			def, ok := config.Monsters[s.Kind]
+			if !ok || !inside(b, s.Position, 4) || !local.CanOccupy(s.Position, def.Radius) {
+				return fmt.Errorf("unsafe spawn %s", r.ID)
+			}
+			for _, q := range roster[:i] {
+				if q.Position.Distance(s.Position) < def.Radius+config.Monsters[q.Kind].Radius {
+					return fmt.Errorf("stacked spawn")
+				}
+			}
+		}
+		return nil
+	}
+	if err := checkRoster(r.Spawns); err != nil {
+		return err
+	}
+	if r.partyPlan != nil {
+		if err := checkRoster(r.partyPlan); err != nil {
+			return err
 		}
 	}
 	for _, w := range r.Waves {

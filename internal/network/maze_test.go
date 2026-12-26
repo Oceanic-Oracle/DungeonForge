@@ -169,6 +169,7 @@ func TestMazeQUIC(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSnapshot(t, host, func(s protocol.Snapshot) bool { return len(s.Players) == 3 && s.WaitingHost == 0 })
+	finishOpeningQUIC(t, host, peer, third)
 	control := func(fn func(*party)) { pause(host, fn) }
 	var door string
 	control(func(p *party) {
@@ -326,13 +327,32 @@ func TestMazeQUIC(t *testing.T) {
 			}
 			w.DrainEvents()
 		}
+		// Take a combat room before each outstanding spring. A real campaign
+		// no longer pays multiple levels for walking between empty basins.
+		var fights, rests, other []*dungeon.Room
 		for _, r := range d.AllRooms() {
-			if r.ID == finalID || r.ID == guardID || r.ID == altarID {
+			if r.ID == finalID || r.ID == guardID || r.ID == altarID || r.Visited {
 				continue
 			}
-			if !r.Visited {
-				visit(r)
+			switch r.Role {
+			case dungeon.RoleCombat:
+				fights = append(fights, r)
+			case dungeon.RoleRest:
+				rests = append(rests, r)
+			default:
+				other = append(other, r)
 			}
+		}
+		for _, spring := range rests {
+			if len(fights) == 0 {
+				t.Fatal("no combat left for next spring")
+			}
+			visit(fights[0])
+			fights = fights[1:]
+			visit(spring)
+		}
+		for _, r := range append(fights, other...) {
+			visit(r)
 		}
 		if len(w.Players[host.PlayerID()].Used) != 12 {
 			t.Fatal("missing history")

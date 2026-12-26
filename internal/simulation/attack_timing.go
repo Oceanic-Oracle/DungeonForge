@@ -11,6 +11,9 @@ func (w *World) updatePlayerAttack(player *Player, dt float32) {
 	if !player.AttackPending || player.Dead {
 		return
 	}
+	if player.Class == protocol.Guardian && !player.AttackHitDone {
+		w.swordFootwork(player, dt)
+	}
 	player.AttackStateLeft -= dt
 	releaseRemaining := player.AttackDuration * .4
 	if player.Class != protocol.Guardian {

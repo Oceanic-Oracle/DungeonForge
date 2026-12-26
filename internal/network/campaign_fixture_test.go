@@ -125,3 +125,57 @@ func revealLichFixture(t *testing.T, w *simulation.World) {
 		t.Fatal("Lich did not reveal", l)
 	}
 }
+
+// finishOpeningQUIC plays the real personal draft before tests which isolate a
+// later encounter. ActionStart is a lobby command, so sequence 1 is unused by
+// the world. Reserve R (the scenarios bind their active test skill to Q/E).
+func finishOpeningQUIC(t *testing.T, clients ...*Client) {
+	t.Helper()
+	for _, c := range clients {
+		var hero p.PlayerState
+		waitSnapshot(t, c, func(s p.Snapshot) bool {
+			for _, h := range s.Players {
+				if h.ID == c.PlayerID() && s.WaitingHost == 0 && s.RewardOpen(h) && h.Offer.Fountain == p.StartingLoadout {
+					hero = h
+					return true
+				}
+			}
+			return false
+		})
+		skill := hero.Offer.Choices[0].Skill
+		if skill == "" || config.Classes[hero.Class].Abilities[skill].Rarity != "Common" {
+			t.Fatal("wrong campaign starting card", hero.Class, hero.Offer)
+		}
+		if err := c.SendAction(p.Action{Kind: p.ActionUpgrade, Sequence: 1, Choice: 1, Slot: p.SlotR, OfferToken: hero.Offer.Token}); err != nil {
+			t.Fatal(err)
+		}
+		waitSnapshot(t, c, func(s p.Snapshot) bool {
+			for _, h := range s.Players {
+				if h.ID == c.PlayerID() && h.Offer.Token == 0 && h.Skills[p.SlotR] == skill && h.Level == hero.Level {
+					return true
+				}
+			}
+			return false
+		})
+	}
+}
+
+// The manual-clock boss fixtures do not tick or stream snapshots while they
+// stage their encounters. Resolve the real cards through the exact simulation
+// action used by the server, before combat, never by rewriting the offer.
+func finishOpeningOnStoppedClock(t *testing.T, w *simulation.World) {
+	t.Helper()
+	for _, h := range w.Players {
+		level, offer := h.Level, h.Offer
+		skill := offer.Choices[0].Skill
+		if offer.Fountain != p.StartingLoadout || offer.Token == 0 || skill == "" || config.Classes[h.Class].Abilities[skill].Rarity != "Common" {
+			t.Fatal("missing campaign draft", h.Class, offer)
+		}
+		if err := w.ApplyAction(h.ID, p.Action{Kind: p.ActionUpgrade, Sequence: h.LastActionSequence + 1, Choice: 1, Slot: p.SlotR, OfferToken: offer.Token}); err != nil {
+			t.Fatal(err)
+		}
+		if h.Level != level || h.Offer.Token != 0 || h.Skills[p.SlotR] != skill {
+			t.Fatal("uncommitted starter card", h.Class)
+		}
+	}
+}

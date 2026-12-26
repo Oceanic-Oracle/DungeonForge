@@ -105,6 +105,18 @@ const (
 	LichThreadRotationGap     = 8 * protocol.TickRate
 )
 
+// Solo campaign only. A single hero must personally deal with every
+// ward and healer, so give time for the journey without shortening the
+// actual casts, weakening their damage, or changing their presentation.
+const (
+	LichSoloWardClericHP   = 62
+	LichSoloWardHealCount  = 2
+	LichSoloPause          = 8
+	LichSoloCrystalPause   = 10
+	LichSoloPreparation    = .15
+	LichSoloPreparationCap = .85
+)
+
 // The last phase accelerates casts and pauses without eliminating any
 // escape cue or the post-cast response window.
 func LichTempo(phase int, ticks uint64) uint64 {

@@ -14,6 +14,7 @@ func TestConditionSnapshotsQUIC(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSnapshot(t, host, func(s p.Snapshot) bool { return len(s.Players) == 2 && s.WaitingHost == 0 })
+	finishOpeningQUIC(t, host, peer)
 	pause(host, func(room *party) {
 		w := room.world
 		w.Traps[901] = &simulation.Trap{ID: 901, OwnerID: 902, Hostile: true, Position: w.Players[peer.PlayerID()].Position, Life: 3}

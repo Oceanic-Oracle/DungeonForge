@@ -287,6 +287,12 @@ func (r *Renderer) upgradeContents(p protocol.PlayerState) {
 	slots := s.token == p.Offer.Token && s.choice != 0
 	header := Text("Fountain - choose 1 / 2 / 3")
 	footer := Text("All rewards grant a level, 50% max HP and full mana and cells.")
+	detail := fmt.Sprintf(altarText("Level %d → %d    /    Free personal choice    /    Esc opens menu, choice stays", "Уровень %d → %d    /    Бесплатный личный выбор    /    Esc откроет меню и сохранит выбор"), p.Level, p.Level+1)
+	if p.Offer.Fountain == protocol.StartingLoadout {
+		header = altarText("Choose your starting skill", "Выберите стартовый навык")
+		footer = altarText("Choose a card, then bind it to a skill slot.", "Выберите карту, затем назначьте навык в слот.")
+		detail = altarText("Personal choice  /  No level or healing  /  Esc keeps your choice open", "Личный выбор  /  Без уровня и лечения  /  Esc не отменяет выбор")
+	}
 	footerColor := white
 	if slots {
 		next := Text(config.Classes[p.Class].Abilities[p.Offer.Choices[s.choice-1].Skill].Name)
@@ -317,7 +323,7 @@ func (r *Renderer) upgradeContents(p protocol.PlayerState) {
 	}
 	choicePanel(cx-width/2, cy-188, width, 406, uiBronze)
 	if !slots {
-		rewardLine(fmt.Sprintf(altarText("Level %d → %d    /    Free personal choice    /    Esc opens menu, choice stays", "Уровень %d → %d    /    Бесплатный личный выбор    /    Esc откроет меню и сохранит выбор"), p.Level, p.Level+1), cx, cy+184, width-28, 16, gold)
+		rewardLine(detail, cx, cy+184, width-28, 16, gold)
 	}
 	rewardLine(header, cx, cy-179, width-32, 24, gold)
 	for i, o := range p.Offer.Choices {

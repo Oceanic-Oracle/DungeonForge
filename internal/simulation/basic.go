@@ -30,9 +30,22 @@ func (w *World) swing(p *Player, damage float32) {
 		damage *= config.SwordCrit
 	}
 	bonus := w.swingBonus(p, len(targets))
+	returnCut := false
 	for _, e := range targets {
 		first := len(w.HitEffects)
+		hp := e.HP
 		w.damageEnemy(e, basicDamage(e, damage, p.bonus(protocol.Feather)+bonus, p.bonus(protocol.Fang), p.bonus(protocol.HunterTip)), p.ID)
+		if e.HP < hp && e.RoomID == p.RoomID && isFootworkThreat(e) {
+			returnCut = true
+		}
+		if e.HP < hp && !e.Dead && !e.immovable() && p.swordStep == 3 && e.RoomID == p.RoomID {
+			duration := config.SwordFinisherFlinch
+			if e.Elite {
+				duration *= .5
+			}
+			e.interrupt(w.Tick)
+			e.State, e.StateLeft = "stunned", max(e.StateLeft, duration)
+		}
 		if len(w.HitEffects) > first {
 			w.HitEffects[first].Sword = &protocol.SwordContact{Owner: p.ID, Step: p.swordStep, Direction: p.AttackAim, Kill: e.Dead}
 		}
@@ -40,6 +53,9 @@ func (w *World) swing(p *Player, damage float32) {
 			p.AvatarUntil++
 			p.AvatarExtensions++
 		}
+	}
+	if returnCut {
+		w.redeemCountercut(p)
 	}
 	if p.Upgrades.Basic("Epic") && advance(&p.BasicProgress.Epic, config.SwordHealEvery) {
 		w.basicHeal(p, config.SwordHeal)

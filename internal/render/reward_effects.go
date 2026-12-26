@@ -87,6 +87,16 @@ func (f *rewardEffects) confirm(h p.PlayerState, now time.Time) {
 	if f.deal.Token != 0 && h.Deal.Accepted && h.Deal.Upgrade == f.deal.Upgrade {
 		f.launch(h, p.Reward{Upgrade: h.Deal.Upgrade}, -1, now)
 	}
+	if f.offer.Fountain == p.StartingLoadout && f.offer.Token != 0 && h.Offer.Token == 0 {
+		for i, o := range f.offer.Choices {
+			for _, equipped := range h.Skills {
+				if o.Skill != "" && o.Skill == equipped {
+					f.launch(h, o, i, now)
+					return
+				}
+			}
+		}
+	}
 	if f.offer.Token == 0 || h.Offer.Token == f.offer.Token || !h.Used[f.offer.Fountain] || len(h.RewardHistory) != f.history+1 {
 		return
 	}

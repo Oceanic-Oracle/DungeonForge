@@ -55,5 +55,8 @@ func dashTooltip(p protocol.PlayerState) (string, []string) {
 			lines = append(lines, Text(rarity)+" - "+dashDescription(p.Class, rarity))
 		}
 	}
+	if p.Class == protocol.Ranger {
+		lines = append(lines, fmt.Sprintf(altarText("Dash away from a nearby foe: up to %.1f m; regain %.0f mana past %.0f m.", "Рывок от близкого врага: до %.1f м. Вернётся %.0f маны, если отскочить дальше %.0f м."), config.DashDistance+config.RangerWithdrawExtra, config.RangerWithdrawRefund, config.DashDistance))
+	}
 	return cost, lines
 }

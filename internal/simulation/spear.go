@@ -72,23 +72,43 @@ func (w *World) updateSpear(e *Enemy, h *Player, dt float32) {
 	}
 	e.Aim = h.Position
 	mate, busy := w.spearPartner(e, h)
-	if !busy && e.AttackCooldown <= 0 && d <= 4.2 && w.spearRayClear(e.Position, h.Position) {
+	mixedBusy := false
+	if !busy && e.AttackCooldown <= 0 && d <= 4.2 {
+		mixedBusy = w.meleeLaneBusy(e, h)
+	}
+	if !busy && !mixedBusy && e.AttackCooldown <= 0 && d <= 4.2 && w.spearRayClear(e.Position, h.Position) {
+		state := ""
+		strike := direction
 		switch {
 		case d < 1.6:
-			e.State = "sweep"
+			state = "sweep"
 		case d >= 2.6 && d <= 3.7 && h.Velocity.Dot(direction) < -1.6:
-			e.State = "brace"
+			state = "brace"
 		case d <= 2.8:
-			e.State = "thrust"
+			state = "thrust"
 		default:
-			e.State = "spear_lunge"
+			state = "spear_lunge"
 		}
-		e.PhaseTick = w.Tick
-		e.StrikeDirection = direction
-		e.spearHit = make(map[*Player]bool)
-		e.spearTarget = h
-		e.Aim = e.Position.Add(direction)
-		return
+		if (state == "thrust" || state == "spear_lunge") && crossing(e, h) {
+			// A planted attack into the route, not a homing javelin.
+			// Use a short poke only if its actual geometry can reach.
+			point := w.lanePoint(h, .38)
+			if state == "spear_lunge" || point.Distance(e.Position) > 2.95 {
+				state, point = "spear_lunge", w.lanePoint(h, .57)
+			}
+			if point.Distance(e.Position) > 4.5 || !w.spearRayClear(e.Position, point) {
+				state = "" // reposition; a fake lunge here couldn't connect.
+			} else if along := point.Sub(e.Position); along.Dot(direction) > .3 {
+				strike = along.Normalize()
+			}
+		}
+		if state != "" {
+			e.State, e.PhaseTick, e.StrikeDirection = state, w.Tick, strike
+			e.spearHit = make(map[*Player]bool)
+			e.spearTarget = h
+			e.Aim = e.Position.Add(strike)
+			return
+		}
 	}
 
 	// Control the reach, rather than stand still under a shield or run
@@ -123,7 +143,16 @@ func (w *World) updateSpear(e *Enemy, h *Player, dt float32) {
 		}
 	} else {
 		e.spearFlankMate = 0
-		if d < 3.1 {
+		if d >= 2.7 && h.Velocity.Length() > 2.4 {
+			// Let a melee partner press from behind; hold the floor
+			// ahead instead of joining its tail. If alone, cut a
+			// shallower corner. The arm is still aimed only once.
+			lead := float32(.73)
+			if m := w.formationMate(e, h); m != nil && m.Kind != p.Spearman {
+				lead = 1.0
+			}
+			move = w.lanePoint(h, lead).Sub(e.Position).Normalize()
+		} else if d < 3.1 {
 			// Travel tangentially while waiting for the next thrust; no
 			// perpetual kiting unless the explicit post-sweep step occurs.
 			move = side.Add(direction.Mul(.22)).Normalize()

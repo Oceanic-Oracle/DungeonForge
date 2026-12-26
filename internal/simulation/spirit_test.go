@@ -40,10 +40,13 @@ func TestSpiritDoubleScream(t *testing.T) {
 	for _, clean := range []bool{false, true} {
 		w, h, e := spiritArena(t, true)
 		stepTo(w, 1)
+		// The AI no longer double-commits a scream against one hero. Two
+		// players can still attract different screams which resolve together
+		// in overlapping areas. Exercise that simultaneous-impact case.
 		for _, sp := range w.Enemies {
-			if sp.State != "scream" || sp.ImpactTick != 1+config.SpiritScreamWindup {
-				t.Fatal(sp.State)
-			}
+			sp.State, sp.PhaseTick, sp.ImpactTick = "scream", w.Tick, w.Tick+config.SpiritScreamWindup
+			sp.Velocity = p.Vec2{}
+			sp.StunCooldown = 9
 		}
 		end := e.ImpactTick
 		stepTo(w, end-1)

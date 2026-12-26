@@ -77,14 +77,15 @@ func captureEncounter(t *testing.T, room p.RoomID) {
 			t.Fatal(s.Enemies)
 		}
 		frame("map", s)
-		for range 40 {
+		wind, active := config.SpearTiming("spear_lunge")
+		for range 80 {
 			w.Step(config.FixedDelta)
 			s = w.Snapshot()
 			for _, e := range s.Enemies {
-				if e.State == "spear_lunge" && w.Tick == e.PhaseTick+17 {
+				if e.State == "spear_lunge" && w.Tick == e.PhaseTick+uint64(wind)-1 {
 					frame("windup", s)
 				}
-				if e.State == "spear_lunge" && w.Tick == e.PhaseTick+30 {
+				if e.State == "spear_lunge" && w.Tick == e.PhaseTick+uint64(wind+active)-1 {
 					frame("strike", s)
 					return
 				}

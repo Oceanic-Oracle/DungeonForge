@@ -7,6 +7,7 @@ import (
 
 // Only one passive can own this state at a time.
 type passiveCombat struct {
+	wound countercutWound
 	until float32
 	hits  int
 }

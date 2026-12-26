@@ -32,6 +32,7 @@ type lichFight struct {
 	summonsMade, raisesMade, collapsed int
 	drainDamage, healLeft              float32
 	party                              int
+	soloCampaign                       bool
 }
 type lichZone struct {
 	p.LichZone
@@ -140,7 +141,26 @@ func (w *World) startLich(room *dungeon.Room, e *Enemy) {
 	e.MaxHP = config.LichHP * (1 + float32(n-1)*config.LichExtra)
 	e.HP = e.MaxHP
 	l := &lichFight{boss: e, LichState: p.LichState{ID: e.ID, Phase: 1, PhaseStart: w.Tick}, party: n, healLeft: config.LichHealBudget, crystals: map[*Enemy]bool{}, servants: map[*Enemy]bool{}, wardClerics: map[*Enemy]float32{}, prisons: map[p.EntityID]lichPrison{}, controlUntil: map[*Player]uint64{}, volleys: map[uint64]map[*Player]bool{}}
+	// A co-op expedition with one survivor is still a co-op expedition.
+	// The initial occupied slots are locked for the whole run; training and
+	// independent scenario fixtures retain their exact prior boss timings.
+	l.soloCampaign = w.campaignProgression && w.practice == nil && w.expeditionSize() == 1 && len(w.Players) == 1
 	w.lich = l
+	if l.soloCampaign && !w.cryptPrepared && room.Role == dungeon.RoleFinal && room.Visited && room.State == dungeon.RoomActive && w.cryptKey != nil && w.cryptKey.Collected && w.Dungeon.CampaignBossReady(room) && !w.Defeat && !w.Victory {
+		for _, h := range w.Players {
+			if h.Dead || h.Resources.HP <= 0 || !w.participants[h] || h.RoomID != room.ID || !room.Bounds.Contains(h.Position) {
+				continue
+			}
+			// Once on the legitimate crypt entrance, not a repeatable heal.
+			w.cryptPrepared = true
+			r := &h.Resources
+			next := min(r.MaxHP*config.LichSoloPreparationCap, r.HP+r.MaxHP*config.LichSoloPreparation)
+			if next > r.HP {
+				r.HP = next
+				w.emit(p.Event{Kind: p.EventInfo, PlayerID: h.ID, TargetID: h.ID, RoomID: room.ID, Text: h.Name + " catches breath before the Lich"})
+			}
+		}
+	}
 	// The room is already active and sealed, but the spectral body
 	// cannot yet be hit, targeted, obstruct a projectile or attack.
 	// The ordinary Emerging state is non-targetable for every weapon
@@ -404,6 +424,23 @@ func (w *World) resolveLich(before map[*Player]p.Vec2) {
 				return
 			}
 			l.volleyLeft = 0
+		}
+		if l.Action == p.LichRecover && l.soloCampaign {
+			// Let the existing recovery animation end at its original
+			// shared tick, then leave a brief neutral attack opportunity.
+			var pause uint64
+			switch l.LastAction {
+			case p.LichCrystals:
+				pause = config.LichSoloCrystalPause
+			case p.LichTeleport, p.LichGrasp, p.LichThread, p.LichReap, p.LichDrain:
+				if l.Contact != 0 {
+					pause = config.LichSoloPause
+				}
+			}
+			if pause != 0 {
+				l.set(p.LichIdle, w.Tick, pause, l.boss.Position, nil)
+				return
+			}
 		}
 		w.lichNextCast()
 	default:

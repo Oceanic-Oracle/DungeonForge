@@ -48,7 +48,9 @@ func (r *Renderer) drawSkeletonModel(enemy protocol.EnemyState, tick uint64) {
 		r.modelCube(gear, yaw, -.52, 1.0, .18, .1, .32, .36, color.RGBA{R: 145, G: 105, B: 75, A: 255})
 		progress := float32(0)
 		attacking := enemy.State == "attack" || enemy.State == "stun_attack" || enemy.State == "lunge"
-		if attacking {
+		if synced, ok := warriorSwingProgress(enemy, frame); ok {
+			progress = synced
+		} else if attacking {
 			start, ok := r.attackStarted[enemy.ID]
 			if !ok {
 				start = time.Now()

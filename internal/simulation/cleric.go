@@ -15,6 +15,10 @@ func (w *World) updateCleric(cleric *Enemy, target *Player, dt float32) {
 		healRange, healAmount, healCooldown, healTime = config.LichWardHealRange, config.LichWardHealAmount, config.LichWardHealCooldown, float32(config.LichWardHealTicks)/protocol.TickRate
 	}
 	if cleric.State == "heal" {
+		if !ward && cleric.healStartHP-cleric.HP >= 10 {
+			cleric.interrupt(w.Tick)
+			return
+		}
 		ally := w.Enemies[cleric.HealTargetID]
 		cleric.StateLeft -= dt
 		cleric.Velocity = protocol.Vec2{}
@@ -56,12 +60,12 @@ func (w *World) updateCleric(cleric *Enemy, target *Player, dt float32) {
 		if ally := w.clericHealTarget(cleric); ally != nil {
 			cleric.State = "heal"
 			cleric.StateLeft = healTime
+			cleric.healStartHP = cleric.HP
+			cleric.PhaseTick = w.Tick
+			// A correctly timed interrupt must buy real time, not an instant retry.
+			cleric.HealCooldown = healTime + healCooldown
 			if ward {
 				w.lich.wardClerics[cleric] = 0
-				cleric.PhaseTick = w.Tick
-				// Skill interrupts may call Enemy.interrupt directly. Start
-				// cooldown now so that no interrupted cast instantly restarts.
-				cleric.HealCooldown = healTime + healCooldown
 			}
 			cleric.HealTargetID = ally.ID
 			cleric.Aim = ally.Position

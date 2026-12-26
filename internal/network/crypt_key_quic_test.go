@@ -60,6 +60,7 @@ func newKeyMazeQA(t *testing.T, classes ...p.ClassID) *spearQAClock {
 	}
 	q.pump(func() bool { return q.room.started })
 	q.w = q.room.world
+	finishOpeningOnStoppedClock(t, q.w)
 	for _, h := range q.w.Players {
 		h.InvulnerableUntil = q.w.Time + 600
 	}

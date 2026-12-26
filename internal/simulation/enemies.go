@@ -134,6 +134,7 @@ func (w *World) selectTarget(e *Enemy) *Player {
 		distance := e.Position.Distance(p.Position)
 		visible := w.Dungeon.LineClear(e.Position, p.Position)
 		score := e.Threat[p.ID]*.08 - distance + (1-p.Resources.HP/p.Resources.MaxHP)*4
+		score += w.formationTargetScore(e, p)
 		if e.Kind == protocol.Ghoul && p.Owner == 0 {
 			score += (1 - p.Resources.HP/p.Resources.MaxHP) * 20
 		}
@@ -158,29 +159,48 @@ func (w *World) updateWarrior(e *Enemy, target *Player, dt float32) {
 		w.warriorStrike(e, target, dt)
 		return
 	}
+	if e.State == "recover" && e.StateLeft > 0 {
+		e.StateLeft -= dt
+		e.Velocity = protocol.Vec2{}
+		e.Aim = e.Position.Add(e.StrikeDirection)
+		return
+	}
 	speed := warriorSpeed(e, target)
 	if e.SlowUntil > w.Time {
 		speed *= .5
 	}
 	distance := e.Position.Distance(target.Position)
 	e.Aim = target.Position
-	lunge := distance >= 1.65 && distance < 2.15 && w.canLunge(e, target)
-	if (distance < 1.75 || lunge) && e.AttackCooldown <= 0 && w.Dungeon.LineClear(e.Position, target.Position) {
+	predicted := target.Position
+	lunge := false
+	strongBusy := false
+	if e.AttackCooldown <= 0 && distance < 4.65 {
+		strongBusy = w.meleeLaneBusy(e, target)
+		if !strongBusy && distance >= 1.65 && w.canLunge(e, target) {
+			predicted = w.lanePoint(target, .53)
+			// A longer drive is only worth telegraphing if a runner
+			// is crossing a reachable lane. Never extend weapon reach.
+			lunge = distance < 2.15 || crossing(e, target) && e.Position.Distance(predicted) <= config.LungeDistance+config.WarriorReach-.48
+			lunge = lunge && w.spearRayClear(e.Position, predicted)
+		}
+	}
+	if (distance < 1.75 || lunge) && e.AttackCooldown <= 0 && w.spearRayClear(e.Position, target.Position) {
 		e.AttackPending = true
+		e.PhaseTick = w.Tick
 		e.StrikeDirection = target.Position.Sub(e.Position).Normalize()
 		if e.StrikeDirection == (protocol.Vec2{}) {
 			e.StrikeDirection = protocol.Vec2{Y: 1}
 		}
 		e.TargetCooldown = config.LungeDuration + .05
 		e.AttackHitDone = false
-		e.AttackStuns = !lunge && e.StunCooldown <= 0
+		e.AttackStuns = !lunge && !strongBusy && e.StunCooldown <= 0
 		e.State = "attack"
 		e.StateLeft = .65
 		if lunge {
 			// Predict once. Never turn the warning to follow a dodge.
-			predicted := target.Position.Add(target.Velocity.Mul(.48)).Sub(e.Position)
-			if predicted.Dot(e.StrikeDirection) > .3 {
-				e.StrikeDirection = predicted.Normalize()
+			lane := predicted.Sub(e.Position)
+			if lane.Dot(e.StrikeDirection) > .3 {
+				e.StrikeDirection = lane.Normalize()
 			}
 			e.Aim = e.Position.Add(e.StrikeDirection)
 			e.State = "lunge"
@@ -214,6 +234,7 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 		return
 	}
 	observation := ai.Observation{TargetID: target.ID, HasTarget: true, Visible: w.Dungeon.LineClear(e.Position, target.Position), Distance: e.Position.Distance(target.Position), SelfPosition: e.Position, TargetPosition: target.Position, TargetVelocity: target.Velocity, ActiveTraps: w.archerTrapCount(e.ID)}
+	prior := e.Brain.State()
 	decision := e.Brain.Step(dt, observation)
 	e.State = string(decision.State)
 	e.Aim = decision.Aim
@@ -224,11 +245,22 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 		e.Aim = target.Position
 	}
 	if decision.State == ai.PlaceTrap {
-		e.Aim = e.Position
+		if prior != ai.PlaceTrap {
+			e.PhaseTick = w.Tick
+			point, ok := w.archerTrapLanding(e, target)
+			if !ok {
+				e.Brain.Interrupt()
+				e.State = "move"
+				e.Velocity = protocol.Vec2{}
+				return
+			}
+			e.SwarmPoint = point
+		}
+		e.Aim = e.SwarmPoint
 	}
-	if decision.PlaceTrap {
+	if decision.PlaceTrap && w.safeHostileTrap(e, e.SwarmPoint) {
 		id := w.newID()
-		w.Traps[id] = &Trap{ID: id, OwnerID: e.ID, Position: e.Position, Hostile: true, ArmTime: .8, Life: 20}
+		w.Traps[id] = &Trap{ID: id, OwnerID: e.ID, Position: e.SwarmPoint, Hostile: true, ArmTime: config.ArcherTrapArming, Life: 20}
 	}
 	// Residual scorch marks are harmless and need not delay another net.
 	stormPending := e.trait == protocol.ThunderMark && len(e.areas) > 0 && w.Tick < e.areas[0].Until+config.StormDuration
@@ -263,7 +295,7 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 	if e.SlowUntil > w.Time {
 		speed *= .5
 	}
-	if decision.State != ai.Retreat && decision.State != ai.PlaceTrap && decision.State != ai.ThrowNet && decision.State != ai.RecoverNet {
+	if decision.State != ai.Retreat && decision.State != ai.PlaceTrap && decision.State != ai.ThrowNet && decision.State != ai.RecoverNet && decision.State != ai.Settle {
 		if escape, ok := w.archerEscape(e, target, decision.Move); ok {
 			decision.Move = escape
 			speed *= 1.24

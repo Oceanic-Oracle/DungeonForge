@@ -16,6 +16,7 @@ func TestRelicQUIC(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSnapshot(t, a, func(s p.Snapshot) bool { return len(s.Players) == 2 && s.WaitingHost == 0 })
+	finishOpeningQUIC(t, a, b)
 	pause(a, func(l *party) {
 		w := l.world
 		w.Players[a.PlayerID()].Position = w.Dungeon.Room("m01").Bounds.Center()

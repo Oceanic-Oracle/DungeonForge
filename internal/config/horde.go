@@ -14,7 +14,7 @@ const (
 	HordeRise        = protocol.TickRate
 )
 
-func HordeBudget(party int) int { return 24 + 8*(party-1) }
+func HordeBudget(party int) int { return 24 + 12*(party-1) }
 
 func HordeRadius() float32 {
 	return max(Monsters[protocol.BoneRat].Radius, Monsters[protocol.ExplodingSkull].Radius,

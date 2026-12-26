@@ -286,6 +286,10 @@ func (s *StylizedScene) DrawEnemy(enemy protocol.EnemyState, snapshot protocol.S
 	}
 	pose.netReleased = enemy.State == "recover_net"
 	pose.attackLeft = pose.attackDuration
+	swordProgress, timedSword := warriorSwingProgress(enemy, swarmTime(snapshot))
+	if timedSword {
+		pose.attackLeft *= 1 - swordProgress
+	}
 	if pose.netReleased {
 		pose.attackLeft = config.NetRecovery
 	}
@@ -353,7 +357,9 @@ func (s *StylizedScene) DrawEnemy(enemy protocol.EnemyState, snapshot protocol.S
 		s.draw(styledShield, materialMetal, modelPoint(gear, yaw, -.48, .98, .12), rl.Vector3{X: .7, Y: .78, Z: .8}, yaw, rust)
 		progress := float32(0)
 		attacking := enemy.State == "attack" || enemy.State == "stun_attack" || enemy.State == "lunge"
-		if attacking {
+		if timedSword {
+			progress = swordProgress
+		} else if attacking {
 			progress = .5 + .5*float32(math.Sin(float64(s.time*7)))
 		}
 		s.drawStyledSword(gear, yaw, .5, progress, attacking)

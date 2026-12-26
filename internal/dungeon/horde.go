@@ -55,10 +55,12 @@ func planWaves(r *Room, seed int64, attempt int, purpose string) {
 				add(p.ExplodingSkull)
 			}
 		case 2:
+			add(p.Ghoul)
+			add(p.ExplodingSkull)
 			add(p.ExplodingSkull)
 		case 3:
 			add(p.Ghoul)
-			add(p.ExplodingSkull)
+			add(p.Ghoul)
 		}
 		left := config.HordeBudget(size)
 		for _, v := range cost {

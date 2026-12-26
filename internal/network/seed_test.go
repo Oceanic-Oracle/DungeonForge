@@ -132,6 +132,7 @@ func TestCampaignSeedAcrossClassesQUIC(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitSnapshot(t, c, func(s protocol.Snapshot) bool { return s.WaitingHost == 0 })
+		finishOpeningQUIC(t, c)
 		pause(c, func(p *party) {
 			w := p.world
 			var horde, patrol *dungeon.Room

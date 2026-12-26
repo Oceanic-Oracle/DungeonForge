@@ -150,6 +150,7 @@ func Test46APartyCastsReachEveryPeerQUIC(t *testing.T) {
 			}
 			send(host, p.Action{Kind: p.ActionStart, Sequence: 1})
 			waitSnapshot(t, host, func(s p.Snapshot) bool { return s.WaitingHost == 0 && len(s.Players) == size })
+			finishOpeningQUIC(t, clients...)
 			pause(host, func(room *party) {
 				for i, c := range clients {
 					h := room.world.Players[c.PlayerID()]

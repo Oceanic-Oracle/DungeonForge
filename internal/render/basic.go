@@ -55,5 +55,8 @@ func basicTooltip(p protocol.PlayerState) (string, []string) {
 		}
 		lines = append(lines, label+" - "+basicDescription(p.Class, rarity))
 	}
+	if p.Class == protocol.Guardian {
+		lines = append(lines, altarText("Step into reach. The third cut briefly staggers non-boss foes.", "Шаг к цели при взмахе. Третий удар ненадолго пошатывает обычных врагов."), altarText("Solo: countercut within 1 s of taking damage to recover up to 6 HP.", "Соло: попади мечом за 1 с после ранения, чтобы вернуть до 6 HP."))
+	}
 	return strings.Join(counters, "  "), lines
 }

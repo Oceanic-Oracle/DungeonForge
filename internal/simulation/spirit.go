@@ -54,11 +54,23 @@ func (w *World) updateSpirit(e *Enemy, h *Player, dt float32) {
 		if e.State != "veil" {
 			e.State, e.PhaseTick = "veil", w.Tick
 			e.DodgeCooldown = 7
-			e.StrikeDirection = side.Sub(dir.Mul(.45)).Normalize()
+			if visible && h.Velocity.Length() > 1.4 && d > 2.2 {
+				// Phase toward the forward shoulder of a moving hero. Lock
+				// the vector on entry: changing course beats the cutoff.
+				if side.Dot(h.Velocity) < 0 {
+					side = side.Mul(-1)
+				}
+				e.StrikeDirection = side.Add(dir.Mul(min(.7, max(-.35, (d-3.5)*.24)))).Normalize()
+				if w.flightEnd(e, e.StrikeDirection.Mul(2)).Distance(e.Position) < 1 {
+					e.StrikeDirection = side.Mul(-1)
+				}
+			} else {
+				e.StrikeDirection = side.Sub(dir.Mul(.45)).Normalize()
+			}
 		}
 		dir = e.StrikeDirection
 		speed *= 1.6
-	case visible && d <= config.SpiritScreamRadius && e.StunCooldown <= 0:
+	case visible && d <= config.SpiritScreamRadius && e.StunCooldown <= 0 && !w.meleeLaneBusy(e, h):
 		begin("scream", config.SpiritScreamWindup)
 		e.StunCooldown = 9
 		return

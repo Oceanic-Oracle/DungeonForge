@@ -31,6 +31,7 @@ func (l Layout) clone() *Dungeon {
 		}
 		room := *r
 		room.Spawns = slices.Clone(r.Spawns)
+		room.partyPlan = slices.Clone(r.partyPlan)
 		room.Waves = slices.Clone(r.Waves)
 		for j, wave := range r.Waves {
 			room.Waves[j].Kinds = slices.Clone(wave.Kinds)

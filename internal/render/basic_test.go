@@ -24,7 +24,14 @@ func TestBasicTooltipAndRewards(t *testing.T) {
 			}
 		}
 		progress, lines := basicTooltip(p)
-		if progress != want || len(lines) != 5 || !strings.Contains(lines[4], Text("Legendary")) {
+		wantLines := 5
+		if class == protocol.Guardian {
+			wantLines += 2
+			if !strings.Contains(lines[len(lines)-2], "Третий удар") || !strings.Contains(lines[len(lines)-1], "6 HP") {
+				t.Fatal(lines)
+			}
+		}
+		if progress != want || len(lines) != wantLines || !strings.Contains(lines[4], Text("Legendary")) {
 			t.Fatal(progress, lines)
 		}
 	}

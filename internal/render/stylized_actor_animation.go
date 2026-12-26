@@ -67,7 +67,7 @@ func enemyAnimation(enemy protocol.EnemyState) (string, bool) {
 	case "throw_net", "recover_net":
 		return "Throw", false
 	case "place_trap":
-		return "Interact", false
+		return "Throw", false
 	}
 	if enemy.Velocity.Length() > .1 {
 		return "Running_A", true
@@ -109,7 +109,7 @@ func enemyActionDuration(enemy protocol.EnemyState) float32 {
 	case "throw_net", "recover_net":
 		return config.NetWindup + config.NetRecovery
 	case "place_trap":
-		return .75
+		return config.ArcherTrapWindup
 	}
 	return 0
 }

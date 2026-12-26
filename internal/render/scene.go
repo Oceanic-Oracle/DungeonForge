@@ -668,30 +668,26 @@ func (r *Renderer) drawTelegraphs(snapshot protocol.Snapshot) {
 		if enemy.Trait != "" {
 			r.drawTrait(enemy, snapshot, r.stylized == nil)
 		}
-		origin := worldPosition(enemy.Position, .12)
 		switch enemy.State {
 		case "bite_ready", "leap":
 			drawGhoulWarning(enemy, swarmTime(snapshot))
 		case "devour":
-			skullBand(enemy.Aim, .1, .76, .07, rgb(0xa6ec67))
+			groundWake(enemy.Aim, .48, .55, swarmTime(snapshot), enemy.ID, 0x9eca65)
 		case "track", "fuse", "dive":
 			drawSkullWarning(enemy, swarmTime(snapshot))
 		case "bite", "spring", "pounce":
-			rl.DrawLine3D(origin, worldPosition(enemy.SwarmPoint, .12), rl.Orange)
+			groundWake(enemy.Position, .34, .35, swarmTime(snapshot), enemy.ID, 0xaf9676)
 		case "place_trap":
-			r.drawSeal(protocol.TrapState{Hostile: true, Position: enemy.Position, ArmTime: .8})
+			r.drawSnareToss(enemy, swarmTime(snapshot))
 		case "retreat":
-			rl.DrawCircle3D(origin, .9, rl.Vector3{X: 1}, 90, color.RGBA{R: 240, G: 160, B: 45, A: 180})
-		case "lunge":
-			r.drawLungeWarning(enemy)
-		case "stun_attack":
-			rl.DrawCircle3D(origin, 1.15, rl.Vector3{X: 1}, 90, color.RGBA{R: 250, G: 190, B: 55, A: 240})
+			groundWake(enemy.Position, .50, .45, swarmTime(snapshot), enemy.ID, 0xb39b7c)
+		// Sword lunges and shield blows read from the locked body/weapon
+		// pose and the actual forward step, never a painted floor lane.
 		case "heal":
 			if lichWardHeal(snapshot, enemy) {
 				continue
 			}
-			rl.DrawCircle3D(origin, 1.1, rl.Vector3{X: 1}, 90, color.RGBA{R: 80, G: 230, B: 145, A: 220})
-			rl.DrawCircle3D(worldPosition(enemy.Aim, .15), 1.2, rl.Vector3{X: 1}, 90, color.RGBA{R: 110, G: 250, B: 170, A: 220})
+			drawPriestChannel(enemy, swarmTime(snapshot))
 		}
 	}
 }

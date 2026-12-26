@@ -26,20 +26,16 @@ func drawSpiritArea(e p.EnemyState, tick float64) {
 		}
 	case e.State == "scream":
 		t := min(1, age/config.SpiritScreamWindup)
-		const radius = config.SpiritScreamRadius
-		skullBand(e.Position, .109, radius, .06, rl.Fade(rgb(0xff8891), .84))
-		skullBand(e.Position, .114, radius*t, .057, rl.Fade(rgb(0xc0fff6), .84))
-		skullBand(e.Position, .106, radius*t, .32, rl.Fade(rgb(0x54d9d3), .2))
-		for i := range 24 {
-			a := float64(i) * math.Pi / 12
-			tip := func(angle float64, d float32) point3 {
-				return rl.Vector3Add(worldPosition(e.Position, .119), rl.Vector3Scale(radial(angle), d))
-			}
-			f := .16 + .1*float32(i%2)
-			surfaceQuad(tip(a, radius-f), tip(a+.014, radius-.07), tip(a, radius+.065), tip(a-.014, radius-.07), rgb(0xffc7ba))
+		// A held breath draws wisps inward around its shoulders. Nothing
+		// is printed at the exact edge of the fear radius.
+		for i := range 7 {
+			a := float64(i)*2.399 + tick*.017
+			soulWisp(func(f float32) point3 {
+				d := .34 + f*(.65+t*1.03)
+				q := rl.Vector3Add(worldPosition(e.Position, .85+t*.33+f*.42), rl.Vector3Scale(radial(a+float64(f)*.48), d))
+				return q
+			}, .10, .70, 0x82e0d6)
 		}
-	case e.State == "veil":
-		skullBand(e.Position, .11, .63, .055, rgb(0x72c9e6))
 	}
 }
 

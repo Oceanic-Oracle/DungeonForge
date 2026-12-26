@@ -17,6 +17,7 @@ func TestMorgraveQUIC(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSnapshot(t, host, func(s p.Snapshot) bool { return len(s.Players) == 2 && s.WaitingHost == 0 })
+	finishOpeningQUIC(t, host, peer)
 	pause(host, func(room *party) {
 		w := room.world
 		for _, r := range w.Dungeon.Rooms {
@@ -94,6 +95,7 @@ func TestMorgraveFractureQUIC(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSnapshot(t, host, func(s p.Snapshot) bool { return len(s.Players) == 2 && s.WaitingHost == 0 })
+	finishOpeningQUIC(t, host, peer)
 	pause(host, func(room *party) {
 		w := room.world
 		for _, r := range w.Dungeon.Rooms {
@@ -138,6 +140,7 @@ func TestMorgraveExhaustionQUIC(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSnapshot(t, host, func(s p.Snapshot) bool { return len(s.Players) == 2 && s.WaitingHost == 0 })
+	finishOpeningQUIC(t, host, peer)
 	pause(host, func(room *party) {
 		w := room.world
 		for _, r := range w.Dungeon.Rooms {
@@ -216,6 +219,7 @@ func TestMorgraveLeapQUIC(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSnapshot(t, host, func(s p.Snapshot) bool { return len(s.Players) == 2 && s.WaitingHost == 0 })
+	finishOpeningQUIC(t, host, peer)
 	pause(host, func(room *party) {
 		w := room.world
 		for _, r := range w.Dungeon.Rooms {
@@ -290,6 +294,7 @@ func TestMorgraveBashQUIC(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSnapshot(t, host, func(s p.Snapshot) bool { return len(s.Players) == 2 && s.WaitingHost == 0 })
+	finishOpeningQUIC(t, host, peer)
 	var expected p.Vec2
 	pause(host, func(room *party) {
 		w := room.world

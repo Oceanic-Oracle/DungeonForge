@@ -18,6 +18,7 @@ const (
 	PlaceTrap    State = "place_trap"
 	ThrowNet     State = "throw_net"
 	RecoverNet   State = "recover_net"
+	Settle       State = "settle"
 	Dead         State = "dead"
 )
 
@@ -116,7 +117,8 @@ func (b *ArcherBrain) Step(dt float32, observation Observation) Decision {
 		if b.stateLeft <= 0 {
 			decision.Fire = true
 			decision.Mode = b.mode
-			b.state = KeepDistance
+			b.state, b.stateLeft = Settle, .36
+			decision.Move = protocol.Vec2{}
 			b.shootCooldown = 1.05
 			b.strafe = -b.strafe
 		}
@@ -130,7 +132,7 @@ func (b *ArcherBrain) Step(dt float32, observation Observation) Decision {
 		b.stateLeft -= dt
 		if b.stateLeft <= 0 {
 			decision.PlaceTrap = true
-			b.state = KeepDistance
+			b.state, b.stateLeft = Settle, .40
 		}
 	case ThrowNet:
 		decision.Move = protocol.Vec2{}
@@ -144,7 +146,7 @@ func (b *ArcherBrain) Step(dt float32, observation Observation) Decision {
 			b.state = RecoverNet
 			b.stateLeft = config.NetRecovery
 		}
-	case RecoverNet:
+	case RecoverNet, Settle:
 		decision.Move = protocol.Vec2{}
 		decision.Aim = b.aim
 		b.stateLeft -= dt
@@ -180,9 +182,9 @@ func (b *ArcherBrain) chooseAction(observation Observation, decision Decision) D
 		b.aim = intercept(observation, b.stateLeft, config.NetSpeed, .76, .55)
 		decision.Move = protocol.Vec2{}
 		decision.Aim = b.aim
-	case b.trapCooldown == 0 && observation.ActiveTraps < 2 && observation.Distance > 4:
+	case b.trapCooldown == 0 && observation.ActiveTraps < 2 && observation.Visible && observation.Distance > 4 && observation.Distance <= 12:
 		b.state = PlaceTrap
-		b.stateLeft = .75
+		b.stateLeft = config.ArcherTrapWindup
 		b.trapCooldown = 10
 		b.aim = observation.TargetPosition
 		decision.Move = protocol.Vec2{}

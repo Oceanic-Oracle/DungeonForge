@@ -93,6 +93,9 @@ func (w *World) rewardCombat(room *d.Room) {
 			hero.pending = append(hero.pending, p.RelicDrop{Room: room.ID, Kind: t.Drop, Rank: t.Rank})
 		}
 	}
+	if w.campaignProgression {
+		w.campaignClear(room)
+	}
 	if w.Dungeon.IsMaze() && room.Role == d.RoleCombat {
 		if z, err := room.InitialDanger(); err == nil && z.Band == d.High {
 			drop := rollRelic(w.seed, room.ID)

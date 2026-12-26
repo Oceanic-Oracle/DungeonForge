@@ -15,12 +15,7 @@ func (w *World) warriorPackDirection(e *Enemy, p *Player) protocol.Vec2 {
 	if distance < 2.35 {
 		return direct
 	}
-	var partner *Enemy
-	for _, a := range w.Enemies {
-		if a != e && !a.Dead && a.Kind == protocol.SkeletonWarrior && a.RoomID == e.RoomID && a.TargetID == e.TargetID && (partner == nil || a.ID < partner.ID) {
-			partner = a
-		}
-	}
+	partner := w.formationMate(e, p)
 	forward := p.Velocity.Normalize()
 	running := p.Velocity.Length() > 1
 	goal := p.Position
@@ -42,7 +37,10 @@ func (w *World) warriorPackDirection(e *Enemy, p *Player) protocol.Vec2 {
 		spread := min(1, (distance-2.35)/2.5)
 		if running {
 			other := partner.Position.Distance(p.Position)
-			if distance > other || distance == other && e.ID > partner.ID {
+			// A spear holds the lane while our swordsman pressures. A
+			// ranged support already holds the rear, so cut across instead.
+			intercept := partner.Kind != protocol.Spearman && (distance > other || distance == other && e.ID > partner.ID || partner.Kind == protocol.SkeletonArcher || partner.Kind == protocol.SkeletonCleric)
+			if intercept {
 				goal = goal.Add(forward.Mul(2.2 * spread)).Add(lateral.Mul(side * 1.35 * spread))
 			} else {
 				goal = p.Position.Add(p.Velocity.Mul(.12 * spread))
@@ -127,7 +125,7 @@ func (w *World) warriorStrike(e *Enemy, p *Player, dt float32) {
 		inArc := reach < .35 || remaining.Dot(e.StrikeDirection) > .45*reach
 		side := remaining.Dot(e.StrikeDirection.Perp())
 		inLane := !lunge || (side >= -config.LungeHalfWidth && side <= config.LungeHalfWidth && remaining.Dot(e.StrikeDirection) >= 0)
-		if !p.Dead && reach < config.WarriorReach && inArc && inLane && w.Dungeon.LineClear(e.Position, p.Position) {
+		if !p.Dead && reach < config.WarriorReach && inArc && inLane && w.spearRayClear(e.Position, p.Position) {
 			w.enemyHit(e.ID, p, w.attackDamage(e))
 			if e.trait == protocol.BurningTrail && !p.Dead && p.Owner == 0 && p.InvulnerableUntil <= w.Time {
 				if p.nextIgnition == 0 {
@@ -144,6 +142,10 @@ func (w *World) warriorStrike(e *Enemy, p *Player, dt float32) {
 		e.AttackPending = false
 		e.AttackStuns = false
 		e.State = "move"
+		if lunge {
+			// .40 s of follow-through plus a .30 s planted opening.
+			e.State, e.StateLeft = "recover", .30
+		}
 	}
 }
 

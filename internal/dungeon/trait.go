@@ -8,6 +8,10 @@ func (g *Generation) OverrideTrait(mode string) {
 		return
 	}
 	setTrait((*Dungeon)(&g.Layout), protocol.Trait(mode))
+	if g.Layout.maze {
+		// Reprice and copy the overridden traits into the party-specific plan.
+		g.Layout.placePartyEncounters(g.Seed, g.Attempt)
+	}
 }
 
 func setTrait(d *Dungeon, trait protocol.Trait) {
