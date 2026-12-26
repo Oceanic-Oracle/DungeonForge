@@ -467,7 +467,10 @@ func kingAxis(origin, axis point3, length, width float32) rl.Matrix {
 	return rl.Matrix{M0: x.X * width, M1: x.Y * width, M2: x.Z * width, M4: y.X * length, M5: y.Y * length, M6: y.Z * length, M8: z.X * width, M9: z.Y * width, M10: z.Z * width, M12: origin.X, M13: origin.Y, M14: origin.Z, M15: 1}
 }
 func summonHeight(e protocol.EnemyState, tick uint64) float32 {
-	if e.Kind != protocol.SkeletonWarrior || e.Dead || e.PhaseTick == 0 || tick < e.PhaseTick {
+	// PhaseTick also timestamps ordinary sword windups and hit reactions.
+	// Only the authoritative emergence state may sink a living actor
+	// through the floor; every later attack starts at ground level.
+	if e.Kind != protocol.SkeletonWarrior || e.Dead || e.State != protocol.Emerging || tick < e.PhaseTick {
 		return 0
 	}
 	return -1.68 * (1 - easeKing(float32(tick-e.PhaseTick)/15))

@@ -20,7 +20,7 @@ func (r *Renderer) drawPlayerModel(player protocol.PlayerState, tick uint64) {
 	if player.Dead || vel.Length() > 11 {
 		vel = protocol.Vec2{}
 	}
-	r.geometry.walkFor(player.ID).sample(player.ID, frame, player.Position, vel, yaw, .157, 1.98, .17)
+	r.geometry.walkFor(player.ID).sampleHero(player.ID, frame, player.Position, vel, yaw, player.Dead)
 	tint := classColor(player.Class)
 	if player.Dead {
 		tint = color.RGBA{R: 80, G: 82, B: 88, A: 255}
@@ -103,6 +103,9 @@ func (r *Renderer) drawGuardianModel(base, shift rl.Vector3, yaw float32, tint c
 	yaw += cut.yaw
 	headYaw := aim + .42*cut.yaw
 	beltYaw := aim
+	if w := r.geometry.walks[player.ID]; w != nil && w.hero && w.weight > 0 && brace == 0 && stamp.weight == 0 && !r.ghost {
+		beltYaw = w.heading
+	}
 	if player.Velocity.Length() <= .1 {
 		beltYaw += cut.hipYaw
 	}
@@ -195,7 +198,11 @@ func (r *Renderer) drawRangerModel(base, shift rl.Vector3, yaw float32, tint col
 	leather := color.RGBA{R: 85, G: 65, B: 45, A: 255}
 	skin := color.RGBA{R: 195, G: 150, B: 110, A: 255}
 	r.drawModelLegs(base, yaw, velocity, id, leather, .09)
-	r.modelCube(base, yaw, 0, .78, .02, .7, .12, .45, leather)
+	beltYaw := yaw
+	if w := r.geometry.walks[id]; w != nil && w.hero && w.weight > 0 && !r.ghost {
+		beltYaw = w.heading
+	}
+	r.modelCube(base, beltYaw, 0, .78, .02, .7, .12, .45, leather)
 	base = rl.Vector3Add(base, shift)
 	cast := firstCast46(casts)
 	castBase, castYaw := base, yaw
@@ -224,7 +231,11 @@ func (r *Renderer) drawClericModel(base, shift rl.Vector3, yaw float32, tint col
 	ivory := color.RGBA{R: 220, G: 215, B: 180, A: 255}
 	skin := color.RGBA{R: 195, G: 150, B: 110, A: 255}
 	r.drawModelLegs(base, yaw, velocity, id, color.RGBA{R: 90, G: 75, B: 55, A: 255}, .08)
-	r.modelCube(base, yaw, 0, .55, 0, .72, .85, .52, color.RGBA{R: 145, G: 115, B: 55, A: 255})
+	beltYaw := yaw
+	if w := r.geometry.walks[id]; w != nil && w.hero && w.weight > 0 && !r.ghost {
+		beltYaw = w.heading
+	}
+	r.modelCube(base, beltYaw, 0, .55, 0, .72, .85, .52, color.RGBA{R: 145, G: 115, B: 55, A: 255})
 	turn, lean := clericBodyMotion(progress, velocity.Length() > .1)
 	base = rl.Vector3Add(base, shift)
 	cast := firstCast46(casts)

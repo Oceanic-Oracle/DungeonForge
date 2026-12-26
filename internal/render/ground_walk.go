@@ -10,17 +10,20 @@ import (
 // speed. During stance store the contact in *world* space: a sidestep or a turn
 // of the upper body does not spin a planted sole around the character.
 type groundWalk struct {
-	tick              float64
-	ready             bool
-	at                p.Vec2
-	cycle             float64
-	weight            float32
-	plant             [2]p.Vec2
-	sole              [2]p.Vec2
-	height            [2]float32
-	swing             [2]bool
-	heading           float32
-	soleYaw, plantYaw [2]float32
+	hero, heroWasMoving bool
+	heroStep            heroWalkStep
+	heroNext            int
+	tick                float64
+	ready               bool
+	at                  p.Vec2
+	cycle               float64
+	weight              float32
+	plant               [2]p.Vec2
+	sole                [2]p.Vec2
+	height              [2]float32
+	swing               [2]bool
+	heading             float32
+	soleYaw, plantYaw   [2]float32
 }
 
 func walkAngle(x float32) float32 { return float32(math.Remainder(float64(x), 2*math.Pi)) }
@@ -150,6 +153,9 @@ func blockLeg(w *groundWalk, base point3, yaw float32, i int, width float32) (hi
 	bootYaw = yaw
 	if w != nil && w.weight > 0 {
 		heading = walkAngle(w.heading-yaw) * w.weight
+		if w.hero {
+			hip.X, hip.Z = sign*.16*kingCos(heading), -sign*.16*kingSin(heading)
+		}
 		goal := w.local(i, p.Vec2{X: base.X, Y: base.Z}, yaw, neutral.Y)
 		foot = v3(neutral.X+(goal.X-neutral.X)*w.weight, neutral.Y+(goal.Y-neutral.Y)*w.weight, neutral.Z+(goal.Z-neutral.Z)*w.weight)
 		bootYaw = yaw + walkAngle(w.soleYaw[i]-yaw)*w.weight

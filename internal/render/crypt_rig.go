@@ -252,6 +252,9 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 			}
 			tr.Rotation = rl.QuaternionMultiply(rl.QuaternionFromAxisAngle(v3(0, 1, 0), angle), tr.Rotation)
 		}
+		if walk.hero && walkWeight > 0 && joint == rig.hip && stamp.weight == 0 && brace == 0 {
+			tr.Rotation = rl.QuaternionMultiply(rl.QuaternionFromAxisAngle(v3(0, 1, 0), heading), bind[joint].Rotation)
+		}
 		if walkWeight > 0 && (joint == rig.legs[0][2] || joint == rig.legs[1][2]) {
 			side := 0
 			if bind[joint].Translation.X > (bind[rig.legs[0][2]].Translation.X+bind[rig.legs[1][2]].Translation.X)*.5 {
