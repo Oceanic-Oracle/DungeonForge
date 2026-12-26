@@ -12,9 +12,10 @@ import (
 // One foot supports in world space while the other travels to its next
 // contact. Steps follow distance, not speed or mouse-angle animation time.
 const (
-	heroWalkWidth = float32(.157)
-	heroHalfCycle = float32(.84)
-	heroWalkLift  = float32(.15)
+	heroWalkWidth    = float32(.157)
+	heroHalfCycle    = float32(.84)
+	heroWalkLift     = float32(.15)
+	heroWalkMaxReach = float32(.73)
 )
 
 type heroWalkStep struct {
@@ -83,25 +84,64 @@ func (w *groundWalk) constrainHeroPelvis() {
 	w.heading = walkAngle(mid + max(-limit, min(limit, walkAngle(w.heading-mid))))
 }
 
-func (w *groundWalk) planHeroStep(at, dir p.Vec2, aim, length float32, index int) {
+// A landing stays within the new body's stride rather than being pushed
+// arbitrarily far by a support foot that points in an old direction.
+func (w *groundWalk) heroLanding(at, dir p.Vec2, aim, remaining float32, index int) (p.Vec2, float32) {
 	target := w.heroHeading(dir, aim)
-	// During a pivot, place a useful transitional foot before making the
-	// remaining turn. This also covers a cursor that crosses behind us.
 	nextYaw := advanceWalkAngle(w.heading, target, 1.08)
 	sign := float32(2*index - 1)
 	side := walkSide(nextYaw)
-	// Contact should arrive a little ahead of the future body position.
-	// At cruising speed the previous support remains only half a stride
-	// behind, so the knees do not need to grow to meet the floor.
-	goal := at.Add(dir.Mul(length + heroHalfCycle*.43)).Add(side.Mul(sign * heroWalkWidth))
+	future := at.Add(dir.Mul(remaining))
+	goal := future.Add(dir.Mul(heroHalfCycle * .43)).Add(side.Mul(sign * heroWalkWidth))
 	support := w.plant[1-index]
 	if sep := goal.Sub(support).Dot(side) * sign; sep < .23 {
 		goal = goal.Add(side.Mul(sign * (.23 - sep)))
 	}
+	if offset := goal.Sub(future); offset.Length() > .53 {
+		goal = future.Add(offset.Normalize().Mul(.53))
+	}
+	return goal, nextYaw
+}
+
+func (w *groundWalk) planHeroStep(at, dir p.Vec2, aim, length float32, index int) {
+	goal, nextYaw := w.heroLanding(at, dir, aim, length, index)
 	w.heroStep = heroWalkStep{active: true, index: index, length: length, start: w.sole[index], goal: goal, direction: dir, startYaw: w.soleYaw[index], goalYaw: nextYaw, startLift: w.height[index]}
 	w.swing[index] = true
 	w.swing[1-index] = false
 	w.height[1-index] = 0
+}
+
+// A support foot has a finite stride. Cut the current swing short if a
+// turn would otherwise drag the grounded leg farther than its reach. The
+// existing progress is retained: never reset the airborne leg on a cut.
+func (w *groundWalk) limitHeroStep(at, dir p.Vec2) {
+	step := &w.heroStep
+	from := at.Sub(w.plant[1-step.index])
+	along := from.Dot(dir)
+	disc := along*along + heroWalkMaxReach*heroWalkMaxReach - from.Dot(from)
+	limit := max(float32(.035), -along+float32(math.Sqrt(float64(max(float32(0), disc)))))
+	step.length = min(step.length, step.distance+limit)
+}
+
+// Steer the same swing to a fresh landing, preserving its distance clock.
+// A sustained zigzag therefore cannot hold one foot in the air forever.
+func (w *groundWalk) steerHeroStep(at, dir p.Vec2, aim, distance float32) {
+	step := &w.heroStep
+	steer := min(float32(1), distance/.36)
+	mixed := step.direction.Mul(1 - steer).Add(dir.Mul(steer))
+	if mixed.Length() > .08 {
+		step.direction = mixed.Normalize()
+	} else {
+		step.direction = dir
+	}
+	left := max(float32(0), step.length-step.distance)
+	goal, yaw := w.heroLanding(at, step.direction, aim, left, step.index)
+	// Use the measured position, not the filtered direction, when contact
+	// happens within this sample. Its forecast is then known exactly.
+	if left <= distance {
+		goal, yaw = w.heroLanding(at.Add(dir.Mul(left)), step.direction, aim, 0, step.index)
+	}
+	step.goal, step.goalYaw = goal, yaw
 }
 
 // Finish the lifted foot on the floor, then adjust the other foot if the
@@ -132,16 +172,31 @@ func (w *groundWalk) settleHero(at p.Vec2, aim, seconds float32) {
 func (w *groundWalk) moveHeroFoot(distance, lift float32) {
 	step := &w.heroStep
 	index := step.index
+	before := animStep(step.distance / step.length)
 	step.distance = min(step.length, step.distance+distance)
 	t := step.distance / step.length
 	k := animStep(t)
-	w.sole[index] = step.start.Add(step.goal.Sub(step.start).Mul(k))
-	w.soleYaw[index] = walkAngle(step.startYaw + walkAngle(step.goalYaw-step.startYaw)*k)
+	if step.settling {
+		w.sole[index] = step.start.Add(step.goal.Sub(step.start).Mul(k))
+		w.soleYaw[index] = walkAngle(step.startYaw + walkAngle(step.goalYaw-step.startYaw)*k)
+	} else {
+		f := min(float32(1), (k-before)/max(float32(.000001), 1-before))
+		// Limit the correction in physical metres. A late steering update
+		// cannot teleport a foot at contact, even on a shortened swing.
+		delta := step.goal.Sub(w.sole[index]).Mul(f)
+		if limit := distance * 3.0; delta.Length() > limit {
+			delta = delta.Normalize().Mul(limit)
+		}
+		w.sole[index] = w.sole[index].Add(delta)
+		w.soleYaw[index] = advanceWalkAngle(w.soleYaw[index], step.goalYaw, distance*4.5)
+	}
 	arc := animSin(t * math.Pi)
 	w.height[index] = step.startLift*(1-k) + lift*arc*arc
 	w.swing[index] = true
 	if step.distance >= step.length-.00001 {
-		w.sole[index], w.plant[index], w.soleYaw[index], w.plantYaw[index] = step.goal, step.goal, step.goalYaw, step.goalYaw
+		// Land where the sole actually arrived. Reaching a newly retargeted
+		// ideal point is optional; finishing the contact is mandatory.
+		w.plant[index], w.plantYaw[index] = w.sole[index], w.soleYaw[index]
 		w.height[index], w.swing[index] = 0, false
 		w.heroNext = 1 - index
 		w.heroStep = heroWalkStep{}
@@ -182,10 +237,6 @@ func (w *groundWalk) sampleHero(id p.EntityID, tick float64, at, velocity p.Vec2
 			index = w.heroStep.index
 		}
 		w.planHeroStep(start, dir, aim, .43, index)
-	} else if w.heroStep.active && w.heroStep.direction.Dot(dir) < .47 && w.heroStep.distance < w.heroStep.length*.85 {
-		// A genuine cut/reversal is a transition step, not a forever
-		// shortened cycle. Replan from the current airborne sole.
-		w.planHeroStep(start, dir, aim, .46, w.heroStep.index)
 	}
 	w.heroWasMoving = true
 	remaining := dist
@@ -193,7 +244,9 @@ func (w *groundWalk) sampleHero(id p.EntityID, tick float64, at, velocity p.Vec2
 		if !w.heroStep.active {
 			w.planHeroStep(start, dir, aim, heroHalfCycle, w.heroNext)
 		}
+		w.limitHeroStep(start, dir)
 		used := min(remaining, w.heroStep.length-w.heroStep.distance)
+		w.steerHeroStep(start, dir, aim, used)
 		w.moveHeroFoot(used, heroWalkLift)
 		w.constrainHeroPelvis()
 		remaining -= used
