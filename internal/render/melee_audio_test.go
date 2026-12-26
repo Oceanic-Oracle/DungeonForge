@@ -67,7 +67,7 @@ func TestMeleeMissAndChain(t *testing.T) {
 			}
 		}
 	}
-	want := []meleeSound{swingSound, swingSound, metalSound, swingSound, thirdSound, boneSound}
+	want := []meleeSound{guardianAirSound, guardianAirSound, metalSound, guardianHeavyAirSound, thirdSound, boneSound}
 	if !slices.Equal(heard, want) {
 		t.Fatalf("got %v, want %v", heard, want)
 	}

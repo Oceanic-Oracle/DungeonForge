@@ -10,7 +10,7 @@ import (
 //go:embed audio/*.wav
 var meleeFiles embed.FS
 
-var meleeNames = [meleeSounds]string{"swing", "bone", "metal", "flesh", "third"}
+var meleeNames = [meleeSounds]string{"swing", "bone", "metal", "flesh", "third", "guardian_air", "guardian_heavy_air"}
 
 const meleeVoiceLimit = 6
 
