@@ -25,6 +25,7 @@ type flame struct {
 	palette                    int
 }
 type flameBatch struct {
+	wake                    clericWakeBatch
 	trails                  []trailMask
 	usedTrails              int
 	pixels                  []color.RGBA
@@ -75,6 +76,7 @@ func flamePixels() []byte {
 	return data
 }
 func (b *flameBatch) init() {
+	b.wake.init()
 	b.brazier = rl.LoadShaderFromMemory(brazierVertex, brazierFragment)
 	if rl.IsShaderValid(b.brazier) && b.brazier.ID != rl.GetShaderIdDefault() {
 		b.clock = rl.GetShaderLocation(b.brazier, "seconds")
@@ -100,6 +102,9 @@ func (b *flameBatch) init() {
 }
 func (b *flameBatch) close() {
 	b.releaseTrails()
+	if b.wake.shader.ID != 0 {
+		rl.UnloadShader(b.wake.shader)
+	}
 	if rl.IsShaderValid(b.brazier) && b.brazier.ID != rl.GetShaderIdDefault() {
 		rl.UnloadShader(b.brazier)
 	}

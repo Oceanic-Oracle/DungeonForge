@@ -377,6 +377,7 @@ type FountainState struct {
 }
 
 type DashEffect struct {
+	Bends     []Vec2 `json:",omitempty"` // optional interior corners of a wall-clipped route, presentation only
 	Teleport  bool
 	EntityID  EntityID
 	From, To  Vec2

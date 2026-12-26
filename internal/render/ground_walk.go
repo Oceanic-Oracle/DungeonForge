@@ -10,6 +10,7 @@ import (
 // speed. During stance store the contact in *world* space: a sidestep or a turn
 // of the upper body does not spin a planted sole around the character.
 type groundWalk struct {
+	dash                dashLean // pose overlay only; never moves a saved foot plant
 	hero, heroWasMoving bool
 	heroStep            heroWalkStep
 	heroNext            int
@@ -110,9 +111,10 @@ func (w *groundWalk) sample(id p.EntityID, tick float64, at, velocity p.Vec2, ya
 }
 
 func (w *groundWalk) local(i int, at p.Vec2, yaw, ground float32) point3 {
-	d := w.sole[i].Sub(at)
+	foot, height := w.dash.foot(w, i, at, ground)
+	d := foot.Sub(at)
 	s, c := kingSin(yaw), kingCos(yaw)
-	return v3(d.X*c-d.Y*s, ground+w.height[i], d.X*s+d.Y*c)
+	return v3(d.X*c-d.Y*s, height, d.X*s+d.Y*c)
 }
 
 func (g *PrimitiveGeometry) walkFor(id p.EntityID) *groundWalk {

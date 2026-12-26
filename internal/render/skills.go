@@ -18,6 +18,7 @@ func ring(pos protocol.Vec2, height, radius float32, c color.RGBA) {
 }
 func (r *Renderer) drawSkills(s protocol.Snapshot) {
 	r.flames.usedTrails = 0
+	r.flames.wake.used = 0
 	now := float32(s.Tick) / protocol.TickRate
 	for _, a := range s.Areas {
 		if draw := expandedVisuals[a.Skill]; draw != nil {

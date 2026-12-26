@@ -164,7 +164,7 @@ func (w *World) dash(p *Player) error {
 	w.passiveDash(p)
 	p.Position = path[len(path)-1]
 	w.collectCryptKeyAlong(p, path)
-	w.DashEffects = append(w.DashEffects, protocol.DashEffect{EntityID: p.ID, From: path[0], To: p.Position, StartTick: w.Tick, Teleport: cleanse && p.Class == protocol.Cleric})
+	w.DashEffects = append(w.DashEffects, protocol.DashEffect{EntityID: p.ID, From: path[0], To: p.Position, Bends: path[1 : len(path)-1], StartTick: w.Tick, Teleport: cleanse && p.Class == protocol.Cleric})
 	p.RoomID = w.Dungeon.FindRoom(p.Position)
 	p.Resources.Mana -= mana
 	// A blocked or heavily deflected escape does not earn the refund.

@@ -20,13 +20,15 @@ func (r *Renderer) drawPlayerModel(player protocol.PlayerState, tick uint64) {
 	if player.Dead || vel.Length() > 11 {
 		vel = protocol.Vec2{}
 	}
-	r.geometry.walkFor(player.ID).sampleHero(player.ID, frame, player.Position, vel, yaw, player.Dead)
+	stride := r.geometry.walkFor(player.ID)
+	stride.sampleHero(player.ID, frame, player.Position, vel, yaw, player.Dead)
+	stride.dash = r.effects.dashLean(player)
 	tint := classColor(player.Class)
 	if player.Dead {
 		tint = color.RGBA{R: 80, G: 82, B: 88, A: 255}
 	}
 	rl.DrawCircle3D(worldPosition(player.Position, .02), .65, rl.Vector3{X: 1}, 90, color.RGBA{R: 12, G: 13, B: 16, A: 180})
-	shift := r.effects.playerReaction(player).shoulders
+	shift := stride.dash.apply(r.effects.playerReaction(player)).shoulders
 	cast := cast46Pose{}
 	if !r.ghost {
 		cast = r.effects.actorCast46(player)

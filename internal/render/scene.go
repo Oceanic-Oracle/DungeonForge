@@ -28,6 +28,7 @@ type Renderer struct {
 	shoutGround        shoutRippleFX
 	landing            kingLandingFX
 	kingWake           kingWakeFX
+	dashWake           kingWakeFX
 	outline            wardOutline
 	flames             flameBatch
 	skillLight         skillLightBatch
@@ -107,6 +108,7 @@ func New(options ...Options) *Renderer {
 }
 func (r *Renderer) Close() {
 	r.kingWake.close()
+	r.dashWake.close()
 	r.fracture.close()
 	r.deal.close()
 	for _, kit := range r.remains {
@@ -420,6 +422,7 @@ func rewardScene(snapshot protocol.Snapshot, localID protocol.EntityID) (protoco
 }
 
 func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, aim protocol.Vec2, messages []string, overlay func(), status string) {
+	snapshot = r.interpolation.DashPresentation(snapshot)
 	snapshot = r.interpolation.PlayerStunPresentation(snapshot)
 	snapshot = r.interpolation.KingWeaponPresentation(snapshot)
 	snapshot = r.interpolation.LichHitPresentation(snapshot)

@@ -21,17 +21,22 @@ type firePath struct {
 }
 type trailMask struct {
 	firePath
-	doors        map[*dungeon.Door]bool
-	origin, span p.Vec2
-	texture      rl.Texture2D
+	world         *dungeon.Dungeon
+	doorCount     int
+	clipRooms     []*dungeon.Room
+	clipCorridors []dungeon.Rect
+	clipDoors     map[string]*dungeon.Door
+	doors         map[*dungeon.Door]bool
+	origin, span  p.Vec2
+	texture       rl.Texture2D
 }
 
 func (m *trailMask) matches(d *dungeon.Dungeon, f firePath) bool {
-	if f.radius != m.radius || !slices.Equal(m.path, f.path) || len(d.Doors) != len(m.doors) {
+	if f.radius != m.radius || !slices.Equal(m.path, f.path) || m.world != d || len(d.Doors) != m.doorCount {
 		return false
 	}
-	for _, door := range d.Doors {
-		if blocked, ok := m.doors[door]; !ok || blocked != door.Blocked() {
+	for door, blocked := range m.doors {
+		if blocked != door.Blocked() {
 			return false
 		}
 	}
@@ -64,6 +69,11 @@ func (f firePath) sample(d *dungeon.Dungeon, q p.Vec2) color.RGBA {
 }
 
 func (m *trailMask) build(d *dungeon.Dungeon, f firePath, pixels []color.RGBA) {
+	m.buildAt(d, f, pixels, trailSize)
+}
+
+func (m *trailMask) buildAt(d *dungeon.Dungeon, f firePath, pixels []color.RGBA, size int) {
+	m.world, m.doorCount = d, len(d.Doors)
 	m.path = append(m.path[:0], f.path...)
 	m.radius = f.radius
 	if m.doors == nil {
@@ -80,32 +90,49 @@ func (m *trailMask) build(d *dungeon.Dungeon, f firePath, pixels []color.RGBA) {
 	m.origin, m.span = lo, hi.Sub(lo)
 	// Restrict visibility checks to nearby doors. Inside one unobstructed
 	// rectangular room every segment is visible by convexity.
-	var nearby dungeon.Dungeon
-	nearby.Rooms, nearby.Corridors = d.Rooms, d.Corridors
+	nearby := dungeon.Dungeon{Rooms: m.clipRooms[:0], Corridors: m.clipCorridors[:0], Doors: m.clipDoors}
+	clear(nearby.Doors)
+	overlaps := func(r dungeon.Rect) bool {
+		return r.Max.X >= lo.X && r.Min.X <= hi.X && r.Max.Y >= lo.Y && r.Min.Y <= hi.Y
+	}
+	for _, room := range d.Rooms {
+		if overlaps(room.Bounds) {
+			nearby.Rooms = append(nearby.Rooms, room)
+		}
+	}
+	for _, corridor := range d.Corridors {
+		if overlaps(corridor) {
+			nearby.Corridors = append(nearby.Corridors, corridor)
+		}
+	}
 	for key, door := range d.Doors {
-		m.doors[door] = door.Blocked()
 		reach := door.Width*.5 + .22
 		pos := door.Position
-		if door.Blocked() && pos.X >= lo.X-reach && pos.X <= hi.X+reach && pos.Y >= lo.Y-reach && pos.Y <= hi.Y+reach {
+		if pos.X >= lo.X-reach && pos.X <= hi.X+reach && pos.Y >= lo.Y-reach && pos.Y <= hi.Y+reach {
+			m.doors[door] = door.Blocked()
+			if !door.Blocked() {
+				continue
+			}
 			if nearby.Doors == nil {
 				nearby.Doors = make(map[string]*dungeon.Door)
 			}
 			nearby.Doors[key] = door
 		}
 	}
+	m.clipRooms, m.clipCorridors, m.clipDoors = nearby.Rooms, nearby.Corridors, nearby.Doors
 	clip := &nearby
 	if len(nearby.Doors) == 0 {
-		for _, room := range d.Rooms {
+		for _, room := range nearby.Rooms {
 			if room.Bounds.Contains(lo) && room.Bounds.Contains(hi) {
 				clip = nil
 				break
 			}
 		}
 	}
-	for j := range trailSize {
-		for i := range trailSize {
-			q := lo.Add(p.Vec2{X: (float32(i) + .5) * m.span.X / trailSize, Y: (float32(j) + .5) * m.span.Y / trailSize})
-			pixels[j*trailSize+i] = f.sample(clip, q)
+	for j := range size {
+		for i := range size {
+			q := lo.Add(p.Vec2{X: (float32(i) + .5) * m.span.X / float32(size), Y: (float32(j) + .5) * m.span.Y / float32(size)})
+			pixels[j*size+i] = f.sample(clip, q)
 		}
 	}
 }
@@ -116,6 +143,7 @@ func (b *flameBatch) releaseTrails() {
 			rl.UnloadTexture(m.texture)
 		}
 	}
+	b.wake.release()
 	b.trails = nil
 	b.usedTrails = 0
 }
@@ -204,7 +232,16 @@ func (r *Renderer) fireStrip(f firePath, t, fade float32) {
 
 func (r *Renderer) holyTrail(a p.Area, t float32) {
 	if len(a.Path) >= 2 {
-		r.fireStrip(firePath{path: a.Path, radius: a.Radius}, t, min(1, (a.Until-t)*4))
+		fade := min(1, (a.Until-t)*4)
+		if fade <= 0 || a.Radius <= 0 {
+			return
+		}
+		path := firePath{path: a.Path, radius: a.Radius}
+		if r.flames.wake.shader.ID == 0 {
+			r.fireStrip(path, t, fade)
+			return
+		}
+		r.drawClericWake(path, t, fade)
 	}
 }
 

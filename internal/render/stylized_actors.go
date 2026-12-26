@@ -11,7 +11,8 @@ import (
 )
 
 func (s *StylizedScene) DrawPlayer(player protocol.PlayerState, tick uint64) {
-	s.reaction = s.effects.playerReaction(player)
+	dash := s.effects.dashLean(player)
+	s.reaction = dash.apply(s.effects.playerReaction(player))
 	player = clericCastPose(player, tick)
 	base := worldPosition(player.Position, 0)
 	yaw := float32(math.Atan2(float64(player.Aim.X), float64(player.Aim.Y)))
@@ -50,6 +51,7 @@ func (s *StylizedScene) DrawPlayer(player protocol.PlayerState, tick uint64) {
 	}
 	base, yaw = pose.cast.root(base, yaw)
 	pose.walk.sampleHero(player.ID, frame, player.Position, vel, float32(math.Atan2(float64(player.Aim.X), float64(player.Aim.Y))), player.Dead)
+	pose.walk.dash = dash
 	pose.head = rl.Vector3Add(base, v3(0, 2.18-pose.stomp.dip, 0))
 	moving := player.Velocity.Length() > .1
 	if !s.drawActorModelMotion(modelName, player.ID, clip, loop, moving, base, yaw) && !s.drawActorModelMotion("player", player.ID, clip, loop, moving, base, yaw) {
