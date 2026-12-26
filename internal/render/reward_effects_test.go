@@ -21,6 +21,34 @@ func rewardWorld(t *testing.T) *simulation.World {
 	return w
 }
 
+func TestRewardSealedInput(t *testing.T) {
+	defer CloseUI()
+	w := rewardWorld(t)
+	h := w.Snapshot().Players[0]
+	h.Offer.Choices[1] = p.Reward{Upgrade: p.Upgrade{Ability: p.Dash, Rarity: "Epic"}}
+	motion.begin(time.Unix(1, 0), false, true)
+	r := Renderer{}
+	if r.openSealedCard(h, 0) || !r.openSealedCard(h, 1) || r.openSealedCard(h, 1) {
+		t.Fatal("only the first press on a sealed card should be consumed")
+	}
+	r.rewardFX.active.token = h.Offer.Token
+	r.rewardFX.reveal = rewardReveal{live: true, age: epicSplit}
+	r.reward.opened[1] = false
+	if r.openSealedCard(h, 1) || !r.openSealedCard(h, 2) {
+		t.Fatal("epic should open before the independent legendary card")
+	}
+	r.reward.opened[2] = false
+	r.rewardFX.reveal.age = legendSplit
+	if r.openSealedCard(h, 2) {
+		t.Fatal("visible legendary card should be selectable during the burst")
+	}
+	motion.reduced = true
+	r.rewardFX.reveal.age = 0
+	if r.openSealedCard(h, 1) || r.openSealedCard(h, 2) {
+		t.Fatal("reduced motion should never consume a press")
+	}
+}
+
 func TestRewardRevealIdentity(t *testing.T) {
 	defer CloseUI()
 	r := &Renderer{}

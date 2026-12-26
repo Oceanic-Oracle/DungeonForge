@@ -19,6 +19,7 @@ func sampleRewards(t *testing.T, class protocol.ClassID) {
 		}
 		for _, enabled := range []bool{false, true} {
 			skills, upgrades, active, basic, dash := 0, 0, 0, 0, 0
+			firstSkill, firstActive := 0, 0
 			bySkill := map[protocol.SkillID]int{}
 			for i := range 10000 {
 				id := fmt.Sprint(i)
@@ -31,6 +32,12 @@ func sampleRewards(t *testing.T, class protocol.ClassID) {
 					}
 				}
 				seenSkill, seenUpgrade, seenActive := false, false, false
+				first := offer.Choices[0]
+				if first.Skill != "" {
+					firstSkill++
+				} else if first.Upgrade.Ability != "" && p.equipped(first.Upgrade.Ability) {
+					firstActive++
+				}
 				seen := map[protocol.Reward]bool{}
 				for _, o := range offer.Choices {
 					if seen[o] || o == (protocol.Reward{}) {
@@ -71,8 +78,20 @@ func sampleRewards(t *testing.T, class protocol.ClassID) {
 			}
 			t.Logf("slots=%d enabled=%v skill=%d any=%d active=%d basic=%d dash=%d %v", n, enabled, skills, upgrades, active, basic, dash, bySkill)
 			if enabled && n > 0 {
-				if active < basic-300 || active > basic+300 || len(bySkill) != n {
-					t.Fatal("category weight")
+				// Only the first draw has the full pool. Subsequent cards
+				// remove upgrade categories but can repeat skill rarities.
+				wantSkill := [...]int{0, 85, 65, 40}[n]
+				wantActive := [...]int{0, 50, 75, 100}[n]
+				total := 160 + wantSkill + wantActive
+				for i, got := range []int{firstSkill, firstActive} {
+					weight := [...]int{wantSkill, wantActive}[i]
+					want := 10000 * weight / total
+					if got < want-250 || got > want+250 {
+						t.Fatalf("slots=%d first card count %d, want about %d", n, got, want)
+					}
+				}
+				if len(bySkill) != n {
+					t.Fatal("missing active skill")
 				}
 				for _, count := range bySkill {
 					if count < active/n-200 || count > active/n+200 {

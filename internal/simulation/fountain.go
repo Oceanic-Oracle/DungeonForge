@@ -96,8 +96,21 @@ func (w *World) rollWithActive(p *Player, fountain string, activeWeights map[str
 		newSkills []protocol.SkillID // eligible new bindings of one rarity
 	}
 	var pool []option
+	occupied := 0
+	for _, id := range p.Skills {
+		if id != "" {
+			occupied++
+		}
+	}
+	weights := config.FountainWeights[occupied]
+	// Keep the original RNG ranges at 0–1 slots. At 2–3 slots a common
+	// denominator preserves both 65/85 and 75/50 without rounding.
+	scale := 1
+	if occupied >= 2 {
+		scale = 34
+	}
 	for _, stat := range []string{"health", "resource"} {
-		pool = append(pool, option{reward: protocol.Reward{Stat: stat}, weight: config.RewardWeights[stat]})
+		pool = append(pool, option{reward: protocol.Reward{Stat: stat}, weight: scale * config.RewardWeights[stat]})
 	}
 	abilities := config.Classes[p.Class].Abilities
 	// One weighted entry per nonempty rarity, not per member of a rarity.
@@ -110,14 +123,15 @@ func (w *World) rollWithActive(p *Player, fountain string, activeWeights map[str
 			}
 		}
 		if len(group) != 0 && config.RewardWeights[rarity] > 0 {
-			pool = append(pool, option{weight: config.RewardWeights[rarity], newSkills: group})
+			weight := scale * config.RewardWeights[rarity] * weights.NewSkills / 85
+			pool = append(pool, option{weight: weight, newSkills: group})
 		}
 	}
 	for _, ability := range []protocol.SkillID{protocol.Dash, protocol.BasicAttack} {
 		for _, rarity := range config.UpgradeRarities {
 			u := protocol.Upgrade{Ability: ability, Rarity: rarity}
 			if weight := config.UpgradeWeights[ability][rarity]; weight > 0 && !p.Upgrades[u] {
-				pool = append(pool, option{reward: protocol.Reward{Upgrade: u}, weight: weight})
+				pool = append(pool, option{reward: protocol.Reward{Upgrade: u}, weight: scale * weight})
 			}
 		}
 	}
@@ -131,7 +145,8 @@ func (w *World) rollWithActive(p *Player, fountain string, activeWeights map[str
 				}
 			}
 			if len(targets) > 0 && activeWeights[rarity] > 0 {
-				pool = append(pool, option{reward: protocol.Reward{Upgrade: protocol.Upgrade{Rarity: rarity}}, weight: activeWeights[rarity], targets: targets})
+				weight := scale * activeWeights[rarity] * weights.ActiveUpgrades / 50
+				pool = append(pool, option{reward: protocol.Reward{Upgrade: protocol.Upgrade{Rarity: rarity}}, weight: weight, targets: targets})
 			}
 		}
 	}

@@ -48,10 +48,14 @@ func Test46AFountainRarityBeforeSkill(t *testing.T) {
 				if k := base.Choices[0].Skill; k != "" {
 					perSkill[k]++
 				}
+				// Compare two equally full panels. Changing the number of slots
+				// now intentionally changes acquisition versus stat weights.
+				h.Skills["Q"], h.Skills["E"] = byRarity["Rare"][0], byRarity["Epic"][0]
+				fullCommon := categorize(w.rollWithActive(h, id, nil).Choices[0])
 				h.Skills["Q"], h.Skills["E"] = byRarity["Common"][0], byRarity["Common"][1]
 				reduced := w.rollWithActive(h, id, nil)
-				if got := categorize(reduced.Choices[0]); got != cat {
-					t.Fatalf("first rarity weight changed with %d fewer common members: %s vs %s", 2, cat, got)
+				if got := categorize(reduced.Choices[0]); got != fullCommon {
+					t.Fatalf("first rarity weight changed with %d fewer common members: %s vs %s", 2, fullCommon, got)
 				}
 				seen := map[p.Reward]bool{}
 				count := map[string]int{}

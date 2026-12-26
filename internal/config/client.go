@@ -9,21 +9,25 @@ import (
 )
 
 type ClientSettings struct {
-	Bindings      Bindings `json:"bindings"`
-	Admin         int      `json:"admin,omitempty"`
-	EffectsVolume int      `json:"effects_volume"`
-	ReducedMotion bool     `json:"reduced_motion"`
-	Language      string   `json:"language"`
-	Fullscreen    bool     `json:"fullscreen"`
-	FPS           int      `json:"fps"`
-	Renderer      string   `json:"renderer"`
-	Debug         bool     `json:"debug"`
-	Assets        string   `json:"assets"`
-	Server        string   `json:"server"`
+	Bindings        Bindings `json:"bindings"`
+	Admin           int      `json:"admin,omitempty"`
+	EffectsVolume   int      `json:"effects_volume"`
+	CombatVolume    int      `json:"combat_volume"`
+	AmbienceVolume  int      `json:"ambience_volume"`
+	InterfaceVolume int      `json:"interface_volume"`
+	ReducedMotion   bool     `json:"reduced_motion"`
+	Language        string   `json:"language"`
+	Fullscreen      bool     `json:"fullscreen"`
+	FPS             int      `json:"fps"`
+	Renderer        string   `json:"renderer"`
+	Debug           bool     `json:"debug"`
+	Assets          string   `json:"assets"`
+	Server          string   `json:"server"`
 }
 
 func DefaultClientSettings() ClientSettings {
-	return ClientSettings{Bindings: DefaultBindings(), EffectsVolume: 100, Language: "ru", Fullscreen: true, FPS: 60, Renderer: "3d", Assets: "assets/stylized", Server: "127.0.0.1:7777"}
+	return ClientSettings{Bindings: DefaultBindings(), EffectsVolume: 100, CombatVolume: 100, AmbienceVolume: 100, InterfaceVolume: 75,
+		Language: "ru", Fullscreen: true, FPS: 60, Renderer: "3d", Assets: "assets/stylized", Server: "127.0.0.1:7777"}
 }
 
 func LoadClientSettings(path string) (ClientSettings, error) {
@@ -39,6 +43,9 @@ func LoadClientSettings(path string) (ClientSettings, error) {
 		return DefaultClientSettings(), fmt.Errorf("parse %s: %w", path, err)
 	}
 	settings.EffectsVolume = min(100, max(0, settings.EffectsVolume))
+	settings.CombatVolume = min(100, max(0, settings.CombatVolume))
+	settings.AmbienceVolume = min(100, max(0, settings.AmbienceVolume))
+	settings.InterfaceVolume = min(100, max(0, settings.InterfaceVolume))
 	settings.Bindings = settings.Bindings.Normalized()
 	if settings.Admin != 1 {
 		settings.Admin = 0

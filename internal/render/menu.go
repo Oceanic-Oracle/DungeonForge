@@ -100,6 +100,10 @@ type Menu struct {
 	Resume, Quit               bool
 	Warning                    string
 	options, drag              bool
+	soundOptions               bool
+	soundDrag                  int
+	audio                      *gameAudio
+	muted                      bool
 	skillSelection             slotSelection
 	historyPage                int
 	showRelics                 bool
@@ -436,9 +440,15 @@ func (m *Menu) mainMenu(x, y int32) {
 	}
 	if uiKeyPressed(rl.KeyDown) {
 		step(1)
+		if m.audio != nil {
+			m.audio.ui(hoverCue, motion.now)
+		}
 	}
 	if uiKeyPressed(rl.KeyUp) {
 		step(-1)
+		if m.audio != nil {
+			m.audio.ui(hoverCue, motion.now)
+		}
 	}
 	picked := -1
 	for i, item := range items {
@@ -446,6 +456,9 @@ func (m *Menu) mainMenu(x, y int32) {
 		if clicked := action(fmt.Sprint("home.", i), x-148, top, 296, 44, item.label, i == m.focus, item.enabled); picked < 0 && (clicked || item.enabled && i == m.focus && uiKeyPressed(rl.KeyEnter)) {
 			picked = i
 		}
+	}
+	if picked >= 0 && uiKeyPressed(rl.KeyEnter) && m.audio != nil {
+		m.audio.ui(clickCue, motion.now)
 	}
 	m.pickHome(picked)
 }
@@ -456,6 +469,10 @@ func (m *Menu) backButton(x, y int32) {
 	}
 }
 func (m *Menu) controls(game bool, x, y, width int32) {
+	if m.soundOptions {
+		m.soundControls(game, x, y, width)
+		return
+	}
 	if m.bindings.open {
 		m.drawBindings(game)
 		return
@@ -512,10 +529,13 @@ func (m *Menu) controls(game bool, x, y, width int32) {
 		hint = Text(m.Warning)
 	}
 	caption(hint, x, y+145, width-16, 16, mist)
-	if action("settings.bindings", x-226, y+168, 218, 42, Text("Key bindings"), false, true) {
+	if action("settings.bindings", x-226, y+168, 172, 42, Text("Key bindings"), false, true) {
 		m.bindings.show()
 	}
-	if action("settings.back", x+8, y+168, 218, 42, Text("Back"), true, true) || !game && uiKeyPressed(rl.KeyEscape) {
+	if action("settings.sound", x-46, y+168, 128, 42, altarText("Audio", "Звук"), false, true) {
+		m.soundOptions = true
+	}
+	if action("settings.back", x+90, y+168, 136, 42, Text("Back"), true, true) || !game && uiKeyPressed(rl.KeyEscape) {
 		m.Back()
 	}
 

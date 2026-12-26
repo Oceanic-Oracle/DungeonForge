@@ -37,6 +37,7 @@ type rewardSelection struct {
 	token  uint64
 	choice int
 	slot   protocol.AbilitySlot
+	opened [3]bool
 }
 
 var skillSlots = [...]protocol.AbilitySlot{protocol.SlotQ, protocol.SlotE, protocol.SlotR}
@@ -94,6 +95,29 @@ func (r *Renderer) CancelReward(p protocol.PlayerState) bool {
 	r.reward = rewardSelection{}
 	return true
 }
+
+// Input runs before Draw. Use the last displayed frame so even a click
+// on the last sealed frame cannot commit an unseen reward.
+func (r *Renderer) openSealedCard(p protocol.PlayerState, i int) bool {
+	if r.reward.opened[i] || motion.instant() {
+		return false
+	}
+	o := p.Offer.Choices[i]
+	rarity := o.Upgrade.Rarity
+	if o.Skill != "" {
+		rarity = config.Classes[p.Class].Abilities[o.Skill].Rarity
+	}
+	reveal := r.rewardFX.reveal
+	if r.rewardFX.active.token != p.Offer.Token || r.rewardFX.active.deal {
+		reveal = rewardReveal{live: true}
+	}
+	if reveal.faceProgress(rarity) >= 1 {
+		return false
+	}
+	r.reward.opened[i] = true
+	return true
+}
+
 func (r *Renderer) RewardInput(p protocol.PlayerState) (protocol.AbilitySlot, int) {
 	s := &r.reward
 	if s.token != p.Offer.Token {
@@ -108,6 +132,9 @@ func (r *Renderer) RewardInput(p protocol.PlayerState) (protocol.AbilitySlot, in
 	if s.choice == 0 {
 		for i, k := range []int32{rl.KeyOne, rl.KeyTwo, rl.KeyThree} {
 			if rl.IsKeyPressed(k) || (click && layout.animatedCard(p.Offer.Token, false, i).hot()) {
+				if r.openSealedCard(p, i) {
+					return "", 0
+				}
 				if p.Offer.Choices[i].Skill == "" {
 					return "", i + 1
 				}
@@ -223,6 +250,13 @@ func drawRewardCard(p protocol.PlayerState, o protocol.Reward, key string, c rew
 	x, y, w := c.x, c.y, c.w
 	title, desc, rarity, details := rewardInfo(p, o, slot)
 	edge := rewardEdge(rarity)
+	if slot {
+		reveal = rewardReveal{}
+	}
+	progress := reveal.faceProgress(rarity)
+	if rarity == "Legendary" {
+		edge = uiMix(rgb(0x69646a), edge, revealEase(progress))
+	}
 	left := x - w/2
 	panel(left, y, w, c.h, edge)
 	s := buttonStyle(c.id, c.hot(), false)
@@ -233,6 +267,11 @@ func drawRewardCard(p protocol.PlayerState, o protocol.Reward, key string, c rew
 	if rarity != "" {
 		rl.DrawRectangleLinesEx(rl.NewRectangle(float32(left), float32(y), float32(w), float32(c.h)), 3, edge)
 		rl.DrawRectangleLines(left+6, y+6, w-12, 256, rl.Fade(edge, .4))
+	}
+	if progress == 0 {
+		reveal.drawOverlay(c, rarity)
+		choiceKey(x, y, key, edge)
+		return
 	}
 	iy := y + 54
 	rl.DrawCircle(x, iy, 26, ink)
@@ -254,10 +293,6 @@ func drawRewardCard(p protocol.PlayerState, o protocol.Reward, key string, c rew
 		rl.DrawRectangle(x-14, iy-4, 28, 8, red)
 		rl.DrawRectangle(x-4, iy-14, 8, 28, red)
 	}
-	if !slot {
-		reveal.draw(c, iy, rarity)
-	}
-	choiceKey(x, y, key, edge)
 	rewardLine(title, x, y+89, w-28, 22, gold)
 	// Let long localized cell costs use a second line rather than shrinking
 	// a complete slot/cost/cooldown summary down to a tiny 10 px label.
@@ -268,6 +303,12 @@ func drawRewardCard(p protocol.PlayerState, o protocol.Reward, key string, c rew
 	}
 	rl.DrawRectangle(x-w/4, y+146, w/2, 1, edge)
 	rewardDescription(desc, x, y+155, w-32)
+	if rarity == "Epic" || rarity == "Legendary" {
+		reveal.drawOverlay(c, rarity)
+	} else {
+		reveal.drawEmblem(c, iy, rarity)
+	}
+	choiceKey(x, y, key, edge)
 }
 
 func (r *Renderer) drawUpgrade(p protocol.PlayerState) {
@@ -333,7 +374,11 @@ func (r *Renderer) upgradeContents(p protocol.PlayerState) {
 			key = rewardBindLabel(slot)
 			o = protocol.Reward{Skill: p.Skills[slot]}
 		}
-		drawRewardCard(p, o, key, layout.animatedCard(p.Offer.Token, slots, i), slots, r.rewardFX.reveal)
+		reveal := r.rewardFX.reveal
+		if s.token == p.Offer.Token && s.opened[i] {
+			reveal.age = max(reveal.age, legendReveal)
+		}
+		drawRewardCard(p, o, key, layout.animatedCard(p.Offer.Token, slots, i), slots, reveal)
 	}
 	rewardLine(footer, cx, cy+155, width-32, 17, footerColor)
 }

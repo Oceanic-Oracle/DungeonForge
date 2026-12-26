@@ -52,6 +52,7 @@ type controlMotion struct {
 type controlStyle struct{ hover, press, active float32 }
 
 type uiMotion struct {
+	audio              *gameAudio
 	now                time.Time
 	frame              uint64
 	reduced, unfocused bool
@@ -105,9 +106,11 @@ func (m *uiMotion) begin(now time.Time, reduced, focused bool) {
 }
 
 func (m *Menu) BeginUIFrame(now time.Time, focused bool) {
+	motion.audio = m.audio
 	motion.begin(now, m.Settings.ReducedMotion, focused)
 	if !focused {
 		m.drag = false
+		m.soundDrag = 0
 		m.seed.focus = false
 		m.seed.all = false
 		m.ResetSkillSelection()
@@ -115,6 +118,7 @@ func (m *Menu) BeginUIFrame(now time.Time, focused bool) {
 }
 
 func CloseUI() {
+	seal.close()
 	if motion.layer.ID != 0 {
 		rl.UnloadRenderTexture(motion.layer)
 	}
@@ -128,6 +132,13 @@ func (m *uiMotion) control(id string, hot, down, active bool) controlStyle {
 	c, exists := m.controls[id]
 	c.seen = m.frame
 	hot = hot && !m.unfocused
+	if hot && m.audio != nil {
+		if down && c.press.to == 0 {
+			m.audio.ui(clickCue, m.now)
+		} else if exists && c.hover.to == 0 {
+			m.audio.ui(hoverCue, m.now)
+		}
+	}
 	style := controlStyle{
 		c.hover.set(m.now, hot, hoverIn, hoverOut, m.instant()),
 		c.press.set(m.now, hot && down, pressTime, pressTime, m.instant()),

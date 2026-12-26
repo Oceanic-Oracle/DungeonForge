@@ -1,9 +1,11 @@
 package render
 
 import (
-	rl "github.com/gen2brain/raylib-go/raylib"
+	"log"
 	"math"
 	"math/rand/v2"
+
+	rl "github.com/gen2brain/raylib-go/raylib"
 )
 
 const sampleRate = 24000
@@ -11,6 +13,7 @@ const blockSize = 2048
 
 type ratChorus [11]ratVoice
 type ratVoice struct {
+	volume    float32
 	stream    rl.AudioStream
 	samples   []float32
 	cursor    int
@@ -55,8 +58,9 @@ func (r *Renderer) EnableAudio(volume int) {
 	rl.SetMasterVolume(float32(min(volume, 100)) / 100)
 	rl.SetAudioStreamBufferSizeDefault(blockSize)
 	for i := range r.rats {
-		stream := rl.LoadAudioStream(sampleRate, 32, 1)
+		stream := loadMonoStream()
 		if !rl.IsAudioStreamValid(stream) {
+			log.Printf("audio stream %d failed to initialize", i)
 			r.rats.close()
 			if rl.IsAudioDeviceReady() {
 				rl.CloseAudioDevice()
@@ -69,9 +73,11 @@ func (r *Renderer) EnableAudio(volume int) {
 		} else {
 			samples = thunderSamples(i - 7)
 		}
-		r.rats[i] = ratVoice{stream: stream, samples: samples, pan: .5}
+		r.rats[i] = ratVoice{stream: stream, samples: samples, pan: .5, volume: 1}
 	}
 	r.melee.load()
+	r.ambience.load()
+	r.sound.load(r.ambience.bank)
 	for i := range r.rats[6].samples {
 		t := float64(i) / sampleRate
 		r.rats[6].samples[i] = float32(.54 * math.Exp(-19*t) * (math.Sin(460*t) + .43*math.Sin(1220*t)))
@@ -107,7 +113,7 @@ func (a *ratVoice) update(target, pan float32) {
 	k := min(1, rl.GetFrameTime()*14)
 	a.gain += (target - a.gain) * k
 	a.pan += (pan - a.pan) * k
-	rl.SetAudioStreamVolume(a.stream, a.gain)
+	rl.SetAudioStreamVolume(a.stream, a.gain*a.volume)
 	rl.SetAudioStreamPan(a.stream, a.pan)
 	for i := 0; i < 2 && rl.IsAudioStreamProcessed(a.stream); i++ {
 		rl.UpdateAudioStream(a.stream, a.samples[a.cursor:a.cursor+blockSize])

@@ -142,6 +142,9 @@ func TestBindings47aSettingsFrames(t *testing.T) {
 					rl.EndDrawing()
 				}
 				draw(fmt.Sprintf("bindings-entry-%s-%d", language, size[0]))
+				m.soundOptions = true
+				draw(fmt.Sprintf("audio-settings-%s-%d", language, size[0]))
+				m.Back()
 				m.bindings.show()
 				for _, page := range []int{0, 1} {
 					m.bindings.page = page

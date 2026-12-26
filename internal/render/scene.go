@@ -45,6 +45,8 @@ type Renderer struct {
 	awakening          awakeningArt
 	rats               ratChorus
 	melee              meleeAudio
+	sound              gameAudio
+	ambience           roomAudio
 	chart              chartCamera
 	Run                protocol.Welcome
 	runID              uint64
@@ -119,6 +121,8 @@ func (r *Renderer) Close() {
 	r.cryptKey.close()
 	r.awakening.close()
 	r.melee.close()
+	r.sound.close()
+	r.ambience.close()
 	r.rats.close()
 	if r.parked3D != nil {
 		r.parked3D.Close()
@@ -146,6 +150,7 @@ func (r *Renderer) AddSnapshot(snapshot protocol.Snapshot) {
 		}
 		if !r.interpolation.Ready() {
 			r.melee.timeline.join(snapshot)
+			r.sound.events.join(snapshot)
 		}
 		r.interpolation.Add(snapshot, time.Now())
 	}
@@ -192,6 +197,8 @@ func (r *Renderer) ResetSession() {
 	r.flames.releaseTrails()
 	r.ResetRunWindows()
 	r.melee.stop()
+	r.sound.stop()
+	r.ambience.stop()
 	r.rats.stop()
 	if r.geometry != nil {
 		r.geometry.walks = nil
@@ -421,14 +428,20 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	cards := choosing && !r.HideRunDialogs && (r.reward.token != local.Offer.Token || r.reward.choice == 0)
 	r.rewardFX.observe(snapshot, local, cards, r.dealVisible, &motion)
 	r.hud.observe(snapshot, local, &motion)
-	if r.melee.loaded {
+	r.ambience.update(snapshot)
+	if r.melee.loaded || r.sound.sounds != nil {
 		offset := rl.Vector3Subtract(r.camera.Position, r.camera.Target)
 		right := protocol.Vec2{X: offset.Z, Y: -offset.X}.Normalize()
+		r.playActions(snapshot, local.Position, right)
 		audioFrame := snapshot
 		if _, room, ok := view.KingArena(snapshot); ok && room == local.RoomID && snapshot.SwarmTick > 0 {
 			audioFrame = morgraveClock(snapshot)
 		}
 		r.melee.timeline.observe(audioFrame, local.Position, right, r.melee.play)
+	} else {
+		// Enabling sound mid-run must not replay old casts or the entry strike.
+		r.sound.enter(snapshot)
+		r.sound.events.join(snapshot)
 	}
 	snapshot = r.effects.prepareSwords(snapshot)
 	r.effects.update(snapshot)

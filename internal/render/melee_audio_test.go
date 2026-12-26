@@ -8,7 +8,9 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 
+	"dungeonforge/internal/config"
 	p "dungeonforge/internal/protocol"
 	rl "github.com/gen2brain/raylib-go/raylib"
 )
@@ -147,10 +149,11 @@ func TestMeleeListenersAndVariants(t *testing.T) {
 func TestMeleeMuted(t *testing.T) {
 	var r Renderer
 	r.EnableAudio(0)
+	r.ambience.update(p.Snapshot{RunID: 1})
 	r.melee.play(meleeCue{})
 	r.melee.stop()
 	r.melee.close()
-	if r.melee.loaded || r.rats[0].samples != nil {
+	if r.melee.loaded || r.rats[0].samples != nil || r.ambience.mix != nil || r.ambience.streams[0].Buffer != nil {
 		t.Fatal("muted audio initialized")
 	}
 }
@@ -162,14 +165,53 @@ func TestMeleeDevice(t *testing.T) {
 	var r Renderer
 	r.EnableAudio(40)
 	defer r.rats.close()
+	defer r.ambience.close()
+	defer r.sound.close()
 	defer r.melee.close()
 	if !rl.IsAudioDeviceReady() {
-		t.Skip("no audio device")
+		t.Fatal("requested audio test but device did not stay open after initialization")
 	}
 	if !r.melee.loaded || math.Abs(float64(rl.GetMasterVolume()-.4)) > .001 {
 		t.Fatal("audio initialization")
 	}
 	rl.SetMasterVolume(0)
+	for _, ids := range config.UpgradeableSkills {
+		for _, id := range ids {
+			if _, ok := r.sound.sounds[cueID(id)]; !ok {
+				t.Fatalf("missing effect for %s", id)
+			}
+		}
+	}
+	r.FrontAudio()
+	if r.ambience.mix == nil || !r.ambience.front {
+		t.Fatal("menu ambience missing")
+	}
+	r.sound.play(anvilCue, .5, .5, 1)
+	if !rl.IsSoundPlaying(r.sound.sounds[anvilCue]) {
+		t.Fatal("anvil silent")
+	}
+	r.sound.play(cueID(p.Heal), .5, .5, 1)
+	if !rl.IsSoundPlaying(r.sound.sounds[cueID(p.Heal)]) {
+		t.Fatal("ability silent")
+	}
+	s := p.Snapshot{RunID: 42}
+	r.ambience.update(s)
+	if r.ambience.mix == nil {
+		t.Fatal("dungeon ambience did not initialize")
+	}
+	start := r.ambience.mix.next
+	for range 24 {
+		time.Sleep(10 * time.Millisecond)
+		r.ambience.update(s)
+	}
+	if r.ambience.mix.next >= start {
+		t.Fatal("audio device did not consume ambient buffers")
+	}
+	for _, stream := range r.ambience.streams {
+		if !rl.IsAudioStreamPlaying(stream) {
+			t.Fatal("missing ambient channel")
+		}
+	}
 	for kind := meleeSound(0); kind < meleeSounds; kind++ {
 		for variant := 0; variant < 2; variant++ {
 			r.melee.play(meleeCue{kind, variant, .3, .5})
@@ -190,7 +232,33 @@ func TestMeleeDevice(t *testing.T) {
 		t.Fatal("active voices", n)
 	}
 	r.ResetSession()
+	if rl.IsSoundPlaying(r.sound.sounds[anvilCue]) || rl.IsSoundPlaying(r.sound.sounds[cueID(p.Heal)]) {
+		t.Fatal("menu or ability sound survived reset")
+	}
+	for _, stream := range r.ambience.streams {
+		if rl.IsAudioStreamPlaying(stream) {
+			t.Fatal("ambience survived disconnect")
+		}
+	}
+	r.ambience.update(s)
+	if r.ambience.mix == nil || r.ambience.mix.next <= start-blockSize {
+		t.Fatal("ambience did not restart from a fresh mix")
+	}
 	if active() != 0 {
 		t.Fatal("voices survived reconnect")
+	}
+	m := Menu{Settings: config.DefaultClientSettings()}
+	m.Settings.EffectsVolume = 0
+	m.Settings.CombatVolume = 0
+	m.Settings.AmbienceVolume = 26
+	m.Settings.InterfaceVolume = 15
+	r.ConfigureAudio(&m, false)
+	if rl.GetMasterVolume() != 0 || r.melee.volume != 0 || r.sound.uiGain != .15 || r.ambience.volume != .26 || r.rats[0].volume != 0 {
+		t.Fatal("mixer settings not applied")
+	}
+	m.Settings.EffectsVolume = 53
+	r.ConfigureAudio(&m, false)
+	if math.Abs(float64(rl.GetMasterVolume()-.53)) > .001 {
+		t.Fatal("cannot restore volume")
 	}
 }

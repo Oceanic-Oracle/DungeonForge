@@ -127,6 +127,12 @@ var Classes = map[protocol.ClassID]Class{
 
 var RewardWeights = map[string]int{"health": 30, "resource": 30, "Common": 40, "Rare": 25, "Epic": 15, "Legendary": 5}
 
+// FountainWeights sets the full-pool totals before removing unavailable rarities.
+// The opening draft is separate and always offers three common skills.
+var FountainWeights = [...]struct{ NewSkills, ActiveUpgrades int }{
+	{85, 0}, {85, 50}, {65, 75}, {40, 100},
+}
+
 type Monster struct{ MaxHP, Speed, Damage, Radius float32 }
 
 // SwordChain timings are whole simulation ticks. MinDot is the cosine of half the arc.

@@ -343,6 +343,9 @@ func main() {
 			ui.Resume = false
 		}
 		if settings != ui.Settings {
+			if renderer != nil {
+				renderer.ConfigureAudio(&ui, *mute)
+			}
 			if settings.Fullscreen != ui.Settings.Fullscreen {
 				rl.ToggleBorderlessWindowed()
 			}
@@ -456,9 +459,7 @@ func main() {
 			if assetProblem != nil {
 				fmt.Fprintln(os.Stderr, "3D assets:", assetProblem)
 			}
-			if !*mute && settings.EffectsVolume > 0 {
-				renderer.EnableAudio(settings.EffectsVolume)
-			}
+			renderer.ConfigureAudio(&ui, *mute)
 			continue
 		}
 		if assetProblem != nil {
@@ -599,6 +600,7 @@ func main() {
 				loading = ""
 			}
 			ui.RetryAvailable = now.Before(reconnectAt)
+			renderer.FrontAudio()
 			ui.Front(loading)
 			if ui.AtHome() && rejoin != 0 {
 				rejoin = 0

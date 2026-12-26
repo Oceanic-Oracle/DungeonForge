@@ -15,6 +15,7 @@ var meleeNames = [meleeSounds]string{"swing", "bone", "metal", "flesh", "third"}
 const meleeVoiceLimit = 6
 
 type meleeAudio struct {
+	volume   float32
 	timeline meleeTimeline
 	loaded   bool
 	sounds   [meleeSounds][2]rl.Sound
@@ -24,16 +25,16 @@ func (a *meleeAudio) load() {
 	for kind, name := range meleeNames {
 		for variant := range a.sounds[kind] {
 			data, err := meleeFiles.ReadFile(fmt.Sprintf("audio/%s%d.wav", name, variant))
-			if err != nil {
+			if err != nil || len(data) == 0 {
 				a.close()
 				return
 			}
-			wave := rl.LoadWaveFromMemory(".wav", data, int32(len(data)))
+			wave := loadEffectWave(data)
 			if !rl.IsWaveValid(wave) {
 				a.close()
 				return
 			}
-			sound := rl.LoadSoundFromWave(wave)
+			sound := loadEffectSound(wave)
 			rl.UnloadWave(wave)
 			if !rl.IsSoundValid(sound) {
 				a.close()
@@ -43,10 +44,11 @@ func (a *meleeAudio) load() {
 		}
 	}
 	a.loaded = true
+	a.volume = 1
 }
 
 func (a *meleeAudio) play(c meleeCue) {
-	if !a.loaded {
+	if !a.loaded || a.volume == 0 {
 		return
 	}
 	// Each sample is one raylib voice. Never restart a playing sample.
@@ -69,13 +71,17 @@ func (a *meleeAudio) play(c meleeCue) {
 			return
 		}
 	}
-	rl.SetSoundVolume(sound, c.gain)
+	rl.SetSoundVolume(sound, c.gain*a.volume)
 	rl.SetSoundPan(sound, c.pan)
 	rl.PlaySound(sound)
 }
 
 func (a *meleeAudio) stop() {
 	a.timeline = meleeTimeline{}
+	a.silence()
+}
+
+func (a *meleeAudio) silence() {
 	if a.loaded {
 		for _, pair := range a.sounds {
 			for _, sound := range pair {

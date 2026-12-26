@@ -60,6 +60,25 @@ func TestEffectsVolume(t *testing.T) {
 	}
 }
 
+func TestSoundChannelSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "client.json")
+	if err := os.WriteFile(path, []byte(`{"effects_volume":0,"admin":1}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := LoadClientSettings(path)
+	if err != nil || s.EffectsVolume != 0 || s.CombatVolume != 100 || s.AmbienceVolume != 100 || s.InterfaceVolume != 75 {
+		t.Fatal(s, err)
+	}
+	s.EffectsVolume, s.CombatVolume, s.AmbienceVolume, s.InterfaceVolume = 61, -1, 0, 124
+	if err := SaveClientSettings(path, s); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadClientSettings(path)
+	if err != nil || got.EffectsVolume != 61 || got.CombatVolume != 0 || got.AmbienceVolume != 0 || got.InterfaceVolume != 100 || got.Admin != 1 {
+		t.Fatal(got, err)
+	}
+}
+
 func TestClientSettingsServerFallback(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "client.json")
 	if err := os.WriteFile(path, []byte(`{"server":" 26.1.2.3:7777 "}`), 0o600); err != nil {

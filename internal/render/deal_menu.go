@@ -88,7 +88,7 @@ func drawDeal(h p.PlayerState, reveal rewardReveal) {
 		rl.DrawRectangle(x+17, y+210, w-34, 1, rl.Fade(edge, .62))
 		if choice == 1 {
 			if epicAvailable(h) {
-				reveal.draw(rewardCard{x: center, y: y, w: w, h: dealCardHeight}, y+65, h.Deal.Upgrade.Rarity)
+				reveal.drawEmblem(rewardCard{x: center, y: y, w: w, h: dealCardHeight}, y+65, h.Deal.Upgrade.Rarity)
 			}
 			drawDealEpic(h, center, y, w-30)
 		} else {
