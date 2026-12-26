@@ -112,6 +112,9 @@ func (m *Menu) Back() {
 	}
 }
 func (m *Menu) InventoryVisible() bool { return m.inventory }
+func (m *Menu) InventoryMovementAllowed() bool {
+	return m.inventory && !m.options && !m.confirm && !m.bindings.open
+}
 func (m *Menu) InventoryKey() {
 	if m.options || m.confirm || m.InventoryBlocked && !m.inventory {
 		return

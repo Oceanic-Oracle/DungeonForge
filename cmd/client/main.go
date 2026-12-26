@@ -721,11 +721,13 @@ func main() {
 		aim := renderer.MouseGround()
 		mouseBlocked := !focused || menu || practiceUI || choiceOpen || mapInput || choosing || dealToken != 0 || local.Dead || snapshot.Defeat || snapshot.Victory || gameRender.UIBlocksAttack() || renderer.OverHotbar() || gameRender.OverConditions(local, snapshot)
 		mouseAllowed := mouseGuard.allow(mouseBlocked, gameRender.AnyBindMouseDown())
-		worldBlocked := !focused || menu || ui.InventoryVisible() || practiceUI || choiceOpen || mapInput || choosing || dealToken != 0 || !fountainRequested.IsZero() || local.Dead || snapshot.WaitingHost != 0 || snapshot.Defeat || snapshot.Victory
-		keys := gameplay.Sample(worldBlocked, mouseAllowed)
+		inventoryMovement := menu && ui.InventoryMovementAllowed()
+		movementOnly := inventoryMovement || mapInput
+		worldBlocked := !focused || (menu && !inventoryMovement) || practiceUI || choiceOpen || choosing || dealToken != 0 || !fountainRequested.IsZero() || local.Dead || snapshot.WaitingHost != 0 || snapshot.Defeat || snapshot.Victory
+		keys := gameplay.Sample(worldBlocked, movementOnly, mouseAllowed)
 		move := renderer.Movement(keys)
 		aimDirection := protocol.Vec2{Y: 1}
-		if keys.Blocked {
+		if keys.Blocked || keys.MovementOnly {
 			aimDirection = local.Aim
 			aim = local.Position.Add(local.Aim)
 		} else {
@@ -760,7 +762,13 @@ func main() {
 			fountainRequested = time.Time{}
 		}
 		controls := focused && fountainRequested.IsZero() && !practiceUI && !choiceOpen && !mapInput && !menu && snapshot.WaitingHost == 0 && !snapshot.Defeat && !snapshot.Victory && !local.Dead
-		attackAllowed := attackGuard.update(!controls || choosing || dealToken != 0)
+		attackAllowed := attackGuard.update(!controls || choosing || dealToken != 0 || keys.MovementOnly)
+		// These two overlays do not pause locomotion. Use the same server
+		// dash action and condition checks as normal gameplay, without
+		// dispatching attacks, ability casts or world interactions.
+		if keys.MovementOnly && keys.Pressed(gameConfig.BindDash) && !local.Conditions.Active(protocol.Fear, snapshot.Tick) && !local.Conditions.Active(protocol.Stun, snapshot.Tick) {
+			send(protocol.ActionDash, "", 0)
+		}
 		if controls {
 			if dealToken != 0 {
 				choice := renderer.DealInput(local)
@@ -792,7 +800,7 @@ func main() {
 				if attackAllowed && !gameRender.UIBlocksAttack() && keys.Pressed(gameConfig.BindAttack) {
 					send(protocol.ActionAttack, "", 0)
 				}
-				if keys.Pressed(gameConfig.BindDash) {
+				if !keys.MovementOnly && keys.Pressed(gameConfig.BindDash) {
 					send(protocol.ActionDash, "", 0)
 				}
 				if !local.Conditions.Active(protocol.Silence, snapshot.Tick) {
@@ -814,8 +822,12 @@ func main() {
 			renderer.UpdateTrainingCamera(snapshot, localID, rl.GetFrameTime())
 			overlay = func() { ui.TrainingPanel(snapshot, local, sendAction) }
 		} else if menu {
+			if inventoryMovement {
+				renderer.UpdateCamera(snapshot, localID, rl.GetFrameTime())
+			}
 			overlay = func() { ui.Overlay(local, sendAction) }
 		} else if mapInput {
+			renderer.UpdateCamera(snapshot, localID, rl.GetFrameTime())
 			overlay = renderer.MapOverlay(snapshot, localID)
 		} else {
 			renderer.UpdateCamera(snapshot, localID, rl.GetFrameTime())
