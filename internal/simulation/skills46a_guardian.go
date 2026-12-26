@@ -17,10 +17,11 @@ type guardian46Hook struct {
 	limit    float32
 	attached bool
 }
-type guardian46Harpoon struct {
-	hooks       []guardian46Hook
-	releaseRoot float32
-	lastTick    uint64
+type guardian46State struct {
+	a        config.Ability
+	hit      map[p.EntityID]bool
+	hooks    []guardian46Hook
+	lastTick uint64
 }
 
 // All six skills use normal server action validation, costs and per-skill
@@ -109,13 +110,19 @@ func (w *World) guardian46aRush(h *Player, d p.Vec2, reach float32) p.Vec2 {
 
 func guardian46aCast(w *World, h *Player, id p.SkillID, d, pt p.Vec2, a config.Ability) {
 	pos := h.Position
-	z := zone{Area: p.Area{Skill: id, Owner: h.ID, CastTick: w.Tick, Center: pos, Direction: d, Radius: a.Radius, Until: w.Time + .55}, owner: h.ID, damage: a.Damage}
+	z := zone{Area: p.Area{Skill: id, Owner: h.ID, CastTick: w.Tick, Center: pos, Direction: d, Radius: a.Radius, Until: w.Time + .55}, owner: h.ID}
+	z.guardian46 = &guardian46State{a: a}
 	switch id {
 	case p.ShieldBash:
 		list := w.guardian46aTargets(h, pos, d, a.Radius, .28, true)
 		for _, e := range list[:min(len(list), a.Count)] {
 			z.Path = append(z.Path, e.Position)
-			w.damageEnemy(e, a.Damage, h.ID)
+			damage := a.Damage
+			if e.AttackPending && !e.immovable() {
+				damage += a.BonusDamage
+				z.StrongFinal = true
+			}
+			w.damageEnemy(e, damage, h.ID)
 			if e.Dead || e.immovable() {
 				continue
 			}
@@ -142,18 +149,15 @@ func guardian46aCast(w *World, h *Player, id p.SkillID, d, pt p.Vec2, a config.A
 			h.HasteUntil = max(h.HasteUntil, w.Time+a.Duration)
 		}
 		z.StrongFinal = a.Legendary
-		z.lastDamage = a.SplashDamage
 		z.nextVolley = w.Tick + 6
-		z.remaining = 1
+		z.remaining = 2
+		z.Until = w.Time + .68
 	case p.Riposte:
 		z.Until = w.Time + a.Duration
 		z.remaining = a.Count
-		z.lastDamage = a.DamagePercent
-		z.healing = a.Refund
 		z.VolleyCount = a.Count
 	case p.ChainGrasp:
 		list := w.guardian46aTargets(h, pos, d, a.Radius, 1, false)
-		z.guardian46 = &guardian46Harpoon{releaseRoot: a.RootDuration}
 		for _, e := range list[:min(len(list), a.Count)] {
 			z.guardian46.hooks = append(z.guardian46.hooks, guardian46Hook{target: e.ID})
 			// Path pairs contain the current point of contact and the live reel tip.
@@ -177,20 +181,17 @@ func guardian46aCast(w *World, h *Player, id p.SkillID, d, pt p.Vec2, a config.A
 		}
 		z.StrongFinal = a.Legendary
 		z.remaining = len(z.Path)
+		z.guardian46.hit = make(map[p.EntityID]bool)
 		if a.Legendary {
 			z.remaining *= 2
 		}
 		z.nextVolley = w.Tick + 4
 		z.VolleyCount = z.remaining
-		z.lastDamage = a.LastDamage
-		z.healing = a.SlowDuration
 		z.Until = w.Time + float32(4+5*(z.remaining-1))/p.TickRate + .43
 	case p.LastBastion:
 		z.Until = w.Time + a.Duration
 		z.remaining = a.Count
 		z.VolleyCount = a.Count
-		z.lastDamage = a.TemporaryHP
-		z.healing = a.Healing
 	}
 	w.Areas = append(w.Areas, z)
 }
@@ -226,7 +227,12 @@ func (w *World) guardian46aReel(z *zone) {
 			if age != 4 {
 				continue
 			}
-			w.damageEnemy(e, z.damage, z.owner)
+			damage := st.a.Damage
+			if e.anchored() {
+				damage += st.a.BonusDamage
+				z.StrongFinal = true
+			}
+			w.damageEnemy(e, damage, z.owner)
 			if e.Dead || e.immovable() {
 				continue
 			}
@@ -248,8 +254,14 @@ func (w *World) guardian46aReel(z *zone) {
 		z.Path[2*i+1] = e.Position
 		if age < 10 {
 			e.RootUntil = max(e.RootUntil, w.Time+config.FixedDelta)
-		} else if st.releaseRoot > 0 {
-			e.RootUntil = max(e.RootUntil, w.Time+st.releaseRoot)
+		} else {
+			if z.Path[2*i].Distance(e.Position) >= 2 {
+				w.damageEnemy(e, st.a.BonusDamage, z.owner)
+				z.StrongFinal = true
+			}
+			if !e.Dead && st.a.RootDuration > 0 {
+				e.RootUntil = max(e.RootUntil, w.Time+st.a.RootDuration)
+			}
 		}
 	}
 }
@@ -259,33 +271,47 @@ func guardian46aTick(w *World, z *zone, dt float32) bool {
 		return false
 	}
 	h := w.Players[z.owner]
-	if h != nil && h.Dead {
+	if h == nil || h.Dead || z.guardian46 == nil {
 		return false
 	}
+	a := z.guardian46.a
 	switch z.Skill {
 	case p.ChainGrasp:
 		w.guardian46aReel(z)
 	case p.IronStep:
-		if z.StrongFinal && z.remaining > 0 && w.Tick >= z.nextVolley && len(z.Path) > 0 {
-			z.remaining = 0
-			end := z.Path[0]
-			for _, e := range w.Enemies {
-				if e.targetable() && e.Position.Distance(end) <= 1.75+e.Radius && w.Dungeon.LineClear(end, e.Position) {
-					w.damageEnemy(e, z.lastDamage, z.owner)
+		if z.remaining == 2 && w.Tick >= z.nextVolley {
+			z.remaining--
+			if a.Legendary {
+				end := z.Path[0]
+				for _, e := range w.Enemies {
+					if e.targetable() && e.Position.Distance(end) <= 1.75+e.Radius && w.Dungeon.LineClear(end, e.Position) {
+						w.damageEnemy(e, a.SplashDamage, z.owner)
+					}
 				}
 			}
 		}
+		if z.remaining == 1 && w.Tick >= z.CastTick+config.IronEchoTicks {
+			z.remaining = 0
+			for _, e := range w.guardian46aTargets(h, z.Center, z.Direction, z.Radius, .72, false) {
+				w.damageEnemy(e, a.LastDamage, z.owner)
+			}
+		}
 	case p.Riposte:
-		if h != nil && !z.StrongFinal {
+		if !z.StrongFinal {
 			z.Center = h.Position
 		}
 	case p.Earthsplitter:
 		if z.remaining > 0 && w.Tick >= z.nextVolley {
 			index := z.VolleyCount - z.remaining
-			damage := z.damage
+			damage := a.Damage
 			if index >= len(z.Path) {
+				if index == len(z.Path) {
+					clear(z.guardian46.hit)
+				}
 				index = 2*len(z.Path) - 1 - index
-				damage = z.lastDamage
+				damage = a.LastDamage
+			} else if index == len(z.Path)-1 {
+				damage += a.BonusDamage
 			}
 			center := z.Path[index]
 			z.remaining--
@@ -294,9 +320,14 @@ func guardian46aTick(w *World, z *zone, dt float32) bool {
 				if !e.targetable() || e.Position.Distance(center) > z.Radius+e.Radius || !w.Dungeon.LineClear(center, e.Position) || !w.Dungeon.LineClear(z.Center, e.Position) {
 					continue
 				}
-				w.damageEnemy(e, damage, z.owner)
-				if z.healing > 0 && !e.Dead && !e.immovable() {
-					e.SlowUntil = max(e.SlowUntil, w.Time+z.healing)
+				hit := damage
+				if z.guardian46.hit[e.ID] {
+					hit *= .5
+				}
+				z.guardian46.hit[e.ID] = true
+				w.damageEnemy(e, hit, z.owner)
+				if a.SlowDuration > 0 && !e.Dead && !e.immovable() {
+					e.SlowUntil = max(e.SlowUntil, w.Time+a.SlowDuration)
 				}
 			}
 		}
@@ -316,12 +347,19 @@ func (w *World) guardian46aGuard(h *Player, damage float32, incoming p.Vec2) flo
 			continue
 		}
 		count := z.remaining
+		perfect := w.Tick-z.CastTick < config.PerfectParryTicks
 		z.remaining = 0
 		z.StrongFinal = true
 		z.Center = h.Position
 		z.CastTick = w.Tick
 		z.Until = w.Time + .42
-		reduction, refund, base := z.lastDamage*.01, z.healing, z.damage
+		a := z.guardian46.a
+		reduction, refund, base := a.DamagePercent*.01, a.Refund, a.Damage
+		if perfect {
+			reduction = 1
+			base += a.BonusDamage
+			z.VolleyCount = 0
+		}
 		foes := w.guardian46aTargets(h, h.Position, z.Direction, z.Radius, .16, true)
 		foes = foes[:min(count, len(foes))]
 		for _, e := range foes {
@@ -344,22 +382,26 @@ func (w *World) guardian46aGuard(h *Player, damage float32, incoming p.Vec2) flo
 		}
 		z.remaining--
 		z.VolleyCount = z.remaining
-		damage = max(0, damage-z.lastDamage)
+		a := z.guardian46.a
+		damage = max(0, damage-a.TemporaryHP)
+		z.CastTick = w.Tick
+		z.Path = []p.Vec2{h.Position}
+		dmg := a.BonusDamage
 		if z.remaining == 0 {
 			z.StrongFinal = true
-			z.CastTick = w.Tick
 			z.Until = w.Time + .58
-			area, dmg, heal := z.Area, z.damage, z.healing
-			for _, e := range w.Enemies {
-				if e.targetable() && w.insideArea(area, e.Position) {
-					w.damageEnemy(e, dmg, caster.ID)
-				}
+			dmg += a.Damage
+		}
+		area, heal := z.Area, a.Healing
+		for _, e := range w.Enemies {
+			if e.targetable() && w.insideArea(area, e.Position) {
+				w.damageEnemy(e, dmg, caster.ID)
 			}
-			if heal > 0 {
-				for _, ally := range w.Players {
-					if !ally.Dead && !ally.Decoy && ally.Owner == 0 && w.insideArea(area, ally.Position) {
-						ally.Resources.HP = min(ally.Resources.MaxHP, ally.Resources.HP+heal)
-					}
+		}
+		if area.StrongFinal && heal > 0 {
+			for _, ally := range w.Players {
+				if !ally.Dead && !ally.Decoy && ally.Owner == 0 && w.insideArea(area, ally.Position) {
+					ally.Resources.HP = min(ally.Resources.MaxHP, ally.Resources.HP+heal)
 				}
 			}
 		}

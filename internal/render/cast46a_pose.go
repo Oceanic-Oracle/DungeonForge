@@ -26,8 +26,10 @@ func ck(wx, wy, wz, fx, fy, fz, ax, ay, az, turn, lean float32) cast46Key {
 }
 
 var cast46Tracks = map[p.SkillID]cast46Track{
-	p.ShieldBash:    {p.Guardian, 12, .31, ck(-.45, 1.01, .02, .28, 1.26, .14, -.38, .88, -.2, -.20, -.03), ck(-.49, 1.05, .10, .12, 1.33, .65, -.43, .83, .28, .40, .105), false},
-	p.IronStep:      {p.Guardian, 14, .32, ck(-.36, 1.05, -.10, .28, 1.19, .28, -.45, .65, -.55, -.19, -.04), ck(-.25, 1.21, .56, .4, 1.03, .14, -.10, .31, .95, .25, .13), false},
+
+	p.ShieldBash: {p.Guardian, 15, 2.0 / 15, ck(-.49, 1.08, -.06, .40, 1.16, .41, -.49, .77, -.32, .13, .025), ck(-.52, 1.01, -.14, .20, 1.21, .93, -.62, .50, -.45, -.5, .24), false},
+
+	p.IronStep:      {p.Guardian, 18, 5.0 / 18, ck(-.51, 1.25, -.2, .39, 1.16, .32, -.84, .22, -.51, -.44, .15), ck(.06, 1.02, .64, .5, 1.12, -.06, .88, -.18, .44, .68, .18), false},
 	p.Riposte:       {p.Guardian, 18, .54, ck(-.21, 1.24, .32, .32, 1.10, .26, .68, .70, .19, -.17, -.03), ck(-.02, 1.43, .36, .33, 1.14, .20, .63, .74, -.08, -.32, -.05), false},
 	p.ChainGrasp:    {p.Guardian, 16, .47, ck(-.42, 1.1, .10, .17, 1.32, .68, -.46, .83, .25, .36, .085), ck(-.52, 1.05, .02, .38, 1.18, .06, -.53, .81, -.12, -.38, -.09), false},
 	p.Earthsplitter: {p.Guardian, 17, 4.0 / 17, ck(-.22, 1.83, .07, .07, 1.67, .17, -.04, .91, -.45, -.22, -.065), ck(-.12, .91, .52, .08, 1.05, .38, .07, -.60, .79, .23, .145), false},
@@ -39,15 +41,18 @@ var cast46Tracks = map[p.SkillID]cast46Track{
 	p.FletchingWind: {p.Ranger, 18, .39, ck(-.31, 1.09, .22, .11, 1.32, .29, -.48, .78, .26, -.32, -.025), ck(-.52, 1.04, .18, .69, 1.42, .23, -.53, .74, .24, .31, .075), false},
 	p.RoyalFalcon:   {p.Ranger, 21, .44, ck(-.43, 1.05, .13, .22, 1.29, .17, -.41, .84, .21, -.19, -.045), ck(-.47, 1.02, .08, .51, 1.77, .44, -.45, .82, .22, .30, .07), false},
 	p.SunNeedle:     {p.Cleric, 12, .29, ck(-.41, 1.32, -.06, .14, 1.24, .17, -.25, .91, -.25, -.24, -.05), ck(-.25, 1.34, .62, .34, 1.11, .08, -.10, .18, .97, .27, .11), false},
-	p.CenserSweep:   {p.Cleric, 23, .59, ck(-.52, 1.22, .03, .19, 1.29, .16, -.90, .34, .24, -.49, -.035), ck(.00, 1.15, .50, .42, 1.23, -.02, .79, .04, .62, .54, .055), false},
+	p.CenserSweep:   {p.Cleric, 42, .59, ck(-.52, 1.22, .03, .19, 1.29, .16, -.90, .34, .24, -.49, -.035), ck(.00, 1.15, .50, .42, 1.23, -.02, .79, .04, .62, .54, .055), false},
 	p.PilgrimOil:    {p.Cleric, 19, .51, ck(-.35, 1.39, .12, .10, 1.26, .30, -.24, .94, .18, -.21, 0), ck(-.11, 1.41, .38, .17, 1.12, .54, .58, -.38, .71, .22, .07), false},
 	p.JudgmentBell:  {p.Cleric, 26, 16.0 / 26, ck(-.30, 1.79, .09, .19, 1.50, .19, -.10, .98, -.12, -.15, -.065), ck(-.29, 1.12, .45, .12, 1.16, .52, -.11, .41, .91, .23, .09), false},
 	p.VotiveThread:  {p.Cleric, 22, .55, ck(-.10, 1.28, .34, .10, 1.30, .37, -.24, .89, .26, -.19, 0), ck(-.56, 1.40, .17, .48, 1.34, .48, -.46, .86, .21, .26, -.045), false},
-	p.SeraphDescent: {p.Cleric, 27, 12.0 / 27, ck(-.24, 1.09, .30, .16, 1.04, .32, -.24, .75, .51, .12, .04), ck(-.41, 1.82, .20, .39, 1.78, .24, -.22, .96, .20, -.16, -.065), false},
+	p.SeraphDescent: {p.Cleric, 45, 36.0 / 45, ck(-.29, 1.18, .33, .2, 1.14, .24, -.26, .78, .49, .12, .04), ck(-.29, .94, .52, .24, 1.10, .54, -.10, .32, .94, .25, .16), false},
 }
 
 type cast46Pose struct {
 	id                            p.SkillID
+	owner                         p.EntityID
+	tick                          uint64
+	offset                        p.Vec2
 	k                             cast46Key
 	t, weight, bowTime, direction float32
 	aimed, bow                    bool
@@ -58,7 +63,7 @@ type cast46Pose struct {
 // recovery. Do not nock a second arrow after the target has taken damage.
 func instantCast46(id p.SkillID) bool {
 	switch id {
-	case p.ShieldBash, p.IronStep, p.HareTurn, p.Flintskip, p.Wallpin, p.QuarryBell, p.SunNeedle:
+	case p.HareTurn, p.Flintskip, p.Wallpin, p.QuarryBell, p.SunNeedle:
 		return true
 	}
 	return false
@@ -67,7 +72,7 @@ func playerCast46(s p.Snapshot, h p.PlayerState) (out cast46Pose) {
 	if h.Dead || h.AttackPending || h.StunnedUntil > frameTime(s) || h.ID == 0 {
 		return
 	}
-	clock := swarmTime(s)
+	clock := cast46Clock(s)
 	var latest uint64
 	for _, dash := range s.Dashes {
 		if dash.EntityID == h.ID && clock >= float64(dash.StartTick) && clock-float64(dash.StartTick) < 5 {
@@ -110,7 +115,7 @@ func playerCast46(s p.Snapshot, h p.PlayerState) (out cast46Pose) {
 			u = swingEase((age - 4) / 6)
 			entry = .80 + .20*swingEase(age/1.5)
 		}
-		k := cast46Key{rl.Vector3Lerp(tr.pickup.weapon, tr.strike.weapon, u), rl.Vector3Lerp(tr.pickup.free, tr.strike.free, u), rl.Vector3Normalize(rl.Vector3Lerp(tr.pickup.axis, tr.strike.axis, u)), tr.pickup.turn + (tr.strike.turn-tr.pickup.turn)*u, tr.pickup.lean + (tr.strike.lean-tr.pickup.lean)*u}
+		k := blendCast46(tr.pickup, tr.strike, u)
 		release := tr.contact
 		bowTime := .5 * t / release
 		if t > release {
@@ -119,7 +124,8 @@ func playerCast46(s p.Snapshot, h p.PlayerState) (out cast46Pose) {
 		if instant {
 			bowTime = .505 + .495*t
 		}
-		out = cast46Pose{a.Skill, k, t, entry * (1 - swingEase((t-max(release, .5))/(1-max(release, .5)))), bowTime, float32(math.Atan2(float64(a.Direction.X), float64(a.Direction.Y))), a.Direction.Length() > .1, tr.bow}
+		out = cast46Pose{id: a.Skill, owner: h.ID, tick: a.CastTick, k: k, t: t, weight: entry * (1 - swingEase((t-max(release, .5))/(1-max(release, .5)))), bowTime: bowTime, direction: float32(math.Atan2(float64(a.Direction.X), float64(a.Direction.Y))), aimed: a.Direction.Length() > .1, bow: tr.bow}
+		out.animate(*a, h, age)
 		latest = a.CastTick
 	}
 	return
@@ -164,20 +170,32 @@ func cast46Equipment(old rl.Matrix, hand, axis point3, weight float32) rl.Matrix
 // event. Keep the original gesture (not the area/VFX) just through recovery.
 // Do not reconstruct a gesture for a peer who joined on the return flight.
 func cast46Secondary(a p.Area) bool {
-	return ((a.Skill == p.QuarryBell || a.Skill == p.LastBastion) && a.StrongFinal) || (a.Skill == p.FletchingWind && len(a.Path) > 2) || (a.Skill == p.RoyalFalcon && a.VolleyCount == 2)
+	switch a.Skill {
+	case p.QuarryBell:
+		return a.StrongFinal
+	case p.LastBastion:
+		return a.StrongFinal || len(a.Path) > 0
+	case p.PilgrimOil:
+		return a.VolleyCount > 0
+	case p.FletchingWind:
+		return len(a.Path) > 2
+	case p.RoyalFalcon:
+		return a.VolleyCount == 2
+	}
+	return false
 }
 func (f *skillFrame) observeCasts46(s, prev p.Snapshot) {
 	if s.Training.Epoch != prev.Training.Epoch || s.RunID != prev.RunID || s.Tick < prev.Tick {
 		f.castHistory = nil
 	}
-	now := swarmTime(s)
+	now := cast46Clock(s)
 	for owner, a := range f.castHistory {
 		if now >= float64(a.CastTick)+float64(cast46Tracks[a.Skill].span) {
 			delete(f.castHistory, owner)
 		}
 	}
 	for _, a := range s.Areas {
-		if a.Skill != p.RoyalFalcon && a.Skill != p.QuarryBell && a.Skill != p.FletchingWind && a.Skill != p.LastBastion {
+		if a.Skill != p.RoyalFalcon && a.Skill != p.QuarryBell && a.Skill != p.FletchingWind && a.Skill != p.LastBastion && a.Skill != p.PilgrimOil {
 			continue
 		}
 		if cast46Secondary(a) || now >= float64(a.CastTick)+float64(cast46Tracks[a.Skill].span) {
@@ -189,18 +207,15 @@ func (f *skillFrame) observeCasts46(s, prev p.Snapshot) {
 		if f.castHistory == nil {
 			f.castHistory = make(map[p.EntityID]p.Area)
 		}
-		a.Path = nil // only owner, direction, skill and clock are needed
+		a.Path = nil // keep the initial gesture after a passive trigger rewrites the area
 		f.castHistory[a.Owner] = a
 	}
 }
 func (f *skillFrame) actorCast46(h p.PlayerState) cast46Pose {
 	s := f.snapshot
 	fresh := playerCast46(s, h)
-	if fresh.id != "" {
-		return fresh
-	}
 	cached, ok := f.castHistory[h.ID]
-	if !ok {
+	if !ok || (fresh.id != "" && fresh.tick >= cached.CastTick) {
 		return fresh
 	}
 	s.Areas = []p.Area{cached}

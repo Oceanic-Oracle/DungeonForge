@@ -196,14 +196,19 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 	// their transition state have already been sampled. A shadow pass and
 	// the colour pass independently produce the same physical stance.
 	var stompBody stompBody
-	if stamp.weight > 0 {
+	brace, _, _, _ := cast.stance()
+	if stamp.weight > 0 || brace > 0 {
 		var legs [2][3]point3
 		for i, leg := range rig.legs {
 			for j, joint := range leg {
 				legs[i][j] = basePos(joint)
 			}
 		}
-		stompBody = stamp.body(position, yaw, legs, .013)
+		if brace > 0 {
+			stompBody = cast.brace(legs, .013)
+		} else {
+			stompBody = stamp.body(position, yaw, legs, .013)
+		}
 	}
 	pos := func(id int) point3 {
 		p := basePos(id)
@@ -217,7 +222,7 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 				}
 			}
 		}
-		if stamp.weight <= 0 {
+		if stamp.weight <= 0 && brace <= 0 {
 			return p
 		}
 		for i, leg := range rig.legs {
@@ -255,7 +260,7 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 			flat := rl.QuaternionMultiply(rl.QuaternionFromAxisAngle(v3(0, 1, 0), walkAngle(walk.soleYaw[side]-yaw)), bind[joint].Rotation)
 			tr.Rotation = rl.QuaternionSlerp(tr.Rotation, flat, walkWeight)
 		}
-		if stamp.weight > 0 {
+		if stamp.weight > 0 || brace > 0 {
 			if joint == rig.legs[0][2] || joint == rig.legs[1][2] {
 				// The boot's bind-axis sole is flat on the floor at contact.
 				// Only the lifted right foot flexes before the strike.
@@ -419,8 +424,18 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 				palm = rl.Vector3Lerp(palm, cast.target(cast.k.free, yaw, false), cast.weight)
 			}
 			side := float32(1 - 2*i)
-			bend := rl.Vector3Add(rl.Vector3Lerp(shoulder, palm, .48), v3(.13*side, -.14, -.095))
+			bend := castElbow46(shoulder, palm, side)
 			elbow = rl.Vector3Lerp(elbow, bend, cast.weight)
+			if i == 0 && !s.shadowPass && tint.A == 255 {
+				length := float32(1.139)
+				if rig.ranger {
+					length = 0
+				} else if name == "cleric" {
+					length = crystalHeight
+				}
+				tip := rl.Vector3Transform(v3(0, length, 0), rl.MatrixMultiply(equipment, base))
+				s.effects.recordCast46(cast, rl.Vector3Transform(palm, base), tip)
+			}
 		}
 		if weight > 0 && i == 1 {
 			bend := rl.Vector3Add(rl.Vector3Lerp(shoulder, palm, .46), v3(-.15, -.18, .02))

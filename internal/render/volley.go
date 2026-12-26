@@ -10,6 +10,7 @@ import (
 func frameTime(s p.Snapshot) float32 { return float32(s.Tick)/p.TickRate + s.FrameOffset }
 
 type skillFrame struct {
+	castSockets map[p.EntityID]cast46Sockets
 	castHistory map[p.EntityID]p.Area // short-lived owner gestures; independent of changes to spell geometry
 
 	shields  shieldMarks
@@ -25,6 +26,7 @@ type skillFrame struct {
 // A rain zone leaves the simulation on the final damage tick. Keep only
 // its cosmetic aftermath. Never copy it back into a gameplay snapshot.
 func (f *skillFrame) update(s p.Snapshot) {
+	clear(f.castSockets)
 	f.swordTip = point3{}
 	prev := f.snapshot
 	f.observeCasts46(s, prev)

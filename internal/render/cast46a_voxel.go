@@ -55,9 +55,11 @@ func (r *Renderer) drawVoxelCast46(base point3, yaw float32, c cast46Pose, class
 		if c.bow && c.bowTime > .15 && c.bowTime < .5 {
 			rl.DrawCylinderEx(world(nock), world(rl.Vector3Add(nock, rl.Vector3Scale(ahead, .72))), .014, .016, 5, wood)
 		}
+		r.effects.recordCast46(c, world(other), world(hand))
 	case p.Cleric:
 		low, top := rl.Vector3Subtract(hand, rl.Vector3Scale(axis, .80)), rl.Vector3Add(hand, rl.Vector3Scale(axis, .85))
 		r.staffGeometry(base, world(low), world(top), false, true)
+		r.effects.recordCast46(c, world(other), world(top))
 	case p.Guardian:
 		dir := rl.Vector3Normalize(rl.Vector3Subtract(world(axis), base))
 		side := rl.Vector3CrossProduct(dir, v3(0, 0, 1))
@@ -66,8 +68,11 @@ func (r *Renderer) drawVoxelCast46(base point3, yaw float32, c cast46Pose, class
 		}
 		drawVoxelBlade(world(hand), dir, rl.Vector3Normalize(side), white, motion)
 		anchor := world(other)
-		r.geometry.Draw(ShapeCube, anchor, v3(.2, 1.25, .95), yaw+c.k.turn*c.weight, rgb(0x69a0d7))
-		r.geometry.Draw(ShapeCube, rl.Vector3Add(anchor, v3(0, .01, 0)), v3(.235, .34, .55), yaw+c.k.turn*c.weight, rgb(0xbfd9ed))
+		r.effects.recordCast46(c, anchor, rvAdd(world(hand), rvScale(dir, 1.139)))
+		if c.id != p.ShieldBash {
+			r.geometry.Draw(ShapeCube, anchor, v3(.2, 1.25, .95), yaw+c.k.turn*c.weight, rgb(0x69a0d7))
+			r.geometry.Draw(ShapeCube, rl.Vector3Add(anchor, v3(0, .01, 0)), v3(.235, .34, .55), yaw+c.k.turn*c.weight, rgb(0xbfd9ed))
+		}
 		if h := r.effects.shields[id]; h != nil {
 			h.anchor = anchor
 		}
@@ -78,7 +83,9 @@ func (r *Renderer) drawVoxelCast46(base point3, yaw float32, c cast46Pose, class
 			side = -side
 		}
 		shoulder := c.shift(v3(.4*side, 1.29, 0), 1.3, yaw)
-		elbow := rl.Vector3Add(rl.Vector3Lerp(shoulder, palm, .48), v3(.115*side, -.11, -.10))
+		_, _, _, dip := c.stance()
+		shoulder.Y -= dip
+		elbow := castElbow46(shoulder, palm, side)
 		rl.DrawCylinderEx(world(shoulder), world(elbow), .111, .097, 5, armor)
 		rl.DrawCylinderEx(world(elbow), world(palm), .093, .079, 5, armor)
 		r.geometry.Draw(ShapeCube, world(palm), v3(.16, .16, .16), yaw, handColor)

@@ -97,17 +97,27 @@ func TestGuardian46aEverySkillAndUpgrade(t *testing.T) {
 				}
 				switch id {
 				case p.ShieldBash:
-					if e.HP != 876 || e.AttackPending || e.State != "stunned" || e.StateLeft != a.Stun || (e.Position.Y > dist+.5) != (rarity == "Epic") || (e2.HP < 900) != (rarity == "Legendary") || (e3.HP < 900) != (rarity == "Legendary") {
+					if e.HP != 848 || e.AttackPending || e.State != "stunned" || e.StateLeft != a.Stun || (e.Position.Y > dist+.5) != (rarity == "Epic") || (e2.HP < 900) != (rarity == "Legendary") || (e3.HP < 900) != (rarity == "Legendary") {
 						t.Fatal("bash", e, e2.HP, e3.HP)
 					}
 				case p.IronStep:
-					if math.Abs(float64(h.Position.Y-a.Radius)) > .005 || h.InvulnerableUntil > w.Time || e.HP != 877 || (h.HasteUntil > w.Time) != (rarity == "Epic") {
+					if math.Abs(float64(h.Position.Y-a.Radius)) > .005 || h.InvulnerableUntil > w.Time || e.HP != 874 || (h.HasteUntil > w.Time) != (rarity == "Epic") {
 						t.Fatal("step", h.Position, h.HasteUntil, e.HP)
 					}
 					hp := e2.HP
 					advance(6)
 					if (e2.HP < hp) != (rarity == "Legendary") {
 						t.Fatal("finisher", e2.HP, hp)
+					}
+					e.Position.X = 4
+					e3.Position.X = 0
+					advance(2)
+					if e3.HP != 900 {
+						t.Fatal("premature echo")
+					}
+					advance(10)
+					if e3.HP != 886 || (rarity != "Legendary" && e.HP != 874) {
+						t.Fatal("echo must check the lane once at 0.3s", e.HP, e3.HP)
 					}
 				case p.Riposte:
 					// Wrong side does not consume, even though it damages the hero.
@@ -119,13 +129,17 @@ func TestGuardian46aEverySkillAndUpgrade(t *testing.T) {
 					if rarity == "Rare" {
 						advance(29)
 					} // base stance would have expired
+					wantHP, wantEnemy := base-10, float32(834)
+					if rarity == "Rare" {
+						wantHP, wantEnemy = base-13, 856
+					}
 					mana := h.Resources.Mana
 					w.enemyHitAlong(e.ID, h, 10, p.Vec2{Y: -1})
-					if h.Resources.HP != base-13 || e.HP != 862 || h.Resources.Mana != mana+a.Refund || (e2.HP < 900) != (rarity == "Legendary") {
+					if h.Resources.HP != wantHP || e.HP != wantEnemy || h.Resources.Mana != mana+a.Refund || (e2.HP < 900) != (rarity == "Legendary") {
 						t.Fatal("failed parry", h.Resources, e.HP, e2.HP)
 					}
 					w.enemyHitAlong(e.ID, h, 10, p.Vec2{Y: -1})
-					if h.Resources.HP != base-23 || e.HP != 862 {
+					if h.Resources.HP != wantHP-10 || e.HP != wantEnemy {
 						t.Fatal("parried twice")
 					}
 				case p.ChainGrasp:
@@ -134,7 +148,7 @@ func TestGuardian46aEverySkillAndUpgrade(t *testing.T) {
 						t.Fatal("damage or pull before visible contact", e)
 					}
 					advance(1)
-					if e.HP != 878 || e.Position.Y != dist {
+					if e.HP != 872 || e.Position.Y != dist {
 						t.Fatal("hook contact out of sync", e)
 					}
 					advance(3)
@@ -142,7 +156,7 @@ func TestGuardian46aEverySkillAndUpgrade(t *testing.T) {
 						t.Fatal("missing reel travel", e)
 					}
 					advance(5)
-					if e.HP != 878 || e.Position.Y >= dist-4 || (e.RootUntil > w.Time) != (rarity == "Epic") || (e2.HP < 900) != (rarity == "Legendary") || e3.HP != 900 {
+					if e.HP != 852 || e.Position.Y >= dist-4 || (e.RootUntil > w.Time) != (rarity == "Epic") || (e2.HP < 900) != (rarity == "Legendary") || e3.HP != 900 {
 						t.Fatal("pull", e, e2.HP)
 					}
 				case p.Earthsplitter:
@@ -172,16 +186,19 @@ func TestGuardian46aEverySkillAndUpgrade(t *testing.T) {
 					}
 					for i := 0; i < a.Count; i++ {
 						w.enemyHitAlong(e.ID, ally, 20, p.Vec2{X: 1})
+						if i < a.Count-1 && e.HP != 900-10*float32(i+1) {
+							t.Fatal("missing guard pulse", e.HP)
+						}
 						if w.Areas[0].VolleyCount != a.Count-i-1 {
 							t.Fatal("charges")
 						}
 					}
-					want := float32(65-3*a.Count) + a.Healing
-					if ally.Resources.HP != want || e.HP != 860 || !w.Areas[0].StrongFinal {
+					want := float32(65) + a.Healing
+					if ally.Resources.HP != want || e.HP != 852-float32(a.Count)*10 || !w.Areas[0].StrongFinal {
 						t.Fatal("shatter", ally.Resources.HP, want, e.HP)
 					}
 					w.enemyHitAlong(e.ID, ally, 20, p.Vec2{X: 1})
-					if ally.Resources.HP != want-20 || e.HP != 860 {
+					if ally.Resources.HP != want-20 || e.HP != 852-float32(a.Count)*10 {
 						t.Fatal("repeated shatter")
 					}
 				}
@@ -189,6 +206,22 @@ func TestGuardian46aEverySkillAndUpgrade(t *testing.T) {
 		}
 	}
 }
+func TestGuardian46aCrestOverlap(t *testing.T) {
+	w, h := newTestWorld(t, p.Guardian)
+	h.Position = p.Vec2{}
+	w.Dungeon.Props = nil
+	h.Skills[p.SlotQ] = p.Earthsplitter
+	overlap := dummyTarget(w, 80, 2.15, 0)
+	tip := dummyTarget(w, 81, 5.2, 0)
+	if err := w.ApplyAction(h.ID, p.Action{Kind: p.ActionAbility, Sequence: 1, Slot: p.SlotQ, HasAim: true, AimPoint: tip.Position}); err != nil {
+		t.Fatal(err)
+	}
+	advanceClericEffects(w, 18)
+	if overlap.HP != 1000-38-19 || tip.HP != 1000-38-22 {
+		t.Fatal("overlap or end bonus", overlap.HP, tip.HP)
+	}
+}
+
 func TestGuardian46aPullLegalityAndRushLocks(t *testing.T) {
 	w, err := NewWorldWithLayout(15, dungeon.TrainingLayout(15))
 	if err != nil {
@@ -215,7 +248,7 @@ func TestGuardian46aPullLegalityAndRushLocks(t *testing.T) {
 		w.Time += config.FixedDelta
 		w.updateSkills(config.FixedDelta)
 	}
-	if boss.Position.Y != 4 || boss.HP != 178 || !boss.AttackPending || boss.RootUntil != 0 {
+	if boss.Position.Y != 4 || boss.HP != 152 || !boss.AttackPending || boss.RootUntil != 0 {
 		t.Fatal("controlled boss", boss)
 	}
 	h.Skills[p.SlotR] = p.IronStep

@@ -105,7 +105,7 @@ func cleric46Cast(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 				continue
 			}
 			before := e.HP
-			w.damageEnemy(e, a.Damage, h.ID)
+			w.damageEnemy(e, a.Damage+float32(len(z.Path)-1)*a.BonusDamage, h.ID)
 			if e.HP < before {
 				z.Path = append(z.Path, e.Position)
 				if a.Healing > 0 && !h.Dead {
@@ -116,12 +116,21 @@ func cleric46Cast(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 		if len(z.Path) > a.Count {
 			z.Path[0] = h.Position.Add(dir.Mul(z.Path[len(z.Path)-1].Sub(h.Position).Dot(dir)))
 		}
+		for i := range w.Areas {
+			oil := &w.Areas[i]
+			if oil.Skill == p.PilgrimOil && c46SegDist(oil.Center, h.Position, z.Path[0]) <= oil.Radius && w.Dungeon.LineClear(h.Position, oil.Center) {
+				igniteOil46(w, oil)
+			}
+		}
 	case p.CenserSweep:
 		z.Center = h.Position
 		span = a.Duration
 		for _, e := range c46Enemies(w) {
 			if c46Visible(w, h.Position, e.Position, a.Radius) {
-				c46Push(w, e, h.Position, .95)
+				w.damageEnemy(e, a.Damage, h.ID)
+				if !e.Dead {
+					c46Push(w, e, h.Position, 1.5)
+				}
 			}
 		}
 		c46Catch(w, &z)
@@ -129,7 +138,6 @@ func cleric46Cast(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 		span = a.Duration
 		z.Path = []p.Vec2{h.Position}
 		st.touched = make(map[*Player]bool)
-		c46Anoint(w, &z)
 	case p.JudgmentBell:
 		span = .97
 		if a.Count == 2 {
@@ -147,6 +155,9 @@ func cleric46Cast(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 		st.marked = make(map[p.EntityID]bool)
 	}
 	z.Until = w.Time + span
+	if id == p.PilgrimOil {
+		c46Anoint(w, &z)
+	}
 	w.Areas = append(w.Areas, z)
 }
 func cleric46Tick(w *World, z *zone, dt float32) bool {
@@ -176,6 +187,9 @@ func cleric46Tick(w *World, z *zone, dt float32) bool {
 				continue
 			}
 			dmg := base
+			if st.stage == 0 && e.Position.Distance(z.Center) <= config.BellCoreRadius {
+				dmg += a.BonusDamage
+			}
 			if st.stage == 0 && (e.State == "stunned" || e.RootUntil > w.Time) {
 				dmg += a.SplashDamage
 			}
@@ -205,9 +219,13 @@ func cleric46Tick(w *World, z *zone, dt float32) bool {
 		st.nextBeat += 21
 		z.VolleyCount = st.stage
 		z.Path = []p.Vec2{anchor}
+		damage := a.Damage
+		if h.Position.Distance(anchor) >= config.TautThreadLength {
+			damage += a.BonusDamage
+		}
 		for _, e := range c46Enemies(w) {
 			if c46SegDist(e.Position, h.Position, anchor) <= e.Radius+.4 && w.Dungeon.LineClear(h.Position, e.Position) {
-				w.damageEnemy(e, a.Damage, h.ID)
+				w.damageEnemy(e, damage, h.ID)
 				if len(z.Path) < 6 {
 					z.Path = append(z.Path, e.Position)
 				}
@@ -257,11 +275,14 @@ func cleric46Tick(w *World, z *zone, dt float32) bool {
 			before := e.HP
 			w.damageEnemy(e, dmg, h.ID)
 			if e.HP < before {
-				if st.stage < 3 {
-					st.marked[e.ID] = true
-				}
 				if len(z.Path) < 7 {
 					z.Path = append(z.Path, e.Position)
+				}
+				if st.stage < 3 {
+					st.marked[e.ID] = true
+					if !e.Dead && !e.immovable() && dist > .1 {
+						e.Position = w.moveEnemy(e, z.Center.Sub(e.Position).Normalize().Mul(min(dist-.1, float32(1.5))))
+					}
 				}
 			}
 		}
@@ -275,11 +296,34 @@ func cleric46Tick(w *World, z *zone, dt float32) bool {
 	}
 	return true
 }
+
+// A flash is instantaneous. Keep the movement aura's original expiry.
+func igniteOil46(w *World, z *zone) {
+	st := z.cleric46
+	if st == nil || z.VolleyCount != 0 || w.Time >= z.Until || st.owner.Dead || w.Players[z.owner] != st.owner {
+		return
+	}
+	z.VolleyCount = 1
+	z.CastTick = w.Tick
+	z.Path = nil
+	for _, e := range c46Enemies(w) {
+		if w.insideArea(z.Area, e.Position) {
+			w.damageEnemy(e, st.a.Damage, z.owner)
+		}
+	}
+}
+
 func c46Anoint(w *World, z *zone) {
 	st := z.cleric46
 	a := st.a
 	for _, e := range w.Enemies {
-		if e.targetable() && !e.immovable() && c46Visible(w, z.Center, e.Position, a.Radius) {
+		if !e.targetable() || !w.insideArea(z.Area, e.Position) {
+			continue
+		}
+		if e.BurnRemaining > 0 && z.VolleyCount == 0 {
+			igniteOil46(w, z)
+		}
+		if !e.Dead && !e.immovable() {
 			e.SlowUntil = max(e.SlowUntil, w.Time+a.SlowDuration)
 		}
 	}
@@ -318,7 +362,7 @@ func c46Catch(w *World, z *zone) {
 		z.VolleyCount = st.caught
 		delete(w.Projectiles, q.ID)
 		z.Path = append(append([]p.Vec2(nil), z.Path...), q.Position)
-		if a.Damage > 0 {
+		if a.SplashDamage > 0 {
 			var best *Enemy
 			distance := float32(5)
 			for _, e := range c46Enemies(w) {
@@ -328,7 +372,7 @@ func c46Catch(w *World, z *zone) {
 				}
 			}
 			if best != nil {
-				w.damageEnemy(best, a.Damage, st.owner.ID)
+				w.damageEnemy(best, a.SplashDamage, st.owner.ID)
 			}
 		}
 	}

@@ -17,6 +17,7 @@ type rangerZone46 struct {
 	quarry          *Enemy
 	afterHit        p.EntityID
 	hit             map[p.EntityID]bool
+	outbound        map[p.EntityID]bool
 	ally            map[p.EntityID]bool
 	legFrom, legTo  p.Vec2
 	legTick, legEnd uint64
@@ -113,6 +114,11 @@ func rangerCast46(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 		}
 		switch id {
 		case p.HareTurn:
+			for _, pursuer := range w.Enemies {
+				if pursuer.targetable() && src.Distance(pursuer.Position) <= config.HareSnareRadius && w.Dungeon.LineClear(src, pursuer.Position) {
+					rangerRoot46(w, pursuer, a.RootDuration)
+				}
+			}
 			// Use exactly the legal dash trajectory, but truncate it early. It respects
 			// the party threshold even if the player is already squeezed into a gate.
 			path := w.dashPath(src, dir.Mul(-1))
@@ -165,7 +171,7 @@ func rangerCast46(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 					from = n.Position
 					z.Path = append(z.Path, from)
 					z.VolleyCount++
-					w.damageEnemy(n, a.SplashDamage, h.ID)
+					w.damageEnemy(n, a.SplashDamage+float32(i)*a.BonusDamage, h.ID)
 				}
 			}
 			z.Until = w.Time + .65
@@ -175,6 +181,7 @@ func rangerCast46(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 				e.Position = w.moveEnemy(e, dir.Mul(a.Radius))
 				blocked := e.Position.Sub(at).Dot(dir) < a.Radius-.12
 				if blocked || a.Legendary && e.SlowUntil > w.Time {
+					w.damageEnemy(e, a.BonusDamage, h.ID)
 					rangerRoot46(w, e, a.RootDuration)
 					z.StrongFinal = true
 				}
@@ -198,7 +205,7 @@ func rangerCast46(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 		z.Path = []p.Vec2{rangerClip46(w, center, center.Sub(side)), rangerClip46(w, center, center.Add(side))}
 		z.Until = w.Time + a.Duration
 		z.VolleyCount = a.Count
-		z.ranger46 = &rangerZone46{owner: h, a: a}
+		z.ranger46 = &rangerZone46{owner: h, a: a, hit: make(map[p.EntityID]bool)}
 	case p.RoyalFalcon:
 		reach := min(a.Radius, src.Distance(point))
 		if reach < .25 {
@@ -237,18 +244,17 @@ func rangerTick46(w *World, z *zone, dt float32) bool {
 		z.Center = e.Position
 		// Use a confirmed damage receipt, not net HP or the dead flag: a same-tick
 		// heal must not cancel a hit, and a scripted despawn must not detonate.
-		wounded := false
+		var wound float32
 		for i := len(w.HitEffects) - 1; i >= 0; i-- {
 			hit := w.HitEffects[i]
 			if hit.ID <= v.afterHit {
 				break
 			}
 			if hit.TargetID == e.ID && hit.Damage > 0 {
-				wounded = true
-				break
+				wound = hit.Damage // Keep the earliest confirmed wound.
 			}
 		}
-		if !wounded {
+		if wound == 0 {
 			v.afterHit = w.nextID
 			return !e.Dead
 		}
@@ -257,6 +263,8 @@ func rangerTick46(w *World, z *zone, dt float32) bool {
 		z.StrongFinal = true
 		z.CastTick = w.Tick
 		z.Until = w.Time + .42
+		bonus := min(wound*.5, v.a.BonusDamage)
+		z.Path = nil
 		for _, t := range rangerOrdered46(w) {
 			if t.Position.Distance(e.Position) > v.a.Radius || !w.Dungeon.LineClear(e.Position, t.Position) {
 				continue
@@ -265,12 +273,25 @@ func rangerTick46(w *World, z *zone, dt float32) bool {
 			if t == e {
 				n = v.a.Damage
 			}
-			w.damageEnemy(t, n, v.owner.ID)
+			if len(z.Path) < 8 {
+				z.Path = append(z.Path, t.Position)
+			}
+			w.damageEnemy(t, n+bonus, v.owner.ID)
 			rangerRoot46(w, t, v.a.RootDuration)
 		}
 	case p.FletchingWind:
 		var ids []p.EntityID
 		l, r := z.Path[0], z.Path[1]
+		for _, e := range rangerOrdered46(w) {
+			if v.hit[e.ID] || !combat.SegmentCircle(l, r, e.Position, e.Radius+.18) || !w.Dungeon.LineClear(z.Center, e.Position) {
+				continue
+			}
+			v.hit[e.ID] = true
+			w.damageEnemy(e, v.a.Damage, v.owner.ID)
+			if !e.Dead && !e.immovable() {
+				e.SlowUntil = max(e.SlowUntil, w.Time+v.a.SlowDuration)
+			}
+		}
 		for id, proj := range w.Projectiles {
 			if !proj.Hostile || (proj.Kind != p.Arrow && proj.Kind != p.Net && proj.Kind != p.SpiritOrb && proj.Kind != p.Bolt) {
 				continue
@@ -293,7 +314,7 @@ func rangerTick46(w *World, z *zone, dt float32) bool {
 			if v.a.Legendary {
 				if sender := w.Enemies[proj.OwnerID]; sender != nil && sender.targetable() && sender.Position.Distance(proj.Position) <= 14 && w.Dungeon.LineClear(proj.Position, sender.Position) {
 					z.Path = append(z.Path, sender.Position)
-					w.damageEnemy(sender, v.a.Damage, v.owner.ID)
+					w.damageEnemy(sender, v.a.SplashDamage, v.owner.ID)
 				}
 			}
 			if z.VolleyCount <= 0 {
@@ -318,8 +339,16 @@ func rangerTick46(w *World, z *zone, dt float32) bool {
 			d := v.a.Damage
 			if z.VolleyCount == 2 {
 				d = v.a.LastDamage
+				if v.outbound[e.ID] {
+					d += v.a.BonusDamage
+					z.StrongFinal = true
+				}
 			}
+			before := e.HP
 			w.damageEnemy(e, d, v.owner.ID)
+			if e.HP == before {
+				delete(v.hit, e.ID)
+			}
 		}
 		if z.VolleyCount == 2 && v.a.Duration > 0 {
 			for _, ally := range w.sortedPlayers() {
@@ -343,7 +372,7 @@ func rangerTick46(w *World, z *zone, dt float32) bool {
 			z.Path = []p.Vec2{v.legFrom, v.legTo, origin}
 			z.Direction = to.Sub(z.Center).Normalize()
 			z.CastTick = w.Tick
-			clear(v.hit)
+			v.outbound, v.hit = v.hit, make(map[p.EntityID]bool)
 		}
 	}
 	return true

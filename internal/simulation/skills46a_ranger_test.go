@@ -46,12 +46,18 @@ func TestRanger46aPracticeActionsAndUpgrades(t *testing.T) {
 					}
 				}
 				one, two, three := at(180, 2, 0), at(181, 3, 0), at(182, 4, 0)
+				var fourth *Enemy
+				if id == p.HareTurn {
+					fourth = at(183, -1, 0)
+				}
 				if id == p.Flintskip {
+					fourth = at(183, 2, 6)
 					two.Position = p.Vec2{X: 2, Y: 2}
 					three.Position = p.Vec2{X: 2, Y: 4}
 					if rar == "Rare" {
 						two.Position.Y = 4.8
 						three.Position.Y = 7.6
+						fourth.Position.Y = -6 // Keep the extended first jump isolated.
 					}
 				}
 				if id == p.Wallpin {
@@ -82,18 +88,21 @@ func TestRanger46aPracticeActionsAndUpgrades(t *testing.T) {
 				eq(h.Resources.Mana, 100-cost)
 				switch id {
 				case p.HareTurn:
-					eq(1000-one.HP, 19+on("Common", 7))
+					eq(1000-one.HP, 30+on("Common", 7))
 					eq(h.Position.X, -2.4-on("Rare", 1.2))
 					eq(one.SlowUntil, on("Epic", 2.5))
-					eq(1000-two.HP, on("Legendary", 19*.7))
+					eq(1000-two.HP, on("Legendary", 30*.7))
 					eq(h.InvulnerableUntil, 0)
+					eq(fourth.RootUntil, 1.85)
+					eq(one.RootUntil, 0)
 				case p.Flintskip:
-					eq(1000-one.HP, 24+on("Common", 6))
-					eq(1000-two.HP, 15+on("Epic", 9))
-					eq(1000-three.HP, on("Legendary", 15))
+					eq(1000-one.HP, 30+on("Common", 6))
+					eq(1000-two.HP, 18+on("Epic", 9))
+					eq(1000-three.HP, 25+on("Epic", 9))
+					eq(1000-fourth.HP, on("Legendary", 32))
 					eq(w.Areas[0].Radius, 3.4+on("Rare", 2))
 				case p.Wallpin:
-					eq(1000-one.HP, 20+on("Common", 8))
+					eq(1000-one.HP, 64+on("Common", 8))
 					eq(one.RootUntil, 2.25+on("Epic", .75))
 					eq(w.Areas[0].Radius, 1.55+on("Rare", 1))
 					// In the open, only the upgraded pre-slowed target gets pinned. Rare actually pushes an extra metre.
@@ -104,15 +113,16 @@ func TestRanger46aPracticeActionsAndUpgrades(t *testing.T) {
 					w.send(use, true)
 					eq(one.Position.X, 2.55+on("Rare", 1))
 					eq(one.RootUntil, on("Legendary", 2.25))
+					eq(1000-one.HP, 64+34+on("Common", 16)+on("Legendary", 30))
 				case p.QuarryBell:
-					eq(cost, 27-on("Common", 5))
+					eq(cost, 25-on("Common", 5))
 					eq(one.HP, 1000)
 					step(1)
 					eq(one.HP, 1000)
 					w.damageEnemy(one, 1, h.ID)
 					step(1)
-					eq(one.HP, 999-32-on("Epic", 16))
-					eq(two.HP, 1000-on("Rare", 12))
+					eq(one.HP, 999-32.5-on("Epic", 16))
+					eq(two.HP, 1000-on("Rare", 16.5))
 					eq(three.HP, 1000)
 					if (one.RootUntil > w.Time) != (rar == "Legendary") {
 						t.Fatal("shatter control")
@@ -124,6 +134,13 @@ func TestRanger46aPracticeActionsAndUpgrades(t *testing.T) {
 					z := w.Areas[0]
 					eq(z.Until-w.Time, 3.5+on("Common", 1))
 					eq(z.Path[0].Distance(z.Path[1]), 5.3+on("Rare", 1.5))
+					step(1)
+					eq(one.HP, 968)
+					slowEnd := one.SlowUntil
+					eq(slowEnd, w.Time+1.6)
+					one.Position.Y = 5
+					step(1)
+					one.Position.Y = 0
 					count := 3 + int(on("Epic", 2))
 					var first, last *Projectile
 					for i := 0; i < count+1; i++ {
@@ -138,9 +155,13 @@ func TestRanger46aPracticeActionsAndUpgrades(t *testing.T) {
 					if w.Projectiles[first.ID] != nil || w.Projectiles[last.ID] == nil || w.Projectiles[boss.ID] == nil {
 						t.Fatal("capacity or boss filtering")
 					}
+					eq(one.HP, 968)
+					eq(one.SlowUntil, slowEnd)
 					eq(three.HP, 1000-on("Legendary", float32(count)*16))
+					step(4)
+					eq(one.HP, 968)
 				case p.RoyalFalcon:
-					eq(cost, 60-on("Common", 10))
+					eq(cost, 52-on("Common", 10))
 					eq(w.Areas[0].Path[1].X, 9.5+on("Rare", 2.5))
 					// Move DURING the outbound flight. The return must follow this new lane.
 					h.Position = p.Vec2{X: .4, Y: 2}
@@ -153,7 +174,7 @@ func TestRanger46aPracticeActionsAndUpgrades(t *testing.T) {
 					// Put the second target directly in the sweep; per-leg contact is bounded.
 					two.Position = h.Position.Add(w.Areas[0].Path[0].Sub(h.Position).Mul(.5))
 					step(65)
-					eq(two.HP, 1000-34-30-on("Legendary", 24))
+					eq(two.HP, 1000-40-32-30-on("Legendary", 24))
 					if (h.HasteUntil > 0) != (rar == "Epic") {
 						t.Fatal("returning ally haste")
 					}
@@ -226,12 +247,16 @@ func TestRanger46aBellNeedsRealWoundAfterCast(t *testing.T) {
 			e.Dead = true
 			e.HP = 0 // scripted removal, no damage occurred
 		} else {
+			w.damageEnemy(e, 90, 1)
 			w.damageEnemy(e, 1, 1)
 			e.HP = e.MaxHP // a heal between damage and the next simulation update
 		}
 		w.updateSkills(config.FixedDelta)
 		if (near.HP < near.MaxHP) == died {
 			t.Fatal("unexpected bell shatter", died, near.HP)
+		}
+		if !died && (near.HP != 1000-16-24 || e.HP != 1000-32-24) {
+			t.Fatal("only echo the first wound, capped at 24", near.HP, e.HP)
 		}
 	}
 }

@@ -31,6 +31,12 @@ func (r *Renderer) drawPlayerModel(player protocol.PlayerState, tick uint64) {
 	if !r.ghost {
 		cast = r.effects.actorCast46(player)
 	}
+	if player.Class != protocol.Guardian {
+		if player.Class == protocol.Cleric && waveGesture(r.effects.snapshot, player.ID) > 0 {
+			cast = cast46Pose{}
+		}
+		base, yaw = cast.root(base, yaw)
+	}
 	switch player.Class {
 	case protocol.Guardian:
 		r.drawGuardianModel(base, shift, yaw, tint, player)
@@ -75,11 +81,16 @@ func (r *Renderer) drawGuardianModel(base, shift rl.Vector3, yaw float32, tint c
 	if !r.ghost && stamp.weight == 0 && cleave == 0 {
 		cast = r.effects.actorCast46(player)
 	}
+	base, yaw = cast.root(base, yaw)
 	base.Y *= 1 - stamp.weight
 	origin, aim := base, yaw
 	var stampBody stompBody
 	var bodyShift point3
-	if stamp.weight > 0 {
+	brace, _, _, _ := cast.stance()
+	if brace > 0 {
+		stampBody = cast.brace(stompVoxelLegs(player.Velocity, player.ID, .1), .07)
+		bodyShift = stampBody.shift
+	} else if stamp.weight > 0 {
 		stampBody = stamp.body(origin, aim, stompVoxelLegs(player.Velocity, player.ID, .1), .07)
 		bodyShift = rl.Vector3Transform(stampBody.shift, rl.MatrixRotateY(-aim))
 	}
@@ -107,7 +118,7 @@ func (r *Renderer) drawGuardianModel(base, shift rl.Vector3, yaw float32, tint c
 	}
 	metal := color.RGBA{R: 85, G: 115, B: 150, A: 255}
 	darkMetal := color.RGBA{R: 45, G: 55, B: 70, A: 255}
-	if stamp.weight > 0 {
+	if stamp.weight > 0 || brace > 0 {
 		r.drawStompVoxelLegs(origin, aim, .1, darkMetal, stampBody)
 		if motion.heat > 0 && !r.ghost {
 			mat := modelTransform(origin, v3(1, 1, 1), aim)
@@ -120,6 +131,7 @@ func (r *Renderer) drawGuardianModel(base, shift rl.Vector3, yaw float32, tint c
 	}
 	castBase, castYaw := base, yaw
 	if cast.weight > 0 {
+		castBase.Y -= bodyShift.Y
 		base = modelPoint(base, yaw, 0, 0, cast.k.lean*cast.weight)
 		yaw += (cast.k.turn + .65*cast.bearing(yaw)) * cast.weight
 		headYaw += cast.k.turn * cast.weight * .32

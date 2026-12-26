@@ -7,12 +7,12 @@ func init() {
 		id p.SkillID
 		a  Ability
 	}{
-		{p.SunNeedle, Ability{Name: "Sun needle", Rarity: "Common", Effect: "Pierce the first two foes in a narrow line of sunlight.", Mana: 14, Cooldown: 4, Damage: 24, Radius: 10, Count: 2}},
-		{p.CenserSweep, Ability{Name: "Censer sweep", Rarity: "Common", Effect: "Sweep back nearby foes and catch arrows, bolts or nets in the circling censer.", Mana: 18, Cooldown: 7, Radius: 2.4, Duration: 0.9, Count: 2}},
-		{p.PilgrimOil, Ability{Name: "Pilgrim oil", Rarity: "Common", Effect: "Spill blessed oil at the cursor. Enemies are slowed; allies quicken.", Mana: 16, Cooldown: 8, Radius: 2.2, Duration: 3, SlowDuration: .65}},
-		{p.JudgmentBell, Ability{Name: "Judgment bell", Rarity: "Rare", Effect: "A bronze bell drops at the cursor after half a second, dealing damage and briefly stunning.", Mana: 32, Cooldown: 9, Damage: 36, Radius: 2.5, Stun: .45, Count: 1}},
-		{p.VotiveThread, Ability{Name: "Votive thread", Rarity: "Epic", Effect: "Plant a votive candle. The moving thread between you wounds foes and mends allies on each of three beats.", Ordinary: 1, Cooldown: 12, Damage: 12, Healing: 5, Count: 3, Radius: 7.5}},
-		{p.SeraphDescent, Ability{Name: "Seraph's descent", Rarity: "Legendary", Effect: "Two wings sweep in sequence. A central descending lance then smites enemies and heals living allies.", Heavy: 1, Cooldown: 25, Damage: 30, LastDamage: 46, Healing: 15, Radius: 3.6}},
+		{p.SunNeedle, Ability{Name: "Sun needle", Rarity: "Common", Effect: "Line up enemies. The ray grows stronger with each wound and ignites pilgrim oil.", Mana: 14, Cooldown: 4, Damage: 28, BonusDamage: 12, Radius: 10, Count: 2}},
+		{p.CenserSweep, Ability{Name: "Censer sweep", Rarity: "Common", Effect: "A burst of embers shoves enemies away. The circling censer catches arrows, bolts and nets as you move.", Mana: 18, Cooldown: 6, Radius: 2.4, Duration: 1.4, Count: 2, Damage: 24}},
+		{p.PilgrimOil, Ability{Name: "Pilgrim oil", Rarity: "Common", Effect: "Slow foes and hasten allies. A sun needle or burning enemy ignites the oil once without consuming it.", Mana: 16, Cooldown: 8, Radius: 2.2, Duration: 3.5, SlowDuration: .65, Damage: 32}},
+		{p.JudgmentBell, Ability{Name: "Judgment bell", Rarity: "Rare", Effect: "Drop the bell ahead of a moving pack. The first toll stuns and hits harder in the inner circle.", Mana: 29, Cooldown: 8, Damage: 40, BonusDamage: 20, Radius: 2.5, Stun: .6, Count: 1}},
+		{p.VotiveThread, Ability{Name: "Votive thread", Rarity: "Epic", Effect: "Stretch the healing thread from your candle to sear enemies harder. Walls break the thread.", Ordinary: 1, Cooldown: 10, Damage: 14, BonusDamage: 8, Healing: 7, Count: 3, Radius: 7.5}},
+		{p.SeraphDescent, Ability{Name: "Seraph's descent", Rarity: "Legendary", Effect: "Two wings draw foes into a falling lance. The impact heals living allies.", Heavy: 1, Cooldown: 24, Damage: 28, LastDamage: 62, Healing: 24, Radius: 3.6}},
 	} {
 		id := row.id
 		registerExpandedSkill(p.Cleric, id, row.a, func(a Ability, u p.Upgrades) Ability {
@@ -42,7 +42,7 @@ func init() {
 					a.Count++
 				}
 				if has("Legendary") {
-					a.Damage = 13
+					a.SplashDamage = 13
 				}
 			case p.PilgrimOil:
 				if has("Common") {

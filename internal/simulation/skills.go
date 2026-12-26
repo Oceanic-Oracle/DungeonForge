@@ -9,7 +9,7 @@ import (
 
 type zone struct {
 	protocol.Area
-	guardian46         *guardian46Harpoon
+	guardian46         *guardian46State
 	cleric46           *cleric46State
 	ranger46           *rangerZone46
 	nextVolley         uint64

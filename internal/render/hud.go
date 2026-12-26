@@ -26,7 +26,8 @@ func bar(x, y, width, height int32, value, maximum float32, tint color.RGBA) {
 	rl.DrawRectangleLines(x, y, width, height, uiBronze)
 }
 func (r *Renderer) playerBarPoint(snapshot protocol.Snapshot, player protocol.PlayerState) rl.Vector2 {
-	point := rl.GetWorldToScreen(rl.Vector3Add(worldPosition(player.Position, 0), rl.Vector3{Y: 2.25}), r.camera)
+	pos := player.Position.Add(r.effects.actorCast46(player).offset)
+	point := rl.GetWorldToScreen(worldPosition(pos, 2.25), r.camera)
 	// Keep nearby lids and bowls visible from behind the player.
 	if r.Interaction(snapshot, player) != "" {
 		point.Y -= 42

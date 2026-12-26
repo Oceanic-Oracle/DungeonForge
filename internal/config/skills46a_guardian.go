@@ -8,12 +8,12 @@ func init() {
 		a  Ability
 	}
 	for _, v := range []def{
-		{p.ShieldBash, Ability{Name: "Shield ram", Rarity: "Common", Effect: "Check the nearest foe in front with your shield and interrupt its attack.", Mana: 16, Cooldown: 4.8, Radius: 2.8, Damage: 24, Stun: .55, Count: 1}},
-		{p.IronStep, Ability{Name: "Iron step", Rarity: "Common", Effect: "Rush along a clear lane and cut enemies along the way. Not an invulnerable dodge.", Mana: 18, Cooldown: 6, Radius: 3.3, Damage: 23}},
-		{p.Riposte, Ability{Name: "Watchful riposte", Rarity: "Common", Effect: "Brace against one frontal hit, absorb 70% of it and counter in front of you.", Mana: 13, Cooldown: 6.5, Duration: .8, Radius: 3.4, Damage: 38, Count: 1, DamagePercent: 70}},
-		{p.ChainGrasp, Ability{Name: "Iron harpoon", Rarity: "Rare", Effect: "Hook a foe along your aim and drag it towards you. Bosses take damage but cannot be moved.", Mana: 25, Cooldown: 9, Radius: 8, Damage: 22, Count: 1}},
-		{p.Earthsplitter, Ability{Name: "Fault line", Rarity: "Epic", Effect: "Split the floor in front of you: successive stone teeth deal damage where they erupt.", Mana: 34, Cooldown: 12, Radius: 1.45, Count: 3, Damage: 25}},
-		{p.LastBastion, Ability{Name: "Last standard", Rarity: "Legendary", Effect: "Plant a standard that absorbs damage in charges for nearby heroes. Its last guard bursts against foes.", Mana: 52, Cooldown: 23, Duration: 6, Radius: 3.8, Count: 3, TemporaryHP: 17, Damage: 40}},
+		{p.ShieldBash, Ability{Name: "Shield ram", Rarity: "Common", Effect: "Interrupt a wind-up with the shield for bonus damage.", Mana: 14, Cooldown: 4, Radius: 2.8, Damage: 30, BonusDamage: 22, Stun: .7, Count: 1}},
+		{p.IronStep, Ability{Name: "Iron step", Rarity: "Common", Effect: "Dash through enemies. A delayed blade cuts the same lane again. No invulnerability.", Mana: 18, Cooldown: 5.5, Radius: 3.3, Damage: 26, LastDamage: 14}},
+		{p.Riposte, Ability{Name: "Watchful riposte", Rarity: "Common", Effect: "Parry one frontal hit. Time it early in the stance for a full block and a stronger counter.", Mana: 14, Cooldown: 6, Duration: .8, Radius: 4, Damage: 44, BonusDamage: 22, Count: 1, DamagePercent: 70}},
+		{p.ChainGrasp, Ability{Name: "Iron harpoon", Rarity: "Rare", Effect: "Reel in a foe. A long drag tears the chain free for extra damage. Anchored targets take it immediately.", Mana: 23, Cooldown: 8, Radius: 8, Damage: 28, BonusDamage: 20, Count: 1}},
+		{p.Earthsplitter, Ability{Name: "Fault line", Rarity: "Epic", Effect: "Aim the last eruption at the pack. Its impact is stronger. Overlapping teeth deal half damage after the first.", Mana: 34, Cooldown: 10, Radius: 1.45, Count: 3, Damage: 38, BonusDamage: 22}},
+		{p.LastBastion, Ability{Name: "Last standard", Rarity: "Legendary", Effect: "Raise a standard. Each block sends a shockwave through the circle. The last charge detonates.", Mana: 48, Cooldown: 21, Duration: 7, Radius: 3.8, Count: 3, TemporaryHP: 20, Damage: 48, BonusDamage: 10}},
 	} {
 		id := v.id
 		registerExpandedSkill(p.Guardian, id, v.a, func(a Ability, u p.Upgrades) Ability {

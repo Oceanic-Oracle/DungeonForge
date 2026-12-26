@@ -42,6 +42,7 @@ func TestGuardian46aTrainingCastFrames(t *testing.T) {
 	}{
 		{p.ShieldBash, 4, 1.9}, {p.IronStep, 5, 2.1}, {p.Riposte, 6, 2.4},
 		{p.ChainGrasp, 7, 5.7}, {p.Earthsplitter, 12, 3.8}, {p.LastBastion, 20, 3.0},
+		{p.IronStep, config.IronEchoTicks + 3, 2.1},
 	}
 	for mode := 0; mode < 2; mode++ {
 		for index, tc := range tests {
@@ -70,6 +71,13 @@ func TestGuardian46aTrainingCastFrames(t *testing.T) {
 				w.Step(config.FixedDelta)
 			}
 			s := w.Snapshot()
+			name := string(tc.id)
+			if tc.id == p.IronStep && tc.ticks >= config.IronEchoTicks {
+				name += "-echo"
+				if w.Enemies[91].HP != 860 {
+					t.Fatal("missing second cut")
+				}
+			}
 			if len(s.Areas) != 1 || s.Areas[0].Skill != tc.id {
 				t.Fatalf("%s absent from real snapshot", tc.id)
 			}
@@ -90,7 +98,7 @@ func TestGuardian46aTrainingCastFrames(t *testing.T) {
 					im := captureFramebuffer()
 					out = rl.LoadImageColors(im)
 					if dir != "" && prefix == "effect" {
-						if !rl.ExportImage(*im, filepath.Join(dir, fmt.Sprintf("mode-%d_%s.png", mode, tc.id))) {
+						if !rl.ExportImage(*im, filepath.Join(dir, fmt.Sprintf("mode-%d_%s.png", mode, name))) {
 							t.Fatal("capture")
 						}
 					}
@@ -113,7 +121,7 @@ func TestGuardian46aTrainingCastFrames(t *testing.T) {
 					}
 				}
 			}
-			if changes < 30 {
+			if changes < 300 || len(r.skillLight.quads) == 0 {
 				t.Fatalf("%s mode %d hidden (%d pixels)", tc.id, mode, changes)
 			}
 			t.Logf("%s / %s: %d changed pixels", tc.id, r.Mode(), changes)

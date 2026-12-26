@@ -35,7 +35,17 @@ func TestCleric46ALiveRender(t *testing.T) {
 	r := New()
 	defer r.Close()
 	for mode := 0; mode < 2; mode++ {
-		for i, id := range []p.SkillID{p.SunNeedle, p.CenserSweep, p.PilgrimOil, p.JudgmentBell, p.VotiveThread, p.SeraphDescent} {
+		for i, tc := range []struct {
+			id     p.SkillID
+			ticks  int
+			ignite bool
+		}{
+			{p.SunNeedle, 4, false}, {p.CenserSweep, 9, false}, {p.PilgrimOil, 16, false},
+			{p.JudgmentBell, 10, false}, {p.VotiveThread, 20, false}, {p.SeraphDescent, 19, false},
+			{p.PilgrimOil, 8, true},
+		} {
+			id := tc.id
+			name := string(id)
 			w, err := simulation.NewWorldWithLayout(p.TrainingSeed, dungeon.TrainingLayout(p.TrainingSeed))
 			if err != nil {
 				t.Fatal(err)
@@ -51,15 +61,23 @@ func TestCleric46ALiveRender(t *testing.T) {
 			}
 			target := h.Position.Add(p.Vec2{X: 3.3})
 			w.Enemies[95] = &simulation.Enemy{ID: 95, Kind: p.SkeletonWarrior, RoomID: h.RoomID, Position: target, Aim: h.Position, HP: 900, MaxHP: 900, Radius: .55, State: "stunned", StateLeft: 5}
+			if tc.ignite {
+				name += "-flash"
+				w.Enemies[95].BurnRemaining = 2
+				w.Enemies[95].NextBurn = w.Tick + 30
+			}
 			if err = w.ApplyAction(1, p.Action{Kind: p.ActionAbility, Sequence: 2, Epoch: epoch, Slot: p.SlotQ, HasAim: true, AimPoint: target}); err != nil {
 				t.Fatal(err)
 			}
-			for n := 0; n < []int{4, 9, 16, 10, 20, 19}[i]; n++ {
+			for n := 0; n < tc.ticks; n++ {
 				w.Step(config.FixedDelta)
 			}
 			s := w.Snapshot()
 			if len(s.Areas) == 0 || s.Areas[0].Skill != id {
 				t.Fatal(id, "missing snapshot")
+			}
+			if tc.ignite && s.Areas[0].VolleyCount != 1 {
+				t.Fatal("unlit oil")
 			}
 			m, err := w.Dungeon.Public().Install()
 			if err != nil {
@@ -89,7 +107,7 @@ func TestCleric46ALiveRender(t *testing.T) {
 						pix[pass][3*j+2] = c.B
 					}
 					if pass == 1 && dir != "" {
-						if !rl.ExportImage(*im, filepath.Join(dir, fmt.Sprintf("%d-%s.png", mode, id))) {
+						if !rl.ExportImage(*im, filepath.Join(dir, fmt.Sprintf("%d-%s.png", mode, name))) {
 							t.Fatal("capture")
 						}
 					}
@@ -101,7 +119,7 @@ func TestCleric46ALiveRender(t *testing.T) {
 					changed++
 				}
 			}
-			if changed < 25 {
+			if changed < 300 || len(r.skillLight.quads) == 0 {
 				t.Fatal(id, mode, "invisible effect", changed)
 			}
 			t.Logf("%s / %s: %d changed pixels", id, r.Mode(), changed)

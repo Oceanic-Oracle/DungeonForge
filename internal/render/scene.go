@@ -30,6 +30,7 @@ type Renderer struct {
 	kingWake           kingWakeFX
 	outline            wardOutline
 	flames             flameBatch
+	skillLight         skillLightBatch
 	HideInteraction    bool
 	HideRunDialogs     bool
 	WaitingWithoutCopy bool
@@ -90,6 +91,7 @@ func New(options ...Options) *Renderer {
 	r := &Renderer{disableShadows: settings.DisableShadows, DialogDim: .38, traps: [2]rl.Mesh{runeTrap(false), runeTrap(true)}, geometry: NewPrimitiveGeometry(), mode: mode, debug: settings.Debug, dungeon: &dungeon.Dungeon{}, interpolation: view.NewInterpolator(), distance: 19, attackStarted: make(map[protocol.EntityID]time.Time), playerAttackStarted: make(map[protocol.EntityID]time.Time)}
 	r.remains = [2][3]rl.Mesh{makeRemains(true), makeRemains(false)}
 	r.flames.init()
+	r.skillLight.init()
 	r.chest = makeChest()
 	r.awakening = makeAwakening()
 	r.gates = gateSet{arch: gateArch(), leaf: gateLeaf(), motion: make(map[string]gateMotion)}
@@ -112,6 +114,7 @@ func (r *Renderer) Close() {
 	}
 	r.outline.close()
 	r.flames.close()
+	r.skillLight.close()
 	r.chest.close()
 	r.cryptKey.close()
 	r.awakening.close()
@@ -484,7 +487,9 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	r.outline.reset(local.Position)
 	r.drawEntities(snapshot)
 	r.drawCurseMist(snapshot, local)
+	r.skillLight.begin(r.camera)
 	r.drawSkills(snapshot)
+	r.skillLight.draw(&r.flames)
 	r.drawWards(snapshot, local.Position)
 	r.fires(snapshot)
 	r.drawKingEffects(snapshot)

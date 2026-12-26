@@ -16,12 +16,12 @@ type rangerCopy46 struct {
 }
 
 var rangerText46 = [...]rangerCopy46{
-	{p.HareTurn, "Заячья петля", "Выстрелите вперёд и отпрыгните назад. Этот прыжок не даёт неуязвимости.", [4][2]string{{"+7 countershot damage.", "+7 к урону ответной стрелы."}, {"+1.2 m backward spring.", "+1,2 м к длине отскока."}, {"Slow the first target for 1.5 s.", "Замедляет первую цель на 1,5 с."}, {"Pierce to a second foe for 70% damage.", "Стрела пробивает первую цель и наносит второй 70% урона."}}},
-	{p.Flintskip, "Скачущий кремень", "Кремнёвый наконечник отскакивает от первой цели в соседнего врага. Каждый отскок ищет новую цель.", [4][2]string{{"+6 first impact damage.", "+6 к урону первого попадания."}, {"+2 m bounce reach.", "+2 м к дальности отскока."}, {"+9 damage per ricochet.", "+9 к урону отскока."}, {"The flint can jump to one more foe.", "Кремень перескакивает ещё на одного врага."}}},
-	{p.Wallpin, "Пригвоздить", "Тяжёлая стрела отталкивает первого врага. Если тот упирается в стену или препятствие, пригвождает его.", [4][2]string{{"+8 ironhead damage.", "+8 к урону тяжёлого наконечника."}, {"+1 m shove distance.", "+1 м к дальности отбрасывания."}, {"+0.75 s pin duration.", "+0,75 с к обездвиживанию."}, {"Already slowed foes can be pinned in the open.", "Замедленных врагов можно пригвоздить и без стены."}}},
-	{p.QuarryBell, "Ловчий бубенец", "Пометьте врага бубенцом. Следующее ранение разобьёт его, нанеся урон цели и врагам рядом.", [4][2]string{{"Spend 5 less mana on the bell.", "Бубенец стоит на 5 маны меньше."}, {"+1.2 m shatter radius.", "+1,2 м к радиусу осколков."}, {"+16 shatter damage to the quarry.", "+16 к урону по отмеченной цели."}, {"Bell fragments root struck foes for 1 s.", "Осколки обездвиживают задетых врагов на 1 с."}}},
-	{p.FletchingWind, "Перьевая завеса", "Поперечный ветер рвёт вражеские стрелы, сети, обычные заряды и сферы духов. Магию босса не останавливает.", [4][2]string{{"+1 s crosswind duration.", "+1 с к длительности завесы."}, {"+1.5 m curtain width.", "+1,5 м к ширине завесы."}, {"Catch two additional projectiles.", "Завеса перехватывает ещё два снаряда."}, {"Each catch sends a 16-damage splinter to its visible shooter within 14 m.", "За перехват стрелок в прямой видимости до 14 м получает 16 урона."}}},
-	{p.RoyalFalcon, "Королевский сапсан", "Сапсан пронзает строй и в точке разворота берёт курс на вашу новую позицию. Каждый пролёт бьёт врага лишь раз.", [4][2]string{{"Spend 10 less mana to call the falcon.", "Призыв сокола стоит на 10 маны меньше."}, {"+2.5 m outbound reach.", "+2,5 м к дальности первого пролёта."}, {"Returning wings hasten crossed allies by 30% for 1.5 s.", "На обратном пути крылья ускоряют задетых союзников на 30% на 1,5 с."}, {"The homeward rake deals 24 more damage.", "Обратный пролёт наносит на 24 урона больше."}}},
+	{p.HareTurn, "Заячья петля", "Выстрелите и отпрыгните без неуязвимости. Петля на месте старта обездвижит преследователей.", [4][2]string{{"+7 countershot damage.", "+7 к урону ответной стрелы."}, {"+1.2 m backward spring.", "+1,2 м к длине отскока."}, {"Slow the first target for 1.5 s.", "Замедляет первую цель на 1,5 с."}, {"Pierce to a second foe for 70% damage.", "Стрела пробивает первую цель и наносит второй 70% урона."}}},
+	{p.Flintskip, "Скачущий кремень", "Кремень раскаляется с каждым отскоком и всегда ищет новую цель.", [4][2]string{{"+6 first impact damage.", "+6 к урону первого попадания."}, {"+2 m bounce reach.", "+2 м к дальности отскока."}, {"+9 damage per ricochet.", "+9 к урону отскока."}, {"The flint can jump to one more foe.", "Кремень перескакивает ещё на одного врага."}}},
+	{p.Wallpin, "Пригвоздить", "Вбейте врага в стену. Пригвождённая цель получает дополнительный урон.", [4][2]string{{"+8 ironhead damage.", "+8 к урону тяжёлого наконечника."}, {"+1 m shove distance.", "+1 м к дальности отбрасывания."}, {"+0.75 s pin duration.", "+0,75 с к обездвиживанию."}, {"Already slowed foes can be pinned in the open.", "Замедленных врагов можно пригвоздить и без стены."}}},
+	{p.QuarryBell, "Ловчий бубенец", "Пометьте цель. Половина следующего ранения добавится к урону взрыва по всей группе.", [4][2]string{{"Spend 5 less mana on the bell.", "Бубенец стоит на 5 маны меньше."}, {"+1.2 m shatter radius.", "+1,2 м к радиусу осколков."}, {"+16 shatter damage to the quarry.", "+16 к урону по отмеченной цели."}, {"Bell fragments root struck foes for 1 s.", "Осколки обездвиживают задетых врагов на 1 с."}}},
+	{p.FletchingWind, "Перьевая завеса", "Острые перья один раз ранят и замедляют каждого врага. Ловят обычные снаряды, включая сферы духов.", [4][2]string{{"+1 s crosswind duration.", "+1 с к длительности завесы."}, {"+1.5 m curtain width.", "+1,5 м к ширине завесы."}, {"Catch two additional projectiles.", "Завеса перехватывает ещё два снаряда."}, {"Each catch sends a 16-damage splinter to its visible shooter within 14 m.", "За перехват стрелок в прямой видимости до 14 м получает 16 урона."}}},
+	{p.RoyalFalcon, "Королевский сапсан", "Смените позицию до разворота сапсана. Если он заденет врага дважды, то разорвёт его когтями.", [4][2]string{{"Spend 10 less mana to call the falcon.", "Призыв сокола стоит на 10 маны меньше."}, {"+2.5 m outbound reach.", "+2,5 м к дальности первого пролёта."}, {"Returning wings hasten crossed allies by 30% for 1.5 s.", "На обратном пути крылья ускоряют задетых союзников на 30% на 1,5 с."}, {"The homeward rake deals 24 more damage.", "Обратный пролёт наносит на 24 урона больше."}}},
 }
 
 func init() {
@@ -46,17 +46,17 @@ func init() {
 func rangerDesc46(id p.SkillID, a config.Ability) string {
 	switch id {
 	case p.HareTurn:
-		return fmt.Sprintf(altarText("Arrow: %g damage. Spring back %g m; no invulnerability.", "Стрела: %g урона. Отскок на %g м без неуязвимости."), a.Damage, a.Radius)
+		return fmt.Sprintf(altarText("Shoot for %g and leap back %g m without invulnerability. Root foes within 1.8 m of takeoff for %g s.", "Стрела на %g, отскок на %g м без неуязвимости. На старте обездвиживает врагов в 1,8 м на %g с."), a.Damage, a.Radius, a.RootDuration)
 	case p.Flintskip:
-		return fmt.Sprintf(altarText("%g first hit, then %d jumps of %g damage within %g m. No repeat hits.", "%g урона первой цели; затем отскоков: %d, по %g урона в пределах %g м. В одну цель дважды не бьёт."), a.Damage, a.Count, a.SplashDamage, a.Radius)
+		return fmt.Sprintf(altarText("%g damage, then %d jumps within %g m. First bounce %g, each further bounce +%g. No repeats.", "Урон %g, затем до %d отскоков в пределах %g м. Первый наносит %g, каждый следующий на %g больше. Без повторов."), a.Damage, a.Count, a.Radius, a.SplashDamage, a.BonusDamage)
 	case p.Wallpin:
-		return fmt.Sprintf(altarText("%g damage; push %g m. Pin for %g s if blocked by scenery.", "%g урона; отталкивает на %g м. При столкновении со стеной обездвиживает на %g с."), a.Damage, a.Radius, a.RootDuration)
+		return fmt.Sprintf(altarText("%g damage and %g m shove. A wall pins for %g s. Any pin adds %g damage.", "Урон %g, толчок на %g м. У стены обездвиживает на %g с. Пригвождение добавляет %g урона."), a.Damage, a.Radius, a.RootDuration, a.BonusDamage)
 	case p.QuarryBell:
-		return fmt.Sprintf(altarText("Mark for %g s. The next wound shatters it: %g to the quarry, %g within %g m.", "Метка на %g с. Следующее ранение разобьёт её: %g урона цели, %g соседям в пределах %g м."), a.Duration, a.Damage, a.SplashDamage, a.Radius)
+		return fmt.Sprintf(altarText("Mark for %g s. Next wound bursts for %g on target, %g within %g m. Add half the wound, up to %g.", "Метка на %g с. Следующая рана вызывает взрыв на %g по цели и %g в радиусе %g м. Бонус всем — половина урона раны, до %g."), a.Duration, a.Damage, a.SplashDamage, a.Radius, a.BonusDamage)
 	case p.FletchingWind:
-		return fmt.Sprintf(altarText("%g m wide for %g s; catches %d ordinary enemy shots or nets, not boss magic.", "Ширина %g м, время %g с. Ловит до %d обычных снарядов и сетей, но не магию босса."), a.Radius*2, a.Duration, a.Count)
+		return fmt.Sprintf(altarText("%g m wide for %g s. Catch %d non-boss shots. First contact deals %g and slows for %g s.", "Ширина %g м на %g с. Ловит до %d обычных снарядов. При первом касании урон %g и замедление на %g с."), a.Radius*2, a.Duration, a.Count, a.Damage, a.SlowDuration)
 	default:
-		return fmt.Sprintf(altarText("Swoop up to %g m for %g damage; at the turn, aim back at your new position for %g.", "Пролёт до %g м наносит %g урона; затем сапсан поворачивает к вашей новой позиции и наносит %g."), a.Radius, a.Damage, a.LastDamage)
+		return fmt.Sprintf(altarText("Fly %g m for %g. Return to your position at the turn for %g, plus %g against foes hit twice.", "Пролёт до %g м на %g урона. Возврат к вашей позиции в момент разворота наносит %g, по задетым дважды ещё %g."), a.Radius, a.Damage, a.LastDamage, a.BonusDamage)
 	}
 }
 func rangerEmblem46(id p.SkillID, x, y int32, c color.RGBA) {
@@ -152,22 +152,14 @@ func rvHitArrow(a, b point3, age float32, metal, plume uint32, fat float32) {
 		rvRod(a, b, .012*fat*f, .035*fat*f, rvPaint(plume, .85*f))
 	}
 }
-func rvBurst(at point3, age float32, n int, metal, light uint32, scale float32) {
-	if age < 0 || age > .43 {
-		return
-	}
-	t := age / .43
-	for i := 0; i < n; i++ {
-		u := float32(i) * 2.39996
-		dir := v3(rvCos(u), .4+float32(i%3)*.35, rvSin(u))
-		q := rvAdd(at, rvScale(dir, t*scale))
-		q.Y -= t * t * .6
-		rvRod(rvAdd(q, rvScale(dir, -(.08+t*.16)*scale)), q, .026*(1-t), .012*(1-t), rvPaint([]uint32{metal, light}[i%2], 1-t))
-	}
-}
 func rangerVisual46(r *Renderer, s p.Snapshot, a p.Area) {
+	fx := &r.skillLight
 	age := max(float32(0), frameTime(s)-float32(a.CastTick)/p.TickRate)
 	from := worldPosition(a.Center, 1.08)
+	cast, attached := r.effects.sockets46(a)
+	if attached && (a.Skill == p.Wallpin || a.Skill == p.Flintskip) {
+		from = cast.tip
+	}
 	end := func(i int, h float32) point3 { return worldPosition(a.Path[i], h) }
 	side2 := a.Direction.Perp()
 	side := v3(side2.X, 0, side2.Y)
@@ -176,38 +168,53 @@ func rangerVisual46(r *Renderer, s p.Snapshot, a p.Area) {
 		if len(a.Path) < 2 {
 			return
 		}
-		dst := end(0, .96)
-		rvHitArrow(from, dst, age, 0xc0e5ca, 0x68cdae, 1)
-		if a.VolleyCount > 0 {
-			rvBurst(dst, age, 6, 0x9bd6c0, 0xecface, .45)
-		}
-		if a.VolleyCount == 2 && len(a.Path) > 2 {
-			rvHitArrow(dst, end(1, .95), age, 0xe3f4bb, 0x74d9b6, .75)
+		t := animStep(age / .5)
+		radius := float32(config.HareSnareRadius) * (1 - .91*t)
+		fx.floor(lightRipple, a.Center, radius*1.12, -t, 0x88fa50, 1-t)
+		// A braided pair of thorn vines tightens around the takeoff point.
+		for j := range 2 {
+			at := func(k float32) point3 {
+				ang := k*math.Pi*2 + t*2 + float32(j)*math.Pi
+				twist := k*math.Pi*10 + float32(j)*math.Pi
+				d := radius + .086*rvCos(twist)
+				return worldPosition(a.Center.Add(p.Vec2{X: rvCos(ang) * d, Y: rvSin(ang) * d}), .18+.34*t+.12*rvSin(twist))
+			}
+			for i := range 32 {
+				a, b := at(float32(i)/32), at(float32(i+1)/32)
+				fx.strip(lightRay, a, b, .10, .10, []uint32{0x69ed57, 0xffd06a}[j], 1-t)
+				if i%4 == 0 {
+					q := rvAdd(rvMix(a, from, .27), v3(0, .29, 0))
+					fx.strip(lightFeather, a, q, .105, .1, 0xc0ff53, 1-t)
+				}
+			}
 		}
 		landing := end(len(a.Path)-1, .13)
-		for i := 0; i < 5; i++ {
-			u := float32(i) / 5
-			pos := rvMix(worldPosition(a.Center, .12), landing, u)
-			pos = rvAdd(pos, rvScale(side, (.5-float32(i%2))*.24))
-			t := age - u*.10
-			if t < 0 || t > .37 {
-				continue
-			}
-			f := t / .37
-			leaf := rvAdd(pos, rvAdd(rvScale(side, rvSin(float32(i)*2.1)*f*.35), v3(0, rvSin(f*3.14)*.45, 0)))
-			rvLeaf(rvAdd(leaf, rvScale(side, .17)), leaf, v3(0, .05, 0), rvPaint(0x89b79b, 1-f), rvPaint(0x4c766a, 1-f))
+		for _, sign := range []float32{-1, 1} {
+			fx.strip(lightSpark, rvAdd(from, rvScale(side, .24*sign)), rvAdd(landing, rvScale(side, .48*sign)), .26, .04, 0x6fff9c, 1-t)
+		}
+		fx.beam(from, end(0, .96), .126, 0x9cff73, 1-t)
+		if a.VolleyCount > 0 {
+			fx.burst(end(0, .96), age, 1.04, 0xb7ff75, 13)
+		}
+		if a.VolleyCount == 2 && len(a.Path) > 2 {
+			fx.beam(end(0, .96), end(1, .96), .16, 0xffed60, 1-t)
 		}
 	case p.Flintskip:
 		last := from
 		for i := range a.Path {
 			dst := end(i, .98)
-			t := age
-			if t < .24 {
-				rvHitArrow(last, dst, t, 0xffdd8d, 0xfea344, .8)
-				rvRod(rvMix(last, dst, .10), dst, .012, .025, rvPaint(0xffbe5d, max(0, 1-t/.24)))
-			}
-			if i < a.VolleyCount {
-				rvBurst(dst, t, 8, 0xe8933a, 0xffe189, .60)
+			t := age - float32(i)*.055
+			fade := g46Fade(max(0, t) / .37)
+			color := []uint32{0xffb134, 0xff7c12, 0xff481b, 0xff2956}[min(3, i)]
+			// Show the entire resolved path at contact and send a hot core along it.
+			fx.strip(lightRay, last, dst, .10, .2, color, .69*fade)
+			if t >= 0 && t < .34 {
+				tip := rvMix(last, dst, min(float32(1), t/.063))
+				fx.beam(rvMix(last, tip, animStep(t/.29)), tip, .16, color, fade)
+				fx.glow(tip, .58, color, fade)
+				if i < a.VolleyCount {
+					fx.burst(dst, t, 1.05+float32(i)*.21, color, 12+2*i)
+				}
 			}
 			last = dst
 		}
@@ -215,99 +222,96 @@ func rangerVisual46(r *Renderer, s p.Snapshot, a p.Area) {
 		if len(a.Path) == 0 {
 			return
 		}
-		dst := end(0, .88)
-		if len(a.Path) > 1 {
-			dst = end(1, .88)
-		}
-		rvHitArrow(from, dst, age, 0xacb5c3, 0xbc6c43, 1.8)
+		dst := end(len(a.Path)-1, .92)
+		t := animStep(age / .48)
+		rvHitArrow(from, dst, age, 0xe8ecff, 0xd6442b, 2.4)
+		fx.strip(lightSpark, from, dst, .14, .42, 0xff401e, 1-t)
+		fx.beam(from, dst, .115, 0xff8024, 1-t)
 		if a.VolleyCount > 0 {
-			rvBurst(dst, age, 7, 0xd19361, 0xb7bdca, .55)
-		}
-		if a.StrongFinal {
-			rvBurst(dst, age, 10, 0x88868b, 0xe0c7a6, .98)
-			for i := 0; i < 2; i++ {
-				o := rvAdd(dst, rvScale(side, (float32(i)-.5)*.24))
-				rvRod(rvAdd(o, v3(0, .3, 0)), rvAdd(o, rvScale(side, (.5-float32(i))*.30)), .035, .004, rvPaint(0x37383b, 1-age))
+			fx.burst(dst, age, 1.45, 0xff721d, 16)
+			axis := rl.Vector3Normalize(rl.Vector3Subtract(dst, from))
+			for j := range 3 {
+				center := rvMix(from, dst, .43+.21*float32(j)+.14*t)
+				size := .53 - .1*float32(j)
+				fx.plane(lightRipple, center, rvScale(side, size), v3(0, size, 0), 0xff8a49, 1-t)
+			}
+			if a.StrongFinal {
+				for _, sign := range []float32{-1, 1} {
+					base := rvAdd(rvAdd(dst, rvScale(axis, -.27)), rvScale(side, sign*.77))
+					base.Y = .07
+					fx.beam(base, rvAdd(dst, v3(0, .44, 0)), .19, 0xff5635, 1-t)
+				}
 			}
 		}
 	case p.QuarryBell:
-		at := worldPosition(a.Center, 2.1)
+		at := worldPosition(a.Center, 2.86)
 		if a.StrongFinal {
-			rvBurst(at, age, 14, 0xbf713c, 0xffdc87, 1.25)
-			rvBurst(worldPosition(a.Center, .9), age-.04, 12, 0xb06e48, 0xe9a459, 1.5)
+			t := animStep(age / .42)
+			fx.floor(lightRipple, a.Center, a.Radius*t*1.14, age, 0xff9b27, 1-t)
+			fx.burst(at, age, 1.74, 0xffab29, 18)
+			for _, q := range a.Path {
+				fx.strip(lightSpark, at, worldPosition(q, .61), .3, .063, 0xffca71, 1-t)
+			}
 			return
 		}
 		if len(a.Path) > 0 && age < .19 {
-			rvArrow(end(0, 1.15), at, age, .14, 0xf4cb74, 0xcf8e5e, .75)
+			src := end(0, 1.15)
+			if attached {
+				src = cast.tip
+			}
+			rvArrow(src, at, age, .14, 0xf4cb74, 0xcf8e5e, .75)
 		}
-		sway := rvSin(age*6) * .08
-		top := rvAdd(at, v3(sway, .28, 0))
-		rvRod(rvAdd(top, v3(0, .18, 0)), top, .018, .022, rgb(0x7d4431))
-		bottom := rvAdd(top, v3(sway, -.32, 0))
-		rvRod(top, rvMix(top, bottom, .70), .08, .14, rgb(0xd39a53))
-		rvRod(rvMix(top, bottom, .7), bottom, .14, .215, rgb(0xdba95b))
-		rvRod(bottom, rvAdd(bottom, v3(0, -.045, 0)), .218, .203, rgb(0x714531))
-		rl.DrawSphereEx(rvAdd(bottom, v3(sway, -.08, 0)), .062, 4, 6, rgb(0xffdc8e))
-		for i := 0; i < 3; i++ {
-			t := age*2.7 + float32(i)*2.1
-			pos := rvAdd(top, v3(rvCos(t)*.32, .08*rvSin(t*2), rvSin(t)*.32))
-			rvLeaf(rvAdd(pos, v3(.03, .12, .02)), pos, v3(.045, 0, 0), rgb(0xd5a552), rgb(0x77482d))
+		// A hanging, swinging bell inside a broken, rotating sight.
+		sway := rvSin(age*7) * .14
+		top := rvAdd(at, rvScale(fx.right, sway))
+		base := rvAdd(top, rvAdd(v3(0, -.38, 0), rvScale(fx.right, sway)))
+		rvRod(top, base, .094, .24, rgb(0xb8752c))
+		rvRod(rvAdd(base, v3(0, .08, 0)), base, .255, .282, rgb(0xffcd6e))
+		rl.DrawSphereEx(rvAdd(base, v3(0, -.07, 0)), .08, 5, 8, rgb(0xffac20))
+		center := rvAdd(at, v3(0, -.19, 0))
+		fx.glow(center, 1.04, 0xff7516, .72)
+		for j := range 4 {
+			u := float32(j)*math.Pi*.5 + .34*rvSin(age*3)
+			axis := rvAdd(rvScale(fx.right, rvCos(u)), rvScale(fx.up, rvSin(u)))
+			q := rvAdd(center, rvScale(axis, .56))
+			fx.beam(rvAdd(center, rvScale(axis, .39)), q, .092, 0xffbc28, .98)
+			fx.star(q, .245, 0xffae33, .95)
 		}
+		fx.floor(lightRipple, a.Center, .81+.08*rvSin(age*5), age, 0xff981a, .87)
 	case p.FletchingWind:
 		if len(a.Path) < 2 {
 			return
 		}
-		left, right := end(0, .18), end(1, .18)
-		for _, foot := range []point3{left, right} {
-			rvRod(foot, rvAdd(foot, v3(0, 1.4, 0)), .055, .019, rgb(0x577566))
-			rvLeaf(rvAdd(foot, v3(.18, 1.58, 0)), rvAdd(foot, v3(0, .94, 0)), rvScale(side, .12), rgb(0xcfe8b9), rgb(0x708c77))
+		left, right := end(0, .14), end(1, .14)
+		now := frameTime(s)
+		life := min(float32(1), max(float32(0), (a.Until-now)/.25))
+		normal := worldPosition(a.Direction, 0)
+		fx.beam(left, right, .13, 0x40fddb, life)
+		for i := range 16 {
+			u := (float32(i) + .5) / 16
+			theta := now*4 + u*7
+			foot := rvMix(left, right, u)
+			h := 1.4 + .4*rvSin(theta) + .38*rvCos(2*theta)
+			tip := rvAdd(foot, rvAdd(rvScale(normal, .23*rvSin(theta)), v3(0, h, 0)))
+			fx.strip(lightSpark, foot, tip, .45, .12, 0x26c9c4, life*.46)
 		}
-		ft := frameTime(s)
-		// Counter-rotating wisps curl through the feathers; never draw a solid
-		// wall or a polygon outlining the collision surface.
-		normal := v3(a.Direction.X, 0, a.Direction.Y)
-		for strand := 0; strand < 4; strand++ {
-			wave := ft*.64 + float32(strand)*.27
-			u := .5 + .32*rvSin(wave*2.7)
-			sense := float32(1)
-			if strand%2 == 1 {
-				sense = -1
-			}
-			wisp := func(t float32) point3 {
-				x := u + sense*(t-.5)*.34
-				phase := t*4.4 + wave*5
-				q := rvMix(left, right, x)
-				q = rvAdd(q, rvScale(normal, .20*rvSin(phase)))
-				q.Y += .26 + float32(strand)*.27 + .22*rvCos(phase)
-				return q
-			}
-			last := wisp(0)
-			for j := 1; j <= 6; j++ {
-				t := float32(j) / 6
-				next := wisp(t)
-				belly := rvSin((t - 1.0/12.0) * 3.14)
-				rvRod(last, next, .010+.018*belly, .013+.016*belly, rvPaint(0xa6e7d5, .18+.48*belly))
-				last = next
-			}
+		for i := range 22 {
+			u := float32(math.Mod(float64(now*.39+float32(i)*.618), 1))
+			phase := now*5 + float32(i)*2.4
+			y := .23 + float32(i%5)*.29 + .17*rvCos(phase)
+			root := rvAdd(rvMix(left, right, u), rvAdd(v3(0, y, 0), rvScale(normal, .16*rvSin(phase))))
+			tip := rvAdd(root, rvAdd(rvScale(side, .41+.32*rvCos(phase)), v3(0, .5+.28*rvSin(phase), 0)))
+			fx.strip(lightFeather, root, tip, .14, .14, 0x7affd9, life*rvSin(u*math.Pi))
 		}
-		for i := 0; i < 6+a.VolleyCount; i++ {
-			u := float32(math.Mod(float64(ft*.45+float32(i)*.145), 1))
-			if i%2 != 0 {
-				u = 1 - u
-			}
-			q := rvMix(left, right, u)
-			phase := ft*6 + float32(i)*2.4
-			q.Y += .2 + 1.35*float32(i%4)/3 + .18*rvSin(phase)
-			sweep := rvScale(side, .32*rvCos(phase*.5))
-			tip := rvAdd(q, rvAdd(sweep, v3(.08, .38, 0)))
-			rvLeaf(tip, q, rvScale(side, .11), rgb(0xc9ead2), rgb(0x489e8c))
-			rvRod(rvAdd(q, rvScale(side, -.4)), q, .01, .025, rvPaint(0x82c9bd, .72))
+		for i := range a.VolleyCount {
+			q := rvMix(left, right, float32(i+1)/float32(a.VolleyCount+1))
+			fx.star(rvAdd(q, v3(0, .22, 0)), .47, 0xbbffed, life)
 		}
 		if len(a.Path) > 2 {
 			at := end(2, 1.1)
-			rvBurst(at, age, 9, 0xacdbc6, 0xe3d39b, .8)
-			if len(a.Path) > 3 && age < .35 {
-				rvHitArrow(at, end(3, 1), age, 0xbdeac9, 0x69beac, .8)
+			fx.burst(at, age, 1.46, 0x98ffcb, 17)
+			if len(a.Path) > 3 {
+				fx.beam(at, end(3, 1), .18, 0x7cffaa, g46Fade(age/.35))
 			}
 		}
 	case p.RoyalFalcon:
@@ -340,37 +344,56 @@ func rangerVisual46(r *Renderer, s p.Snapshot, a p.Area) {
 			ahead = 0
 		}
 		base := worldPosition(a.Center.Add(dir.Mul(ahead)), loft+.3*lift)
-		rvFalcon46(base, dir, frameTime(s), returning, bank)
+		if attached && !returning {
+			base = rvMix(cast.palm, base, animStep(age/.115))
+		}
+		rvFalcon46(fx, base, dir, frameTime(s), returning, bank)
 	}
 }
-func rvFalcon46(base point3, dir p.Vec2, now float32, returning bool, bank float32) {
+func rvFalcon46(fx *skillLightBatch, base point3, dir p.Vec2, now float32, returning bool, bank float32) {
 	d := v3(dir.X, 0, dir.Y)
 	side := v3(dir.Y, 0, -dir.X)
 	co, si := rvCos(bank), rvSin(bank)
 	q := func(x, y, z float32) point3 {
 		return rvAdd(base, rvAdd(rvScale(side, x*co-y*si), rvAdd(v3(0, x*si+y*co, 0), rvScale(d, z))))
 	}
-	bronze, cream, dark := rgb(0x995738), rgb(0xffdf96), rgb(0x352f43)
-	glint := uint32(0xe4b56d)
+	bronze, cream, dark := rgb(0xa56635), rgb(0xffedb2), rgb(0x302039)
+	glint := uint32(0xff8a19)
 	if returning {
-		glint = 0x94daca
+		glint = 0x40fdda
+		bronze = rgb(0x277f83)
 	}
 	flap := rvSin(now * 12)
+	fx.glow(base, 1.52, glint, .72)
+	fx.star(q(0, .15, .4), .48, 0xffdb73, .96)
+	for j := -1; j <= 1; j++ {
+		x := float32(j) * .25
+		fx.strip(lightSpark, q(x, -.1, -.38), q(2*x, .04, -2.36), .24, .04, glint, .84)
+	}
 	rvRod(q(0, 0, -.42), q(0, .06, .24), .135, .19, bronze)
 	rvRod(q(0, .05, .22), q(0, .16, .42), .15, .095, cream)
 	rvRod(q(0, .12, .4), q(0, .08, .56), .078, .005, dark)
 	for _, sign := range []float32{-1, 1} {
-		root := q(sign*.07, .04, .16)
-		elbow := q(sign*.52, .14+.24*flap, .17)
-		rvLeaf(elbow, root, rvScale(d, .26), bronze, cream)
-		for j := 0; j < 5; j++ {
-			u := float32(j) / 4
-			tip := q(sign*(1.12-.33*u), .10+flap*(.43+.06*u), .13-.74*u)
-			fore := q(sign*(.32+.16*(1-u)), .12+.19*flap, .12-.25*u)
-			rvLeaf(tip, fore, rvScale(d, .092), []color.RGBA{bronze, cream}[j%2], dark)
-			if j == 0 || j == 4 {
-				tail := rvAdd(tip, rvScale(d, -1.0+.13*u))
-				rvRod(tail, tip, .006, .035, rvPaint(glint, .74))
+		root := q(sign*.075, .04, .16)
+		elbow := q(sign*.64, .21+.23*flap, .35)
+		outer := q(sign*1.41, .2+.65*flap, .17)
+		rvLeaf(elbow, root, rvScale(d, .32), bronze, cream)
+		rvLeaf(outer, elbow, rvScale(d, .23), bronze, cream)
+		fx.beam(elbow, outer, .101, glint, .78)
+		for j := range 10 {
+			u := float32(j) / 9
+			tip := q(sign*(1.71-1.42*u), .10+flap*(.74-.50*u), -.13-.66*u-.14*rvSin(u*math.Pi))
+			fore := q(sign*(1.31-1.12*u), .16+flap*(.56-.4*u), .19+.23*rvSin(u*math.Pi))
+			rvLeaf(tip, fore, rvScale(side, .112), cream, bronze)
+			fx.strip(lightFeather, fore, tip, .11, .08, glint, .84)
+			if j%3 == 0 {
+				prev := tip
+				for k := range 10 {
+					t := float32(k+1) * .1
+					next := q(sign*(1.71-1.42*u+.24*t), .1+rvSin(now*12-1.95*t)*(.74-.5*u), -.13-.66*u-.14*rvSin(u*math.Pi)-t*(2.35-.6*u))
+					fx.strip(lightRay, prev, next, .12, .12, glint, .88*(1-t))
+					prev = next
+				}
 			}
 		}
 	}

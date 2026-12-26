@@ -67,6 +67,7 @@ const (
 )
 
 type Ability struct {
+	BonusDamage                                               float32
 	Healing, ManaBonus, ShieldDuration                        float32
 	Cleanse                                                   bool
 	ProjectileSpeed, SlowDuration, SplashDamage, RootDuration float32

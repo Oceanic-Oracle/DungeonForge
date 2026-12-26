@@ -66,7 +66,7 @@ func TestCleric46AAllCards(t *testing.T) {
 						third.Position.X = 15
 					}
 					cast(14, 4, 0, 0)
-					if a.HP != 976-bonus(com, 6) || b.HP != a.HP || third.HP != 1000-bonus(epic, 24) || outside.HP != 1000 || h.Resources.HP != 50+bonus(leg, 6) {
+					if a.HP != 972-bonus(com, 6) || b.HP != a.HP-12 || third.HP != 1000-bonus(epic, 52) || outside.HP != 1000 || h.Resources.HP != 50+bonus(leg, 6) {
 						t.Fatal(a.HP, b.HP, third.HP, outside.HP, h.Resources)
 					}
 				case p.CenserSweep:
@@ -81,8 +81,8 @@ func TestCleric46AAllCards(t *testing.T) {
 						one.Position.X = 2.7
 						three.Position.X = 3.5
 					}
-					cast(18-bonus(com, 4), 7, 0, 0)
-					if e.Position.X < 1.6 || w.Projectiles[one.ID] != nil || (w.Projectiles[three.ID] == nil) != epic || w.Projectiles[boss.ID] == nil || w.Projectiles[friendly.ID] == nil || e.HP != 1000-bonus(leg, 26) {
+					cast(18-bonus(com, 4), 6, 0, 0)
+					if e.Position.X < 1.6 || w.Projectiles[one.ID] != nil || (w.Projectiles[three.ID] == nil) != epic || w.Projectiles[boss.ID] == nil || w.Projectiles[friendly.ID] == nil || e.HP != 976-bonus(leg, 26) {
 						t.Fatal(e, len(w.Projectiles))
 					}
 				case p.PilgrimOil:
@@ -107,17 +107,17 @@ func TestCleric46AAllCards(t *testing.T) {
 					edge := dummyTarget(w, 81, 4, 3)
 					boss := dummyTarget(w, 82, 4, 1)
 					boss.Kind = p.Morgrave
-					cast(32-bonus(com, 5), 9, 0, 0)
+					cast(29-bonus(com, 5), 8, 0, 0)
 					advanceClericEffects(w, 15)
 					if e.HP != 1000 {
 						t.Fatal("early hit")
 					}
 					advanceClericEffects(w, 1)
-					if e.HP != 964-bonus(epic, 20) || e.State != "stunned" || (edge.HP < 1000) != rare || boss.HP != 964 || boss.State == "stunned" {
+					if e.HP != 940-bonus(epic, 20) || e.State != "stunned" || (edge.HP < 1000) != rare || boss.HP != 940 || boss.State == "stunned" {
 						t.Fatal(e, edge, boss)
 					}
 					advanceClericEffects(w, 20)
-					if e.HP != 964-bonus(epic, 20)-bonus(leg, 18) {
+					if e.HP != 940-bonus(epic, 20)-bonus(leg, 20) {
 						t.Fatal(e.HP)
 					}
 				case p.VotiveThread:
@@ -130,14 +130,14 @@ func TestCleric46AAllCards(t *testing.T) {
 					w.Players[5] = ally
 					dead := &Player{ID: 6, Dead: true, Position: ally.Position, Resources: p.Resources{MaxHP: 100}}
 					w.Players[6] = dead
-					cast(0, 12, 1, 0)
+					cast(0, 10, 1, 0)
 					advanceClericEffects(w, 20)
 					if e.HP != 1000 {
 						t.Fatal("early thread")
 					}
 					n := 3 + int(bonus(epic, 1))
 					advanceClericEffects(w, n*21-20)
-					if e.HP != 1000-float32(n)*(12+bonus(com, 3)) || far.HP != 1000 || ally.Resources.HP != 12+float32(n)*5+bonus(leg, 5) || (ally.RootedUntil == 0) != leg || dead.Resources.HP != 0 {
+					if e.HP != 1000-float32(n)*(14+bonus(com, 3)+bonus(rare, 8)) || far.HP != 1000 || ally.Resources.HP != 12+float32(n)*7+bonus(leg, 7) || (ally.RootedUntil == 0) != leg || dead.Resources.HP != 0 {
 						t.Fatal(e.HP, ally, dead)
 					}
 				case p.SeraphDescent:
@@ -146,22 +146,22 @@ func TestCleric46AAllCards(t *testing.T) {
 					center := dummyTarget(w, 82, 4, 0)
 					edge := dummyTarget(w, 83, 2.4, -5.1)
 					h.Position = p.Vec2{X: 3}
-					cast(0, 25, 0, 1)
+					cast(0, 24, 0, 1)
 					advanceClericEffects(w, 11)
 					if e.HP != 1000 {
 						t.Fatal("early wing")
 					}
 					advanceClericEffects(w, 1)
-					if e.HP != 970-bonus(com, 7) || right.HP != 1000 || (edge.HP < 1000) != rare {
+					if e.HP != 972-bonus(com, 7) || right.HP != 1000 || (edge.HP < 1000) != rare {
 						t.Fatal(e.HP, right.HP, edge.HP)
 					}
 					advanceClericEffects(w, 12)
-					if right.HP != e.HP {
+					if e.Position.Distance(point) > 1.2 || right.Position.Distance(point) > 1.2 || right.HP != e.HP {
 						t.Fatal("other wing")
 					}
 					before := center.HP
 					advanceClericEffects(w, 12)
-					if center.HP != before-46 || h.Resources.HP != 65+bonus(epic, 13) || absCleric46(e.HP-(970-bonus(com, 7)-bonus(leg, 46*.65))) > .01 {
+					if center.HP != before-62 || h.Resources.HP != 74+bonus(epic, 13) || absCleric46(e.HP-(972-bonus(com, 7)-62)) > .01 {
 						t.Fatal(center.HP, h.Resources.HP, e.HP)
 					}
 				}
@@ -173,6 +173,41 @@ func TestCleric46AAllCards(t *testing.T) {
 		}
 	}
 }
+func TestCleric46AOilFlash(t *testing.T) {
+	for _, trigger := range []string{"needle", "burn", "short ray"} {
+		t.Run(trigger, func(t *testing.T) {
+			w, h := newTestWorld(t, p.Cleric)
+			h.Position = p.Vec2{}
+			w.Dungeon.Props = nil
+			h.Skills[p.SlotQ], h.Skills[p.SlotE] = p.PilgrimOil, p.SunNeedle
+			point := p.Vec2{X: 5}
+			foe := dummyTarget(w, 80, 5, 1.4)
+			outside := dummyTarget(w, 81, 5, 2.4)
+			if trigger == "short ray" {
+				dummyTarget(w, 82, 1, 0)
+				dummyTarget(w, 83, 2, 0)
+			}
+			if trigger == "burn" {
+				foe.BurnRemaining = 2
+				foe.NextBurn = 120
+			}
+			for i, slot := range []p.AbilitySlot{p.SlotQ, p.SlotE} {
+				if err := w.ApplyAction(h.ID, p.Action{Kind: p.ActionAbility, Sequence: uint32(i + 1), Slot: slot, HasAim: true, AimPoint: point}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			advanceClericEffects(w, 20)
+			want := float32(968)
+			if trigger == "short ray" {
+				want = 1000
+			}
+			if foe.HP != want || outside.HP != 1000 || foe.SlowUntil <= w.Time || len(w.Areas) != 1 || w.Areas[0].Until != 3.5 {
+				t.Fatal("bad ignition, radius or lifetime", foe.HP, outside.HP, foe.SlowUntil, w.Areas)
+			}
+		})
+	}
+}
+
 func absCleric46(v float32) float32 {
 	if v < 0 {
 		return -v

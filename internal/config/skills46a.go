@@ -2,6 +2,14 @@ package config
 
 import "dungeonforge/internal/protocol"
 
+const (
+	PerfectParryTicks = 9
+	IronEchoTicks     = 9
+	HareSnareRadius   = 1.8
+	BellCoreRadius    = 1
+	TautThreadLength  = 5
+)
+
 // Expanded active skills own their definitions and upgrade modifiers. They
 // register in class-specific files; the old twelve stay in their original order.
 var expandedSkillStats = map[protocol.SkillID]func(Ability, protocol.Upgrades) Ability{}

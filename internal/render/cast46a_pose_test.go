@@ -20,13 +20,14 @@ func Test46ACastPoseCoverageAndInterruption(t *testing.T) {
 	for id, tr := range cast46Tracks {
 		h := p.PlayerState{ID: 1, Class: tr.class}
 		s := p.Snapshot{Tick: 120, SwarmTick: 120, Areas: []p.Area{{Owner: 1, Skill: id, CastTick: 120, Direction: p.Vec2{X: 1}, Until: 8}}}
-		if c := playerCast46(s, h); !instantCast46(id) && id != p.ChainGrasp && c.weight != 0 {
+		if c := playerCast46(s, h); !instantCast46(id) && id != p.ChainGrasp && id != p.ShieldBash && id != p.IronStep && c.weight != 0 {
 			t.Fatal(id, "popped on entry")
 		}
 		if c := playerCast46(s, h); instantCast46(id) && (c.weight < .85 || c.bow && c.bowTime < .5 || rl.Vector3Distance(c.k.weapon, tr.strike.weapon) > .01) {
 			t.Fatal(id, "delayed after server contact", c)
 		}
-		s.SwarmTick += float64(tr.span) * .48
+		s.Tick += uint64(tr.span * .48)
+		s.FrameOffset = (tr.span*.48 - float32(s.Tick-120)) / p.TickRate
 		c := playerCast46(s, h)
 		if c.weight < .95 || c.id != id || c.k.weapon.Y < .5 || c.k.free.Y < .5 {
 			t.Fatal(id, c)
@@ -34,7 +35,7 @@ func Test46ACastPoseCoverageAndInterruption(t *testing.T) {
 		if got := rl.Vector3Distance(tr.pickup.weapon, tr.strike.weapon) + rl.Vector3Distance(tr.pickup.free, tr.strike.free); got < .23 {
 			t.Fatal(id, "static cast")
 		}
-		s.SwarmTick += .125
+		s.FrameOffset += .125 / p.TickRate
 		if c.t == playerCast46(s, h).t {
 			t.Fatal("stepped instead of interpolating")
 		}
@@ -58,7 +59,8 @@ func Test46ACastPoseCoverageAndInterruption(t *testing.T) {
 			t.Fatal("wrong owner")
 		}
 		s.Areas[0].Owner = 1
-		s.SwarmTick = 120 + float64(tr.span) + .01
+		s.Tick = 120 + uint64(tr.span)
+		s.FrameOffset = 0
 		if playerCast46(s, h).weight != 0 {
 			t.Fatal("cast did not recover")
 		}
@@ -118,8 +120,19 @@ func Test46APlayerCastTrainingFrames(t *testing.T) {
 	}
 	r := New()
 	defer r.Close()
+	var ids []p.SkillID
+	for _, class := range []p.ClassID{p.Guardian, p.Ranger, p.Cleric} {
+		for _, id := range config.UpgradeableSkills[class] {
+			if _, ok := cast46Tracks[id]; ok {
+				ids = append(ids, id)
+			}
+		}
+	}
+	if len(ids) != len(cast46Tracks) {
+		t.Fatal("missing training casts", ids)
+	}
 	for mode := 0; mode < 2; mode++ {
-		for i, id := range []p.SkillID{p.Earthsplitter, p.Wallpin, p.RoyalFalcon, p.SeraphDescent} {
+		for i, id := range ids {
 			tr := cast46Tracks[id]
 			w, err := simulation.NewWorldWithLayout(15, dungeon.TrainingLayout(15))
 			if err != nil {
@@ -135,7 +148,9 @@ func Test46APlayerCastTrainingFrames(t *testing.T) {
 			}
 			h := w.Players[1]
 			h.Aim = p.Vec2{X: .64, Y: 1}.Normalize()
+			strafe := h.Aim.Perp()
 			at := h.Position.Add(h.Aim.Mul(5))
+			w.Enemies[91] = &simulation.Enemy{ID: 91, Kind: p.SkeletonWarrior, RoomID: h.RoomID, Position: at, Aim: h.Position, HP: 900, MaxHP: 900, Radius: .42, State: "stunned", StateLeft: 5}
 			w.Tick = 90
 			w.Time = 3
 			if err = w.ApplyAction(1, p.Action{Kind: p.ActionAbility, Sequence: 2, Epoch: epoch, Slot: p.SlotQ, HasAim: true, AimPoint: at}); err != nil {
@@ -157,12 +172,15 @@ func Test46APlayerCastTrainingFrames(t *testing.T) {
 					t.Fatal(id, "training snapshot lost cast", step, c, s.Areas)
 				}
 				r.UpdateCamera(s, 1, 1)
-				r.camera.Target = worldPosition(h.Position, 1.12)
+				r.camera.Target = worldPosition(h.Position.Add(c.offset), 1.12)
 				r.camera.Position = rl.Vector3Add(r.camera.Target, v3(2.7, 1.9, 4.0))
+				if id == p.IronStep {
+					r.camera.Position = rl.Vector3Add(r.camera.Target, v3(4, 2.4, -2.5))
+				}
 				r.camera.Fovy = 37
 				// Include the real mesh + shader path; witnesses at pickup, release,
 				// follow-through and rest supply an inspectable frame sequence.
-				if step == 0 || step == 2 || step == int(tr.span*tr.contact) || step == int(tr.span*.70) || step == int(tr.span) {
+				if step == 0 || step == 2 || step == int(.32*tr.span) || step == int(tr.span*tr.contact) || step == int(tr.span*.70) || step == int(tr.span) {
 					r.Draw(s, 1, at, nil, func() {
 						if dir != "" {
 							rl.DrawRenderBatchActive()
@@ -173,12 +191,26 @@ func Test46APlayerCastTrainingFrames(t *testing.T) {
 							}
 						}
 					}, "")
+					if active {
+						j, ok := r.effects.castSockets[h.ID]
+						if !ok || j.id != id || j.tick != c.tick || !(rl.Vector3Distance(j.palm, r.camera.Target) < 2 && rl.Vector3Distance(j.tip, r.camera.Target) < 3) {
+							t.Fatal("invalid cast attachment", id, mode, step, j)
+						}
+					}
 					if active && r.stylized != nil {
 						rig := r.stylized.actorPoses[1]
 						if rig == nil || rig.cast.id != id {
 							t.Fatal("canonical mesh did not receive cast", id)
 						}
 					}
+				}
+				// Turn mid-cast while strafing across the line of fire.
+				aim := at.Sub(h.Position).Normalize()
+				if step >= int(tr.span*.25) {
+					aim = strafe
+				}
+				if err := w.ApplyInput(h.ID, p.Input{Epoch: epoch, Sequence: uint32(step + 1), Move: strafe, Aim: aim}); err != nil {
+					t.Fatal(id, err)
 				}
 				w.Step(config.FixedDelta)
 			}

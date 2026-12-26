@@ -2,5 +2,6 @@
   "renderer": "3d",
   "debug": false,
   "assets": "assets/stylized",
-  "server": "127.0.0.1:7777"
+  "server": "127.0.0.1:7777",
+  "admin": 1
 }

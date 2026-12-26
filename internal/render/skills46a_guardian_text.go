@@ -15,12 +15,12 @@ func init() {
 		up       [4][2]string
 	}
 	list := []words{
-		{p.ShieldBash, "Удар щитом", "Таранит ближайшего врага перед Стражем и сбивает его атаку.", [4][2]string{{"-4 mana per ram.", "Таран щитом стоит на 4 маны меньше."}, {"+0.35 s stagger.", "Оглушение щитом длится на 0,35 с дольше."}, {"Shove staggered foes 1.6 m.", "Оттолкнуть оглушённых врагов на 1,6 м."}, {"Catch up to three foes with the shield.", "Кромка щита задевает до трёх врагов."}}},
-		{p.IronStep, "Стальной шаг", "Резко продвинуться по свободной полосе, рассекая врагов. Не даёт неуязвимости.", [4][2]string{{"-1.5 s between rushes.", "Перезарядка шага на 1,5 с короче."}, {"+1.2 m rush distance.", "Дальность шага больше на 1,2 м."}, {"A hit grants haste for 1.3 s.", "Попадание даёт ускорение на 1,3 с."}, {"A second cut at the finish deals 19 damage.", "На выходе из шага второй взмах наносит 19 урона."}}},
-		{p.Riposte, "Ответный выпад", "Принять один удар спереди, поглотить 70% урона и ответить выпадом.", [4][2]string{{"-1.5 s riposte cooldown.", "Перезарядка выпада на 1,5 с короче."}, {"+0.4 s parry window.", "Окно парирования дольше на 0,4 с."}, {"A successful parry restores 7 mana.", "Успешное парирование возвращает 7 маны."}, {"The counter reaches up to three foes.", "Ответный выпад задевает до трёх врагов."}}},
-		{p.ChainGrasp, "Цепной гарпун", "Цепляет врага по направлению прицела и подтягивает его. Боссы получают урон без перемещения.", [4][2]string{{"-5 mana to cast the hook.", "Бросок гарпуна стоит на 5 маны меньше."}, {"+2 m hook reach.", "Дальность цепи больше на 2 м."}, {"Pin the pulled foe for 0.85 s.", "Удержать притянутую цель на 0,85 с."}, {"A forked chain hooks two foes.", "Раздвоенная цепь цепляет двух врагов."}}},
-		{p.Earthsplitter, "Линия разлома", "Расколоть пол перед собой: каменные зубья по очереди бьют в точках выхода.", [4][2]string{{"+5 damage per stone tooth.", "Каждый каменный зуб наносит на 5 урона больше."}, {"One extra tooth extends the fault.", "Ещё один каменный зуб удлиняет разлом."}, {"Splinters slow struck foes for 1.4 s.", "Осколки замедляют задетых врагов на 1,4 с."}, {"A return wave strikes for 65% damage.", "Обратная волна наносит 65% урона."}}},
-		{p.LastBastion, "Последний штандарт", "Поставить штандарт, который тратит заряды, защищая героев рядом. Последний заряд поражает врагов.", [4][2]string{{"-10 mana to plant the standard.", "Установка штандарта стоит на 10 маны меньше."}, {"+1.2 m protection radius.", "Дальность защиты больше на 1,2 м."}, {"One additional guard charge.", "Штандарт получает ещё один заряд защиты."}, {"The final burst heals nearby heroes for 18 HP.", "Последний заряд восстанавливает героям рядом 18 ОЗ."}}},
+		{p.ShieldBash, "Удар щитом", "Сбейте замах щитом, чтобы нанести дополнительный урон.", [4][2]string{{"-4 mana per ram.", "Таран щитом стоит на 4 маны меньше."}, {"+0.35 s stagger.", "Оглушение щитом длится на 0,35 с дольше."}, {"Shove staggered foes 1.6 m.", "Оттолкнуть оглушённых врагов на 1,6 м."}, {"Catch up to three foes with the shield.", "Кромка щита задевает до трёх врагов."}}},
+		{p.IronStep, "Стальной шаг", "Рывок без неуязвимости. Через мгновение призрачный клинок повторяет разрез по тому же пути.", [4][2]string{{"-1.5 s between rushes.", "Перезарядка шага на 1,5 с короче."}, {"+1.2 m rush distance.", "Дальность шага больше на 1,2 м."}, {"A hit grants haste for 1.3 s.", "Попадание даёт ускорение на 1,3 с."}, {"A second cut at the finish deals 19 damage.", "На выходе из шага второй взмах наносит 19 урона."}}},
+		{p.Riposte, "Ответный выпад", "Парируйте удар спереди. В начале стойки блок полный, а ответ сильнее.", [4][2]string{{"-1.5 s riposte cooldown.", "Перезарядка выпада на 1,5 с короче."}, {"+0.4 s parry window.", "Окно парирования дольше на 0,4 с."}, {"A successful parry restores 7 mana.", "Успешное парирование возвращает 7 маны."}, {"The counter reaches up to three foes.", "Ответный выпад задевает до трёх врагов."}}},
+		{p.ChainGrasp, "Цепной гарпун", "Рывок цепи ранит сильнее после длинного притяжения. Неподвижные боссы получают добавочный урон сразу.", [4][2]string{{"-5 mana to cast the hook.", "Бросок гарпуна стоит на 5 маны меньше."}, {"+2 m hook reach.", "Дальность цепи больше на 2 м."}, {"Pin the pulled foe for 0.85 s.", "Удержать притянутую цель на 0,85 с."}, {"A forked chain hooks two foes.", "Раздвоенная цепь цепляет двух врагов."}}},
+		{p.Earthsplitter, "Линия разлома", "Последний каменный зуб бьёт сильнее. Повторные попадания одной волны наносят половину урона.", [4][2]string{{"+5 damage per stone tooth.", "Каждый каменный зуб наносит на 5 урона больше."}, {"One extra tooth extends the fault.", "Ещё один каменный зуб удлиняет разлом."}, {"Splinters slow struck foes for 1.4 s.", "Осколки замедляют задетых врагов на 1,4 с."}, {"A return wave strikes for 65% damage.", "Обратная волна наносит 65% урона."}}},
+		{p.LastBastion, "Последний штандарт", "Поставьте штандарт. Каждый блок ранит врагов в круге, последний заряд вызывает взрыв.", [4][2]string{{"-10 mana to plant the standard.", "Установка штандарта стоит на 10 маны меньше."}, {"+1.2 m protection radius.", "Дальность защиты больше на 1,2 м."}, {"One additional guard charge.", "Штандарт получает ещё один заряд защиты."}, {"The final burst heals nearby heroes for 18 HP.", "Последний заряд восстанавливает героям рядом 18 ОЗ."}}},
 	}
 	for i, k := range list {
 		id := k.id
@@ -39,17 +39,17 @@ func init() {
 		expandedDescriptions[id] = func(a config.Ability) string {
 			switch id {
 			case p.ShieldBash:
-				return fmt.Sprintf(altarText("%g damage; stagger %d foe(s) for %g s. Range %g m.", "Урон %g; оглушение до %d целей на %g с. Дальность %g м."), a.Damage, a.Count, a.Stun, a.Radius)
+				return fmt.Sprintf(altarText("Stun up to %d foes for %g s within %g m. %g damage, +%g during wind-up.", "Оглушает до %d целей на %g с в пределах %g м. Урон %g, при замахе врага ещё %g."), a.Count, a.Stun, a.Radius, a.Damage, a.BonusDamage)
 			case p.IronStep:
-				return fmt.Sprintf(altarText("Rush up to %g m; deal %g along the path. No invulnerability.", "Шаг до %g м; %g урона по пути. Без неуязвимости."), a.Radius, a.Damage)
+				return fmt.Sprintf(altarText("Rush %g m for %g damage. After 0.3 s the trail cuts for %g. No invulnerability.", "Рывок до %g м без неуязвимости. Урон %g, через 0,3 с по тому же пути ещё %g."), a.Radius, a.Damage, a.LastDamage)
 			case p.Riposte:
-				return fmt.Sprintf(altarText("Brace %g s. Block 70%% of one frontal hit; strike up to %d foe(s) for %g.", "Стойка %g с. Поглотить 70%% урона одного удара спереди; ответить по %d целям на %g."), a.Duration, a.Count, a.Damage)
+				return fmt.Sprintf(altarText("Block %g%% of one frontal hit for %g s. Counter %d foes for %g. First 0.3 s: full block, +%g.", "Блок %g%% одного удара спереди за %g с. Ответ по %d целям на %g. Первые 0,3 с блок полный, урон +%g."), a.DamagePercent, a.Duration, a.Count, a.Damage, a.BonusDamage)
 			case p.ChainGrasp:
-				return fmt.Sprintf(altarText("Hook up to %d foe(s) within %g m. %g damage; drag up to 4.5 m.", "Зацепить до %d целей в пределах %g м. Урон %g, притяжение до 4,5 м."), a.Count, a.Radius, a.Damage)
+				return fmt.Sprintf(altarText("Hook %d foes within %g m for %g. Pull up to 4.5 m. +%g after 2 m of drag or on anchored targets.", "До %d целей в пределах %g м, урон %g. Тянет до 4,5 м. За 2 м тяги или по боссу ещё %g."), a.Count, a.Radius, a.Damage, a.BonusDamage)
 			case p.Earthsplitter:
-				return fmt.Sprintf(altarText("%d advancing teeth, %g damage each within %g m of impact.", "%d каменных зуба по очереди: %g урона в пределах %g м от каждого."), a.Count, a.Damage, a.Radius)
+				return fmt.Sprintf(altarText("%d eruptions for %g each in %g m. Last outward hit +%g. Repeat hits halved per wave.", "Зубьев %d, урон %g в радиусе %g м. Дальний зуб +%g. Повторный удар той же волны вполсилы."), a.Count, a.Damage, a.Radius, a.BonusDamage)
 			default:
-				return fmt.Sprintf(altarText("For %g s, absorb %g per hit within %g m (%d charges). Final burst: %g damage.", "На %g с: поглощает %g урона за удар в пределах %g м (%d заряда). Разрушение: %g урона."), a.Duration, a.TemporaryHP, a.Radius, a.Count, a.Damage)
+				return fmt.Sprintf(altarText("%g s, %g m, %d charges. Each absorbs %g and pulses for %g damage. Final blast adds %g.", "На %g с в радиусе %g м. Зарядов %d, каждый поглощает %g и наносит %g. Последний добавляет %g."), a.Duration, a.Radius, a.Count, a.TemporaryHP, a.BonusDamage, a.Damage)
 			}
 		}
 	}

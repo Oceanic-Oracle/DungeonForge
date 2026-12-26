@@ -42,6 +42,7 @@ func TestRanger46aTrainingCastFrames(t *testing.T) {
 			stage string
 		}{
 			{p.HareTurn, 1, "countershot"}, {p.Flintskip, 1, "ricochet"}, {p.Wallpin, 1, "impact"},
+			{p.Flintskip, 6, "bounce"}, {p.Wallpin, 5, "burst"},
 			{p.QuarryBell, 10, "marked"}, {p.FletchingWind, 12, "curtain"},
 			{p.FletchingWind, 5, "caught"}, {p.RoyalFalcon, 7, "outbound"}, {p.RoyalFalcon, 19, "return"},
 		} {
@@ -140,7 +141,7 @@ func TestRanger46aTrainingCastFrames(t *testing.T) {
 			}
 			rl.UnloadImageColors(before)
 			rl.UnloadImageColors(after)
-			if changes < 30 {
+			if changes < 300 || len(r.skillLight.quads) == 0 {
 				t.Fatalf("%s / %s / %s: effect not visible (%d px)", tc.id, tc.stage, r.Mode(), changes)
 			}
 			t.Logf("%s / %s / %s: %d changed playfield pixels", tc.id, tc.stage, r.Mode(), changes)

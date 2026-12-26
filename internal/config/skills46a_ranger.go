@@ -7,12 +7,12 @@ func init() {
 		id p.SkillID
 		a  Ability
 	}{
-		{p.HareTurn, Ability{Name: "Hare's turn", Rarity: "Common", Effect: "Shoot ahead while springing back. This is not an invulnerable dash.", Mana: 16, Cooldown: 6, Damage: 19, Radius: 2.4}},
-		{p.Flintskip, Ability{Name: "Flintskip", Rarity: "Common", Effect: "A flint broadhead skips from its first target to a different nearby foe.", Mana: 21, Cooldown: 6, Damage: 24, SplashDamage: 15, Radius: 3.4, Count: 1}},
-		{p.Wallpin, Ability{Name: "Wallpin", Rarity: "Common", Effect: "Shove the first foe in the line of fire. Pin them if the shove is stopped by scenery.", Mana: 19, Cooldown: 7, Damage: 20, Radius: 1.55, RootDuration: 1.25}},
-		{p.QuarryBell, Ability{Name: "Quarry bell", Rarity: "Rare", Effect: "Hang a bell on an aimed enemy. The next damaging hit breaks it, harming the quarry and nearby foes.", Mana: 27, Cooldown: 10, Duration: 4, Damage: 32, SplashDamage: 12, Radius: 2.4}},
-		{p.FletchingWind, Ability{Name: "Fletching wind", Rarity: "Epic", Effect: "Weave a crosswind in front of you. It tears apart enemy arrows, nets, ordinary bolts and spirit orbs, not boss magic.", Mana: 34, Cooldown: 13, Radius: 2.65, Duration: 3.5, Count: 3}},
-		{p.RoyalFalcon, Ability{Name: "Royal falcon", Rarity: "Legendary", Effect: "Send a falcon through foes. When it turns, it aims back at your new position. Each wing pass can hit each foe once.", Mana: 60, Cooldown: 24, Radius: 9.5, Damage: 34, LastDamage: 30}},
+		{p.HareTurn, Ability{Name: "Hare's turn", Rarity: "Common", Effect: "Shoot and spring back, snaring nearby pursuers at takeoff. No invulnerability.", Mana: 15, Cooldown: 5, Damage: 30, Radius: 2.4, RootDuration: .85}},
+		{p.Flintskip, Ability{Name: "Flintskip", Rarity: "Common", Effect: "The flint heats up with every bounce, seeking a fresh target each time.", Mana: 22, Cooldown: 6, Damage: 30, SplashDamage: 18, BonusDamage: 7, Radius: 3.4, Count: 2}},
+		{p.Wallpin, Ability{Name: "Wallpin", Rarity: "Common", Effect: "Drive a foe into a wall to pin it and deal crushing damage.", Mana: 20, Cooldown: 5.5, Damage: 34, BonusDamage: 30, Radius: 1.55, RootDuration: 1.25}},
+		{p.QuarryBell, Ability{Name: "Quarry bell", Rarity: "Rare", Effect: "Mark an enemy. The bell echoes half the next wound as extra damage across the blast.", Mana: 25, Cooldown: 8, Duration: 4, Damage: 32, SplashDamage: 16, BonusDamage: 24, Radius: 2.4}},
+		{p.FletchingWind, Ability{Name: "Fletching wind", Rarity: "Epic", Effect: "Razor feathers cut and slow each enemy once. They intercept ordinary projectiles, including spirit orbs.", Mana: 30, Cooldown: 11, Radius: 2.65, Duration: 3.5, Count: 3, Damage: 32, SlowDuration: 1.6}},
+		{p.RoyalFalcon, Ability{Name: "Royal falcon", Rarity: "Legendary", Effect: "Reposition before the falcon turns. Catch the same enemy on both passes for a rending strike.", Mana: 52, Cooldown: 20, Radius: 9.5, Damage: 40, LastDamage: 32, BonusDamage: 30}},
 	}
 	for _, v := range specs {
 		id := v.id
@@ -80,7 +80,7 @@ func init() {
 					a.Count += 2
 				}
 				if a.Legendary {
-					a.Damage = 16
+					a.SplashDamage = 16
 				}
 			case p.RoyalFalcon:
 				if on("Common") {
