@@ -16,7 +16,7 @@ type roomSamples [meleeSounds][2][]float32
 
 func readRoomSamples() roomSamples {
 	var bank roomSamples
-	for _, kind := range []meleeSound{swingSound, metalSound, boneSound, thirdSound} {
+	for kind := meleeSound(0); kind < meleeSounds; kind++ {
 		for i := range bank[kind] {
 			b, _ := meleeFiles.ReadFile(fmt.Sprintf("audio/%s%d.wav", meleeNames[kind], i))
 			// TestMeleeSamples verifies the fixed PCM format of the embedded files.
@@ -75,6 +75,27 @@ func (e *roomEcho) feed(v float32) {
 	}
 }
 
+type roomReflections [4]roomEcho
+
+func newRoomReflections(delays [4]int) (r roomReflections) {
+	for i, n := range delays {
+		r[i].line = make([]float32, n)
+	}
+	return r
+}
+
+// Four unequal stone-wall reflections. The orthogonal feedback matrix
+// spreads a sound across the vault. High frequencies decay first.
+func (r *roomReflections) reflect(send, decay float32) (a, b, c, d float32) {
+	a, b = r[0].returnSample(), r[1].returnSample()
+	c, d = r[2].returnSample(), r[3].returnSample()
+	r[0].feed(.55*send + decay*(a+b+c+d))
+	r[1].feed(.35*send + decay*(a-b+c-d))
+	r[2].feed(-.45*send + decay*(a+b-c-d))
+	r[3].feed(.4*send + decay*(a-b-c+d))
+	return
+}
+
 type roomMix struct {
 	front   bool
 	bank    roomSamples
@@ -82,16 +103,14 @@ type roomMix struct {
 	air     [5]roomVoice
 	distant roomVoice
 	next    int
-	taps    [4]roomEcho
+	taps    roomReflections
 	low, dc float32
 	gain    float32
 }
 
 func newRoomMix(bank roomSamples, run uint64) *roomMix {
 	m := &roomMix{bank: bank, rng: rand.New(rand.NewPCG(run, 0x726f6f6d)), next: sampleRate * 4}
-	for i, n := range [...]int{997, 1361, 1801, 2281} {
-		m.taps[i].line = make([]float32, n)
-	}
+	m.taps = newRoomReflections([4]int{997, 1361, 1801, 2281})
 	for i := range m.air {
 		m.breath(i)
 		m.air[i].pos = float32(len(m.air[i].pcm)) * float32(i) / float32(len(m.air))
@@ -140,15 +159,7 @@ func (m *roomMix) block(left, right []float32, target float32) {
 		m.dc += .009 * (m.low - m.dc)
 		dry := m.low - m.dc
 		send := dry + m.distant.read()
-		// Four unequal stone-wall reflections. The orthogonal feedback
-		// matrix spreads a hit across the vault; highs decay first.
-		a, b := m.taps[0].returnSample(), m.taps[1].returnSample()
-		c, d := m.taps[2].returnSample(), m.taps[3].returnSample()
-		const decay = .467
-		m.taps[0].feed(.55*send + decay*(a+b+c+d))
-		m.taps[1].feed(.35*send + decay*(a-b+c-d))
-		m.taps[2].feed(-.45*send + decay*(a+b-c-d))
-		m.taps[3].feed(.4*send + decay*(a-b-c+d))
+		a, b, c, d := m.taps.reflect(send, .467)
 		m.gain += k * (target - m.gain)
 		const trim = 1.65
 		left[i] = trim * m.gain * (.45*dry + .54*a + .3*b)

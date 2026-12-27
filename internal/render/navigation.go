@@ -3,6 +3,7 @@ package render
 import (
 	"dungeonforge/internal/config"
 	p "dungeonforge/internal/protocol"
+	_ "embed"
 	"fmt"
 	rl "github.com/gen2brain/raylib-go/raylib"
 	"image/color"
@@ -57,31 +58,40 @@ func action(id string, x, y, w, h int32, label string, active, enabled bool) boo
 	return hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft)
 }
 
-// Heraldic busts share a helm and different crests, hoods and visors.
+//go:embed hero_portraits.png
+var heroPortraitPNG []byte
+
+// Square portraits are packed left to right at their native UI size.
+var heroPortraitIndex = map[p.ClassID]int{p.Guardian: 0, p.Ranger: 1, p.Cleric: 2}
+
 func heroEmblem(x, y int32, id p.ClassID) {
-	c := classColor(id)
-	rl.DrawCircle(x, y, 35, ink)
-	rl.DrawCircleLines(x, y, 35, uiBronze)
-	rl.DrawEllipse(x, y+17, 30, 12, c)
-	rl.DrawPoly(rl.Vector2{X: float32(x), Y: float32(y)}, 6, 24, 30, c)
-	rl.DrawEllipse(x, y+3, 15, 18, ink)
-	switch id {
-	case p.Guardian:
-		rl.DrawRectangle(x-18, y-13, 36, 12, uiBronze)
-		rl.DrawRectangle(x-3, y-22, 6, 40, gold)
-		for i := int32(-2); i <= 2; i++ {
-			rl.DrawRectangle(x+i*5-1, y+7, 3, 10, c)
+	index, ok := heroPortraitIndex[id]
+	if !ok {
+		return
+	}
+	if motion.portraits.ID == 0 {
+		img := rl.LoadImageFromMemory(".png", heroPortraitPNG, int32(len(heroPortraitPNG)))
+		if !rl.IsImageValid(img) {
+			return
 		}
-	case p.Ranger:
-		rl.DrawPoly(rl.Vector2{X: float32(x), Y: float32(y - 15)}, 4, 14, 0, c)
-		rl.DrawRectangle(x-14, y+6, 28, 10, c)
-	case p.Cleric:
-		rl.DrawRectangle(x-2, y-29, 4, 23, gold)
-		rl.DrawRectangle(x-10, y-21, 20, 4, gold)
+		motion.portraits = rl.LoadTextureFromImage(img)
+		rl.UnloadImage(img)
 	}
-	for _, dx := range []int32{-8, 8} {
-		rl.DrawRectangle(x+dx-3, y+1, 6, 2, gold)
+
+	// Echo the diamond dividers used by the menu headings.
+	fade := rl.Fade(uiBronze, 0)
+	rl.DrawRectangleGradientH(x-86, y, 50, 1, fade, uiBronze)
+	rl.DrawRectangleGradientH(x+36, y, 50, 1, uiBronze, fade)
+	for _, dx := range []int32{-45, 45} {
+		at := rl.Vector2{X: float32(x + dx), Y: float32(y)}
+		rl.DrawPoly(at, 4, 5, 0, gold)
+		rl.DrawPoly(at, 4, 3, 0, ink)
 	}
+
+	size := float32(motion.portraits.Height)
+	src := rl.Rectangle{X: float32(index) * size, Width: size, Height: size}
+	pos := rl.Vector2{X: float32(x) - size/2, Y: float32(y) - size/2}
+	rl.DrawTextureRec(motion.portraits, src, pos, rl.White)
 }
 
 func (m *Menu) ResetOverlay() {

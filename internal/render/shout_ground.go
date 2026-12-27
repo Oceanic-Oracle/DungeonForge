@@ -122,6 +122,10 @@ func (b *shoutRipplePlan) build(key shoutRippleKey, a p.Area, s p.Snapshot) {
 		if b.n >= len(b.tiles) {
 			return
 		}
+		tile.center = bounds.Project(tile.center)
+		for i := range tile.corners[:tile.n] {
+			tile.corners[i] = bounds.Project(tile.corners[i])
+		}
 		distance := tile.center.Distance(a.Center)
 		if distance > a.Radius-.035 {
 			return
@@ -180,9 +184,10 @@ func (b *shoutRipplePlan) build(key shoutRippleKey, a p.Area, s p.Snapshot) {
 			color = 0x463234
 		}
 	}
-	for y := max(bounds.Min.Y, float32(math.Floor(float64(a.Center.Y-a.Radius)))); y < min(bounds.Max.Y, a.Center.Y+a.Radius); y = float32(math.Floor(float64(y))) + 1 {
+	span := a.Radius + max(abs32(bounds.ShiftX), abs32(bounds.ShiftY))*.5
+	for y := max(bounds.Min.Y, float32(math.Floor(float64(a.Center.Y-span)))); y < min(bounds.Max.Y, a.Center.Y+span); y = float32(math.Floor(float64(y))) + 1 {
 		nextY := min(bounds.Max.Y, float32(math.Floor(float64(y)))+1)
-		for x := max(bounds.Min.X, float32(math.Floor(float64(a.Center.X-a.Radius)))); x < min(bounds.Max.X, a.Center.X+a.Radius); x = float32(math.Floor(float64(x))) + 1 {
+		for x := max(bounds.Min.X, float32(math.Floor(float64(a.Center.X-span)))); x < min(bounds.Max.X, a.Center.X+span); x = float32(math.Floor(float64(x))) + 1 {
 			nextX := min(bounds.Max.X, float32(math.Floor(float64(x)))+1)
 			if nextX-x < .09 || nextY-y < .09 {
 				continue

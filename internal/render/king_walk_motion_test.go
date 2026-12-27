@@ -74,7 +74,8 @@ func TestMorgraveWalkMotionPreview(t *testing.T) {
 				for _, enemy := range sample.Enemies {
 					if enemy.ID == k.ID {
 						r.camera.Target = worldPosition(enemy.Position, .9)
-						r.camera.Position = rl.Vector3Add(r.camera.Target, v3(6, 3.6, 3.8))
+						// Track from the sword side so the cape doesn't hide the point.
+						r.camera.Position = rl.Vector3Add(r.camera.Target, v3(-6, 3.6, 3.8))
 					}
 				}
 				r.Draw(sample, 1, h.Position, nil, func() {

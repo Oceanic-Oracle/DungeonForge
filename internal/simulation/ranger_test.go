@@ -62,6 +62,11 @@ func TestRangerCombinations(t *testing.T) {
 					checkValue(t, primary.HP, 950-bonus(1, 10))
 					checkValue(t, primary.SlowUntil, bonus(4, 2))
 					checkValue(t, edge.HP, 1000-bonus(8, 25))
+					hits := w.Snapshot().Areas
+					if len(hits) != 1 || hits[0].Skill != protocol.PowerShot || hits[0].Owner != p.ID ||
+						hits[0].Center != (protocol.Vec2{X: 3}) || hits[0].Direction.Distance(p.Aim) > .0001 || hits[0].Radius != bonus(8, 2.5) {
+						t.Fatal("wrong power shot contact", hits)
+					}
 					if far.HP != 1000 || edge.SlowUntil != 0 || p.LastTarget != primary.ID || primary.Position.X <= 3 || !p.EmpoweredArrow {
 						t.Fatal("impact")
 					}

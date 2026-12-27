@@ -121,7 +121,7 @@ func (d *Dungeon) validateGraph(public bool) error {
 		return fmt.Errorf("unreachable room or repeated corridor")
 	}
 	for i, r := range queue {
-		if !validRect(r.Bounds) || r.Combat() && (r.Bounds.Max.X-r.Bounds.Min.X < 4 || r.Bounds.Max.Y-r.Bounds.Min.Y < 4) {
+		if !validRect(r.Bounds) || r.Bounds.ShiftX != 0 || r.Bounds.ShiftY != 0 || r.Combat() && (r.Bounds.Max.X-r.Bounds.Min.X < 4 || r.Bounds.Max.Y-r.Bounds.Min.Y < 4) {
 			return fmt.Errorf("invalid room bounds %s", r.ID)
 		}
 		for _, q := range queue[:i] {
@@ -135,16 +135,16 @@ func (d *Dungeon) validateGraph(public bool) error {
 			return fmt.Errorf("invalid corridor")
 		}
 		c := d.Corridors[e.Corridor]
-		if !validRect(c) {
+		if !validRect(c) || !validRect(c.Envelope()) || c.ShiftX != 0 && c.ShiftY != 0 || c.Shear().Dot(c.Shear()) > 1 {
 			return fmt.Errorf("invalid corridor bounds")
 		}
 		for _, other := range ordered[:i] {
-			if touches(c, d.Corridors[other.Corridor]) {
+			if touches(c.Envelope(), d.Corridors[other.Corridor].Envelope()) {
 				return fmt.Errorf("crossing corridors")
 			}
 		}
 		for _, r := range queue {
-			if r.ID != e.From && r.ID != e.To && touches(c, r.Bounds) {
+			if r.ID != e.From && r.ID != e.To && touches(c.Envelope(), r.Bounds) {
 				return fmt.Errorf("unexpected opening")
 			}
 		}
@@ -166,6 +166,7 @@ func (d *Dungeon) validateGraph(public bool) error {
 				return fmt.Errorf("invalid door %q", end.id)
 			}
 			door.Inward = end.gate.Inward
+			door.PassageSlope = end.gate.PassageSlope
 			delete(owners, end.id)
 		}
 	}
@@ -193,7 +194,7 @@ func opening(b, c Rect) (Door, bool) {
 	var n protocol.Vec2
 	w := c.Max.X - c.Min.X
 	switch {
-	case c.Min.X >= b.Min.X && c.Max.X <= b.Max.X:
+	case c.ShiftY == 0 && (b.Max.Y == c.Min.Y || b.Min.Y == c.Max.Y):
 		if b.Max.Y == c.Min.Y {
 			p.Y = c.Min.Y
 			n.Y = -1
@@ -201,7 +202,7 @@ func opening(b, c Rect) (Door, bool) {
 			p.Y = c.Max.Y
 			n.Y = 1
 		}
-	case c.Min.Y >= b.Min.Y && c.Max.Y <= b.Max.Y:
+	case c.ShiftX == 0 && (b.Max.X == c.Min.X || b.Min.X == c.Max.X):
 		w = c.Max.Y - c.Min.Y
 		if b.Max.X == c.Min.X {
 			p.X = c.Min.X
@@ -211,7 +212,9 @@ func opening(b, c Rect) (Door, bool) {
 			n.X = 1
 		}
 	}
-	return Door{Position: p, Width: w, Inward: n}, n != (protocol.Vec2{})
+	p = c.Project(p)
+	side := n.Perp().Mul(w / 2)
+	return Door{Position: p, Width: w, Inward: n, PassageSlope: c.Shear()}, n != (protocol.Vec2{}) && b.Contains(p.Add(side)) && b.Contains(p.Sub(side))
 }
 
 // Neighbors orients each incident edge away from id.

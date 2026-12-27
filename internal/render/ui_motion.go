@@ -64,6 +64,7 @@ type uiMotion struct {
 	opacity            transition
 	drawn              bool
 	layer              rl.RenderTexture2D
+	portraits          rl.Texture2D
 }
 
 // Like the font and raylib input, this state belongs to the single window
@@ -119,6 +120,9 @@ func (m *Menu) BeginUIFrame(now time.Time, focused bool) {
 
 func CloseUI() {
 	seal.close()
+	if motion.portraits.ID != 0 {
+		rl.UnloadTexture(motion.portraits)
+	}
 	if motion.layer.ID != 0 {
 		rl.UnloadRenderTexture(motion.layer)
 	}

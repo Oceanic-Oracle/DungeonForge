@@ -13,9 +13,41 @@ const (
 	RoomCleared = "cleared"
 )
 
-type Rect struct{ Min, Max protocol.Vec2 }
+// Min and Max describe a straight floor before the lateral displacement
+// between its two ends. Only a passage may have one nonzero shift. Its
+// midpoint and threshold widths stay fixed under this shear.
+type Rect struct {
+	Min, Max protocol.Vec2
+	ShiftX   float32 `json:",omitempty"`
+	ShiftY   float32 `json:",omitempty"`
+}
+
+func (r Rect) Shear() protocol.Vec2 {
+	if r.ShiftX != 0 {
+		return protocol.Vec2{X: r.ShiftX / (r.Max.Y - r.Min.Y)}
+	}
+	if r.ShiftY != 0 {
+		return protocol.Vec2{Y: r.ShiftY / (r.Max.X - r.Min.X)}
+	}
+	return protocol.Vec2{}
+}
+
+func (r Rect) Project(p protocol.Vec2) protocol.Vec2 {
+	s, d := r.Shear(), p.Sub(r.Center())
+	return protocol.Vec2{X: p.X + s.X*d.Y, Y: p.Y + s.Y*d.X}
+}
+
+func (r Rect) Envelope() Rect {
+	d := protocol.Vec2{X: abs(r.ShiftX) * .5, Y: abs(r.ShiftY) * .5}
+	return Rect{Min: r.Min.Sub(d), Max: r.Max.Add(d)}
+}
 
 func (r Rect) Contains(p protocol.Vec2) bool {
+	if r.ShiftX != 0 {
+		p.X -= r.Shear().X * (p.Y - r.Center().Y)
+	} else if r.ShiftY != 0 {
+		p.Y -= r.Shear().Y * (p.X - r.Center().X)
+	}
 	return p.X >= r.Min.X && p.X <= r.Max.X && p.Y >= r.Min.Y && p.Y <= r.Max.Y
 }
 func (r Rect) Center() protocol.Vec2 {
@@ -45,6 +77,7 @@ type Room struct {
 
 type Door struct {
 	Inward       protocol.Vec2 `json:"-"`
+	PassageSlope protocol.Vec2 `json:"-"`
 	ID           string
 	Position     protocol.Vec2
 	Width        float32
@@ -257,6 +290,21 @@ func (d *Dungeon) Move(from, delta protocol.Vec2, radius float32) protocol.Vec2 
 
 func (d *Dungeon) LineClear(a, b protocol.Vec2) bool {
 	delta := b.Sub(a)
+	// Solid columns also stop ranged attacks. Test the segment itself,
+	// including grazing hits that fall between the floor samples.
+	for i := range d.Props {
+		prop := &d.Props[i]
+		if prop.Kind != Column {
+			continue
+		}
+		t := float32(0)
+		if lengthSq := delta.Dot(delta); lengthSq > 0 {
+			t = max(0, min(1, prop.Position.Sub(a).Dot(delta)/lengthSq))
+		}
+		if prop.Overlaps(a.Add(delta.Mul(t)), 0) {
+			return false
+		}
+	}
 	steps := int(math.Ceil(float64(delta.Length() / .12)))
 	if steps < 1 {
 		return !d.pointBlocked(a) && d.pointOnFloor(a)

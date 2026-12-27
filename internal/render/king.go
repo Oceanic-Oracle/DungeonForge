@@ -40,7 +40,7 @@ func kingProgress(s protocol.Snapshot) float32 {
 }
 
 // Reconstruct the short, physical blade ribbon during the actual strike,
-// never while raising/reversing the sword or returning it to the shoulder.
+// never while raising/reversing the sword or lowering it to the floor.
 // This analytical history also works on the first frame after reconnect
 // or a graphics-mode switch. The server holds position and heading during
 // this interval, so past sockets all use the same world transform.

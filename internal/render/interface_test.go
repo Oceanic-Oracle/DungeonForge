@@ -22,6 +22,7 @@ func TestInterfaceFrames(t *testing.T) {
 	rl.InitWindow(800, 540, "Interface")
 	defer rl.CloseWindow()
 	defer LoadUIFont()()
+	defer CloseUI()
 	defer SetLanguage("en")
 	for _, size := range [][2]int{{800, 540}, {1280, 720}} {
 		w, h := size[0], size[1]

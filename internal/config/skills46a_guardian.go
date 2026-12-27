@@ -2,6 +2,10 @@ package config
 
 import p "dungeonforge/internal/protocol"
 
+// EruptionDelay returns the offset in ticks of an Earthsplitter crest,
+// counting the return trip after the outward crests.
+func EruptionDelay(index int) uint64 { return uint64(4 + 5*index) }
+
 func init() {
 	type def struct {
 		id p.SkillID

@@ -108,7 +108,7 @@ func (l *Layout) addAltars(seed int64, attempt int) {
 			// arena. Both exits are ordinary battle gates; no special lock
 			// logic or inventory prerequisite is introduced.
 			arenaHalf := protocol.Vec2{X: 12, Y: 12}
-			arena := &Room{ID: "morgrave", Name: "Зал костей", Role: RoleMiniboss, State: RoomIdle, Bounds: Rect{s.pos.Sub(arenaHalf), s.pos.Add(arenaHalf)}, Spawns: []Spawn{{Kind: protocol.Morgrave, Position: s.pos}}}
+			arena := &Room{ID: "morgrave", Name: "Зал костей", Role: RoleMiniboss, State: RoomIdle, Bounds: Rect{Min: s.pos.Sub(arenaHalf), Max: s.pos.Add(arenaHalf)}, Spawns: []Spawn{{Kind: protocol.Morgrave, Position: s.pos}}}
 			l.Rooms = append(l.Rooms, arena)
 			l.link(s.guard, arena)
 			for _, corner := range []protocol.Vec2{{X: -10, Y: -10}, {X: 10, Y: 10}} {
@@ -117,7 +117,7 @@ func (l *Layout) addAltars(seed int64, attempt int) {
 			s.pos = s.pos.Add(s.pos.Sub(s.guard.Bounds.Center()))
 			s.guard = arena
 		}
-		r := &Room{ID: protocol.RoomID(fmt.Sprintf("altar%d", i+1)), Name: "Алтарь пробуждения", Role: RoleAltar, State: RoomCleared, Bounds: Rect{s.pos.Sub(half), s.pos.Add(half)}}
+		r := &Room{ID: protocol.RoomID(fmt.Sprintf("altar%d", i+1)), Name: "Алтарь пробуждения", Role: RoleAltar, State: RoomCleared, Bounds: Rect{Min: s.pos.Sub(half), Max: s.pos.Add(half)}}
 		l.Rooms = append(l.Rooms, r)
 		l.link(s.guard, r)
 	}

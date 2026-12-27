@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 52
+	Version       = 53 // v15 map geometry: sheared passages and solid columns
 	TickRate      = 30
 	SnapshotEvery = 2
 )

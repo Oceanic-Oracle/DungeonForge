@@ -7,18 +7,15 @@ import (
 )
 
 // The armored free fist loads slowly and snaps across the chest in the
-// last four authoritative ticks. The sword remains the right shoulder's
-// heavy burden: both its axis and anchor turn with the upper torso.
+// last four authoritative ticks. Lift the trailing point just clear
+// of the floor as the right arm counterbalances the punch.
 const kingBashLoad = 12. / 16
 const kingBashFollowTicks = 3
 
-func kingBashShoulder(p royalPose) royalPose {
-	rest := kingCarry(0, 0)
-	anchor := rest.along(.68)
-	rot := rl.MatrixRotateY(-(p.twist - rest.twist))
-	p = armKing(p, rl.Vector3Transform(rest.axis, rot), rl.Vector3Transform(rest.edge, rot))
-	p.grip = rl.Vector3Subtract(anchor, rl.Vector3Scale(p.axis, .68))
-	p.socket, p.free, p.bash = 1, 1, 1
+func kingBashSword(p royalPose) royalPose {
+	p.grip.Y += .16
+	p.grip.Z += .48*p.twist + .16
+	p.drag, p.bash = 0, 1
 	return p
 }
 func kingBashWindup() royalPose {
@@ -29,7 +26,7 @@ func kingBashWindup() royalPose {
 	p.knee = .018
 	p.bashHand = v3(1.02, 2.58, -.32)
 	p.bashPalm = rl.Vector3Normalize(v3(.15, .94, .18))
-	return kingBashShoulder(p)
+	return kingBashSword(p)
 }
 func kingBashImpact() royalPose {
 	p := kingCarry(0, 0)
@@ -40,7 +37,7 @@ func kingBashImpact() royalPose {
 	fist := config.KingBashFist()
 	p.bashHand = v3(fist.X/morgraveScale, 1.99, fist.Y/morgraveScale)
 	p.bashPalm = rl.Vector3Normalize(v3(.06, .13, -1))
-	return kingBashShoulder(p)
+	return kingBashSword(p)
 }
 func kingBashFollow() royalPose {
 	p := kingBashImpact()
@@ -50,7 +47,8 @@ func kingBashFollow() royalPose {
 	p.knee = .065
 	p.bashHand = v3(-.20, 1.72, 1.65)
 	p.bashPalm = rl.Vector3Normalize(v3(.09, .49, -.86))
-	return kingBashShoulder(p)
+	p.grip.Z -= .10
+	return p
 }
 func kingBashPose(start royalPose, t float32) royalPose {
 	wind := kingBashWindup()

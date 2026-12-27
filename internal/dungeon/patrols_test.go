@@ -9,7 +9,7 @@ import (
 )
 
 // Check the resulting campaign (not just the table), including retry/altar
-// selection and optional combat leaves. Preserve the precise v12 room costs.
+// selection and optional combat leaves. Only early heavy groups get a cap.
 func TestCampaignSpearPatrols(t *testing.T) {
 	var solo, mixed, pairs, ordinary, retries, fallbacks int
 	for seed := int64(1); seed <= 128; seed++ {
@@ -24,6 +24,7 @@ func TestCampaignSpearPatrols(t *testing.T) {
 		legacy := mazeBase(seed, g.Attempt, seed)
 		legacy.addAltars(seed, g.Attempt)
 		d := (*Dungeon)(&legacy)
+		depths := g.Layout.encounterDepths()
 		for _, room := range g.Layout.Rooms {
 			if room.Role != RoleCombat || len(room.Waves) > 0 {
 				continue
@@ -35,8 +36,12 @@ func TestCampaignSpearPatrols(t *testing.T) {
 				t.Fatal(err)
 			}
 			oldCost, err := old.InitialDanger()
-			if err != nil || oldCost.Score != newCost.Score {
-				t.Fatalf("seed %d room %s: v12 %v, v13 %v, err %v", seed, room.ID, oldCost, newCost, err)
+			want := oldCost.Score
+			if room.ID != "m01" && depths[room.ID] <= 2 && want >= 16 && !slices.ContainsFunc(old.Spawns, func(s Spawn) bool { return s.Trait != "" }) {
+				want = 16 + 2*btoi(old.Spawns[0].Elite)
+			}
+			if err != nil || want != newCost.Score {
+				t.Fatalf("seed %d room %s: want %d, got %v, err %v", seed, room.ID, want, newCost, err)
 			}
 			count := 0
 			for _, s := range room.Spawns {

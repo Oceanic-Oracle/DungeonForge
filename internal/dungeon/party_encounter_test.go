@@ -21,7 +21,11 @@ func TestPartyPlanKeepsV13Seeds(t *testing.T) {
 		{15, "2daecc9e95923e5a438420a7b31e5157bbbcd8ce25cab27084ca42ee880f98fe", "f228f3baa3cb24cc7912cb8de959d38b9c89aef0048b08271475e23045bc6483"},
 		{42, "7c270e2cebd1dbb84f4b07d5311e7b56bef050ebd4a2bf2b1fd922ceaa71b104", "2522421ce5e54756c307b60ad1c4fe4a0b1f40519623c22f572274add91977c6"},
 	} {
-		g, err := GenerateMaze(tc.seed)
+		g, err := generateMaze(tc.seed, func(seed int64, attempt int, cosmetic int64) Layout {
+			l := patrolLayout(seed, attempt, cosmetic)
+			l.placePartyEncounters(seed, attempt)
+			return l
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -105,14 +109,16 @@ func TestPartyEncounterBudgets(t *testing.T) {
 			case depth <= 7:
 				tier = 1
 			}
-			pct := [3][3]int{{100, 130, 160}, {100, 145, 180}, {100, 155, 200}}[tier]
+			pct := [3][3]int{{100, 130, 160}, {100, 145, 180}, {100, 155, 190}}[tier]
 			for n, scale := range pct {
 				expected := (scale*base.Score + 50) / 100
 				z, err := r.PartyDanger(n + 1)
-				if err != nil || z.Score != expected {
+				plan := r.PartySpawns(n + 1)
+				// Only a full trio formation can stop short of the target.
+				missing := expected - z.Score
+				if err != nil || missing != 0 && (n != 2 || len(plan) != 10 || missing < 0 || missing > 7) {
 					t.Fatal(seed, r.ID, n, z.Score, expected, err)
 				}
-				plan := r.PartySpawns(n + 1)
 				actorKinds := map[p.EnemyKind]int{}
 				for _, s := range plan {
 					actorKinds[s.Kind]++
@@ -143,7 +149,7 @@ func TestPartyEncounterBudgets(t *testing.T) {
 		}
 	}
 	t.Logf("%d ordinary post-opening rooms; aggregate threat=%v, actor counts=%v; max trio=%d; tier budgets=%v tier max trio=%v", rooms, totals, actors, maxTrio, tierTotals, tierPeaks)
-	if tierPeaks[0] > 9 || tierPeaks[1] > 10 || tierPeaks[2] > 12 {
+	if tierPeaks[0] > 9 || tierPeaks[1] > 10 || tierPeaks[2] > 10 {
 		t.Fatal("crowded reinforcement tier", tierPeaks)
 	}
 	for _, scores := range tierTotals {

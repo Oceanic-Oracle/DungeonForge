@@ -20,7 +20,7 @@ const morgraveScale float32 = .62
 type royalPose struct {
 	grip, axis, edge                                                            point3 // mesh +Y, and the sharpened mesh +X edge
 	twist, lean, knee, spread, beast, free, stride, socket, tired, flight, claw float32
-	bash                                                                        float32
+	drag, bash                                                                  float32
 	bashHand, bashPalm                                                          point3
 	cry                                                                         float32
 }
@@ -75,11 +75,20 @@ func blendKing(p, q royalPose, t float32) royalPose {
 		twist: mixKing(p.twist, q.twist, t), lean: mixKing(p.lean, q.lean, t),
 		knee: mixKing(p.knee, q.knee, t), spread: mixKing(p.spread, q.spread, t),
 		beast: mixKing(p.beast, q.beast, t), free: mixKing(p.free, q.free, t),
+		drag:   mixKing(p.drag, q.drag, t),
 		stride: mixKing(p.stride, q.stride, t), socket: mixKing(p.socket, q.socket, t), tired: mixKing(p.tired, q.tired, t), flight: mixKing(p.flight, q.flight, t), claw: mixKing(p.claw, q.claw, t), bash: mixKing(p.bash, q.bash, t), bashHand: fist, bashPalm: palm, cry: mixKing(p.cry, q.cry, t),
 	}
 }
 
 func kingCarry(beast, time float32) royalPose {
+	if beast == 0 {
+		// Right hand trails outside the hip. Solve the pitch for a rigid
+		// blade whose point rests on the floor, clear of the back foot.
+		grip := v3(-.94, 1.59, -.18)
+		x, y := float32(-.20), -grip.Y/kingBlade
+		axis := v3(x, y, -float32(math.Sqrt(float64(1-x*x-y*y))))
+		return armKing(royalPose{grip: grip, twist: -.045, lean: .035, free: 1, drag: 1}, axis, v3(-.54, -.8, .46))
+	}
 	axis := rl.Vector3Normalize(v3(-.07, .065+.15*beast, -1))
 	shoulder := v3(-.49, 2.985-1.16*beast, .01+1.00*beast)
 	// Broad face down on the pad, handle forward; this is also the
@@ -151,7 +160,7 @@ func swingSign(k *protocol.KingState) float32 {
 }
 
 // Keep the first three follow-through ticks exactly as the damaging
-// 44g blade, then ease the heavy weapon back to its shoulder. The age is
+// 44g blade, then ease the heavy weapon back to the floor. The age is
 // measured from the centre contact, not a particular recovery duration:
 // the longer second-cut recovery must not jump to a different guard.
 func kingSweepRecovery(side, age float32) royalPose {
@@ -381,10 +390,13 @@ func kingPose(s protocol.Snapshot) royalPose {
 		case protocol.KingHew:
 			lo := hewImpact()
 			u := min(float32(1), max(float32(0), (t-.09)/.91))
-			p := blendKing(lo, kingCarry(0, 0), u)
-			// Lift the impacted point clear before rolling the flat home.
-			p.grip.Y += .59 * kingSin(math.Pi*u) * kingSin(math.Pi*u)
-			return p
+			// Sweep the point around the outside of the right knee on
+			// the way back. A direct turn drives it through the floor.
+			side := armKing(royalPose{grip: v3(-1.05, 2.08, .36), lean: .22, free: 1}, v3(-1, -.28, 0), v3(0, -1, .35))
+			if u < .5 {
+				return blendKing(lo, side, 2*u)
+			}
+			return blendKing(side, kingCarry(0, 0), 2*u-1)
 		}
 	}
 	// The dash IS the attack. Never swing the blade across the torso or
@@ -604,9 +616,7 @@ func drawKing(g *PrimitiveGeometry, e protocol.EnemyState, s protocol.Snapshot, 
 	bob := (.048 + .047*p.beast) * kingCos(2*step) * walk
 	if march {
 		bob = -.035 * kingCos(2*step) * walk
-		if k.Action == protocol.Approach && p.socket > 0 {
-			// A quiet counterturn of the chest and free arm, with the
-			// resting blade moving as one with that same pauldron.
+		if k.Action == protocol.Approach && p.drag > 0 {
 			p = kingWalkSway(p, step, walk)
 		}
 	}
@@ -638,9 +648,6 @@ func drawKing(g *PrimitiveGeometry, e protocol.EnemyState, s protocol.Snapshot, 
 		anchor := rl.Vector3Add(joint(-.45, 1.06, 0), v3(-.045, .262, .015))
 		nominal := kingCarry(p.beast, 0).along(.68)
 		p.grip = rl.Vector3Add(p.grip, rl.Vector3Scale(rl.Vector3Subtract(anchor, nominal), p.socket))
-		if p.bash > 0 && p.socket >= .99999 {
-			p.grip = rl.Vector3Subtract(anchor, rl.Vector3Scale(p.axis, .68))
-		}
 	}
 	draw(sword, bladeMatrix(p.grip, p.axis, p.edge, 1, 1))
 	link := func(a, b point3, w float32) {

@@ -122,6 +122,9 @@ func (r *Renderer) drawChart(c view.Chart) {
 	for _, l := range c.Links {
 		m.drawRect(l, rgb(0x926b41), gold, 1)
 	}
+	for _, pos := range c.Columns {
+		rl.DrawCircleV(point(pos), max(1.5, .72*m.scale), dark)
+	}
 	for _, e := range c.Exits {
 		a, b := point(e.From), point(e.Tip)
 		line(a, b, e.Width*m.scale, uiBronze)

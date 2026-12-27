@@ -11,21 +11,45 @@ import (
 type cueID string
 
 const (
-	hoverCue   cueID = "menu-hover"
-	clickCue   cueID = "menu-click"
-	anvilCue   cueID = "forge"
-	bowCue     cueID = "bow"
-	boltCue    cueID = "bolt"
-	dashCue    cueID = "dodge"
-	hurtCue    cueID = "hurt"
-	armorCue   cueID = "block"
-	crushCue   cueID = "crush"
-	hostileCue cueID = "hostile"
+	hoverCue          cueID = "menu-hover"
+	clickCue          cueID = "menu-click"
+	anvilCue          cueID = "forge"
+	bowCue            cueID = "bow"
+	boltCue           cueID = "bolt"
+	dashCue           cueID = "dodge"
+	hurtCue           cueID = "hurt"
+	armorCue          cueID = "block"
+	crushCue          cueID = "crush"
+	scrapeCue         cueID = "morgrave-scrape"
+	kingRoarCue       cueID = "morgrave-roar"
+	kingRushCue       cueID = "morgrave-rush"
+	kingRushAltCue    cueID = "morgrave-rush-alt"
+	hostileCue        cueID = "hostile"
+	bowAltCue         cueID = "bow-alt"
+	boltAltCue        cueID = "bolt-alt"
+	dashAltCue        cueID = "dodge-alt"
+	hurtAltCue        cueID = "hurt-alt"
+	hostileAltCue     cueID = "hostile-alt"
+	rainImpactCue     cueID = "rain-impact"
+	rainScatterCue    cueID = "rain-scatter"
+	rainRushCue       cueID = "rain-rush"
+	rainFinalCue      cueID = "rain-final"
+	stoneImpactCue    cueID = "stone-impact"
+	stoneCrackCue     cueID = "stone-crack"
+	sanctuaryPulseCue cueID = "sanctuary-pulse"
+	fireImpactCue     cueID = "fire-impact"
+	threadPulseCue    cueID = "thread-pulse"
+	bellImpactCue     cueID = "bell-impact"
+	wingBeatCue       cueID = "wing-beat"
+	seraphImpactCue   cueID = "seraph-impact"
 )
 
 // These are the same embedded recordings used by the Guardian. Pitch,
 // attack, resonances and reflections are baked once when audio is enabled.
 func effectPCM(id cueID, bank roomSamples) []float32 {
+	if id == kingRoarCue {
+		return kingRoarPCM(bank)
+	}
 	out := make([]float32, 2*sampleRate)
 	end := 0
 	layer := func(kind meleeSound, variant int, ms int, rate, level float32) {
@@ -77,6 +101,41 @@ func effectPCM(id cueID, bank roomSamples) []float32 {
 		ring(ms, hz*4.38, 0, .085, .043)
 	}
 	switch id {
+	case kingRushCue, kingRushAltCue:
+		variant, rate := 0, float32(.86)
+		if id == kingRushAltCue {
+			variant, rate = 1, .72
+		}
+		// The cloak leads. Keep the plate shift behind it so a pass
+		// without contact doesn't sound like a successful hit.
+		layer(guardianHeavyAirSound, variant, 0, rate, .95)
+		layer(guardianAirSound, 1-variant, 35, 1.33*rate, .48)
+		layer(metalSound, variant, 37, .98*rate, .115)
+		layer(thirdSound, variant, 0, 1.10, .14)
+		ring(6, 69, 82, .058, .097)
+	case scrapeCue:
+		// Rough stone excites the blade continuously. A few harder
+		// catches leave short, inharmonic steel resonances over the grit.
+		seed := faultSeed(0xc012db97)
+		var grain, low, pressure float32
+		for i := range out {
+			noise := 2*seed.next() - 1
+			grain += .58 * (noise - grain)
+			low += .07 * (grain - low)
+			if i%120 == 0 {
+				pressure = .28 + .72*seed.next()
+			}
+			t := float32(i) / sampleRate
+			load := (.79 + .18*kingSin(22*t) + .13*kingSin(46*t)) * min(1, t*80)
+			out[i] = load * pressure * (.42*(grain-low) + .86*low)
+		}
+		end = len(out)
+		for ms := 12; ms < 1950; ms += 38 + int(145*seed.next()) {
+			hz := 730 + 95*float64(seed.next())
+			ring(ms, hz, -49, .056, .092)
+			ring(ms, hz*2.71, 79, .034, .075)
+			ring(ms, hz*4.29, -142, .015, .048)
+		}
 	case hoverCue:
 		layer(boneSound, 0, 0, 2.45, .087)
 		ring(8, 820, 0, .012, .04)
@@ -97,16 +156,49 @@ func effectPCM(id cueID, bank roomSamples) []float32 {
 		layer(metalSound, 1, 235, 1.41, .19)
 	case bowCue:
 		arrow(0, 1)
+	case bowAltCue:
+		layer(boneSound, 1, 0, 1.57, .3)
+		ring(6, 179, 84, .047, .21)
+		ring(12, 395, 96, .029, .08)
+		layer(swingSound, 0, 18, 1.26, 2.5)
 	case boltCue:
 		gust(0, 1.45)
 		spark(12, 665)
-	case dashCue:
-		gust(0, .65)
-		gust(50, 1.45)
+	case boltAltCue:
+		layer(swingSound, 0, 0, 1.24, 2.2)
+		spark(4, 718)
+		ring(37, 344, 195, .066, .091)
+	case dashCue, dashAltCue:
+		// One rush of air follows the dodge. Drop the pitch quickly as the
+		// hero passes, then let the last of the air trail off behind them.
+		v := roomVoice{pcm: bank[swingSound][0], level: 11.4}
+		tailRate, bend := float32(.37), float32(.75)
+		if id == dashAltCue {
+			v = roomVoice{pcm: bank[swingSound][1], level: 8.3}
+			tailRate, bend = .28, .90
+		}
+		end = 270 * sampleRate / 1000
+		var air, body, rumble float32
+		for i := range end {
+			t := float32(i) / float32(end-1)
+			v.rate = tailRate + bend*(1-t)*(1-t)*(1-t)
+			// Two low-pass stages soften the blade hiss. Remove the low
+			// rumble that would otherwise build up as playback slows.
+			air += .20 * (v.read() - air)
+			body += .20 * (air - body)
+			rumble += .035 * (body - rumble)
+			attack := min(1, float32(i)/(40*sampleRate/1000))
+			fade := 1 - t*t
+			out[i] = (body - rumble) * attack * fade * fade
+		}
 	case hurtCue:
 		layer(fleshSound, 0, 0, .86, .72)
 		layer(boneSound, 1, 9, .83, .17)
 		ring(0, 103, 75, .074, .21)
+	case hurtAltCue:
+		layer(fleshSound, 1, 0, 1.06, .78)
+		layer(boneSound, 0, 17, 1.12, .15)
+		ring(7, 91, 87, .081, .19)
 	case armorCue:
 		steel(0, 1.24)
 		ring(12, 340, -210, .14, .12)
@@ -116,6 +208,61 @@ func effectPCM(id cueID, bank roomSamples) []float32 {
 	case hostileCue:
 		gust(0, 1.19)
 		ring(18, 226, 563, .08, .105)
+	case hostileAltCue:
+		layer(swingSound, 0, 0, .96, 2.6)
+		ring(9, 183, 726, .074, .11)
+	case rainImpactCue, rainScatterCue, rainRushCue, rainFinalCue:
+		// Different clusters of shafts striking the ground. Keep the
+		// bowstring at the caster, and the short falling hiss at the target.
+		offsets := []int{0, 14, 33, 72, 94}
+		switch id {
+		case rainScatterCue:
+			offsets = []int{0, 23, 51, 61, 108, 132}
+		case rainRushCue:
+			offsets = []int{0, 8, 24, 39, 68, 87, 105}
+		case rainFinalCue:
+			offsets = []int{0, 11, 19, 34, 49, 78, 91, 117, 153}
+			layer(thirdSound, 0, 12, 1.14, .53)
+			ring(26, 74, 88, .082, .19)
+		}
+		layer(swingSound, len(offsets)%2, 0, 1.64, 2.3)
+		for i, ms := range offsets {
+			rate := 1.12 + .095*float32((ms+3*i+len(offsets))%8)
+			layer(boneSound, i%2, ms, rate, .29)
+			layer(fleshSound, (i+1)%2, ms, rate*1.16, .21)
+			ring(ms+9, 117*float64(rate), 71, .032, .105)
+		}
+	case stoneImpactCue, stoneCrackCue:
+		v := 0
+		if id == stoneCrackCue {
+			v = 1
+		}
+		layer(thirdSound, v, 0, 1.42, .61)
+		layer(boneSound, 1-v, 13, .94, .36)
+		ring(4, 65, 81, .049, .18)
+	case sanctuaryPulseCue:
+		layer(swingSound, 0, 0, .88, 1.5)
+		ring(10, 405, -14, .16, .113)
+		ring(45, 815, -38, .11, .047)
+	case fireImpactCue:
+		layer(thirdSound, 0, 0, 1.28, .54)
+		gust(14, .73)
+		ring(7, 114, 364, .069, .14)
+	case threadPulseCue:
+		ring(0, 531, 76, .097, .14)
+		ring(24, 1075, -63, .064, .052)
+		layer(swingSound, 0, 0, 1.22, 1.2)
+	case bellImpactCue:
+		layer(metalSound, 1, 0, .95, .38)
+		bell(8, 263)
+		ring(14, 269, 0, .26, .08)
+	case wingBeatCue:
+		gust(0, 1.14)
+		layer(swingSound, 0, 35, .9, 2)
+		ring(27, 482, -214, .09, .084)
+	case seraphImpactCue:
+		thud(0, .92)
+		spark(30, 920)
 	default:
 		switch p.SkillID(id) {
 		case p.Cleave:
@@ -149,8 +296,6 @@ func effectPCM(id cueID, bank roomSamples) []float32 {
 			thud(229, 1.12)
 		case p.Earthsplitter:
 			thud(0, .82)
-			layer(boneSound, 1, 95, .5, .5)
-			thud(167, .62)
 		case p.LastBastion:
 			steel(0, .67)
 			thud(55, .77)
@@ -217,18 +362,13 @@ func effectPCM(id cueID, bank roomSamples) []float32 {
 			layer(fleshSound, 1, 60, 1.22, .33)
 			spark(125, 712)
 		case p.JudgmentBell:
-			thud(0, .83)
-			bell(28, 263)
-			bell(46, 269)
+			gust(0, .76)
+			ring(34, 526, -24, .16, .083)
 		case p.VotiveThread:
 			spark(0, 531)
-			spark(108, 549)
-			spark(204, 512)
 		case p.SeraphDescent:
 			gust(0, .4)
 			bell(43, 472)
-			thud(143, .92)
-			spark(171, 920)
 		default:
 			return nil
 		}

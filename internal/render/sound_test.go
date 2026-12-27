@@ -9,6 +9,29 @@ import (
 	p "dungeonforge/internal/protocol"
 )
 
+func TestSoundDash(t *testing.T) {
+	bank := readRoomSamples()
+	for _, id := range []cueID{dashCue, dashAltCue} {
+		pcm := effectPCM(id, bank)
+		var total, tail, delta float64
+		for i, v := range pcm {
+			total += float64(v * v)
+			// Only the soft tail should remain after the hero straightens.
+			if i >= 210*sampleRate/1000 {
+				tail += float64(v * v)
+			}
+			if i > 0 {
+				d := float64(v - pcm[i-1])
+				delta += d * d
+			}
+		}
+		// Adjacent sample differences emphasize the hiss of a dry swing.
+		if total < 1 || tail > .05*total || delta > .12*total {
+			t.Errorf("%s energy %.2f, tail %.2f, difference energy %.2f", id, total, tail, delta)
+		}
+	}
+}
+
 func TestSoundSkills(t *testing.T) {
 	bank := readRoomSamples()
 	for _, class := range []p.ClassID{p.Guardian, p.Ranger, p.Cleric} {

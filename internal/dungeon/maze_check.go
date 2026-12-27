@@ -101,25 +101,31 @@ func CheckMaze(l Layout) (MazeStats, error) {
 		r := queue[i]
 		if r.Role == RoleCombat && len(r.Waves) == 0 {
 			danger, err := r.InitialDanger()
-			w, a, c := 0, 0, 0
+			a, c, spears, spirits, ghouls := 0, 0, 0, 0, 0
 			for _, spawn := range r.Spawns {
+				if (spawn.Elite || spawn.Trait != "") && spawn.Kind != W && spawn.Kind != A && spawn.Kind != C {
+					return s, fmt.Errorf("invalid maze modifier %s", r.ID)
+				}
 				switch spawn.Kind {
-				case W:
-					w++
+				case W, rat, skull:
 				case A:
 					a++
 				case C:
 					c++
-				case rat, skull, protocol.Ghoul, protocol.Spirit, protocol.Spearman:
-					if spawn.Elite || spawn.Trait != "" {
-						return s, fmt.Errorf("invalid maze group %s", r.ID)
-					}
+				case spear:
+					spears++
+				case protocol.Spirit:
+					spirits++
+				case protocol.Ghoul:
+					ghouls++
 				default:
 					return s, fmt.Errorf("invalid maze group %s", r.ID)
 				}
 			}
-			soloScout := len(r.Spawns) == 1 && r.Spawns[0].Kind == spear
-			if err != nil || len(r.Spawns) > len(slots) || (len(r.Spawns) < 2 && !soloScout) || (w+a+c > 0 && (w < 2 || a < 1 || danger.Band != High || w+a+c != len(r.Spawns))) {
+			soloScout := len(r.Spawns) == 1 && (spears == 1 || a == 1 || r.Spawns[0].Kind == W)
+			pair := len(r.Spawns) == 2 && spears == 2
+			if err != nil || danger.Score == 0 || len(r.Spawns) > len(slots) || (len(r.Spawns) < 2 && !soloScout) ||
+				c > 1 || a > 2 || ghouls > 2 || (spears+spirits > 1 && !pair) {
 				return s, fmt.Errorf("invalid maze group %s", r.ID)
 			}
 		}

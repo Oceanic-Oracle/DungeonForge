@@ -115,8 +115,8 @@ func TestKingCarryAndFollowThrough(t *testing.T) {
 	k := &protocol.KingState{Action: protocol.Approach, Start: 60, End: 105, Phase: 1}
 	for i := 0; i <= 90; i++ {
 		p := kingPose(protocol.Snapshot{King: k, Tick: 60 + uint64(i/2), FrameOffset: float32(i%2) / 60})
-		if shoulder := p.along(.68); shoulder.Y < 2.95 || shoulder.Y > 3.1 || shoulder.X >= 0 || p.axis.Z > -.75 || p.free != 1 {
-			t.Fatal("lost shoulder carry", i, p)
+		if tip := p.along(kingBlade); math.Abs(float64(tip.Y)) > .00001 || tip.Z > -2 || tip.X > -1 || p.grip.X >= 0 || p.grip.Y > 1.8 || p.free != 1 || p.socket != 0 {
+			t.Fatal("lost one-handed floor contact", i, p)
 		}
 	}
 	k.Action, k.Start, k.End = protocol.Sweep, 105, 105+config.KingSweepTicks
@@ -134,7 +134,7 @@ func TestKingCarryAndFollowThrough(t *testing.T) {
 func TestKingTripodAndTransformation(t *testing.T) {
 	standing := kingCarry(0, 0)
 	running := kingCarry(1, 0)
-	if running.lean < .8 || running.along(.68).Y > standing.along(.68).Y-1 || running.free != 1 {
+	if running.lean < .8 || running.along(.68).Y < 1.8 || running.socket != 1 || running.free != 1 || standing.drag != 1 {
 		t.Fatal("stances indistinguishable", standing, running)
 	}
 	for _, phase := range []float32{0, .10, .36, .53} {
@@ -331,7 +331,7 @@ func TestKingBladeClearance(t *testing.T) {
 			contact := uint64(30 + config.KingSweepTicks)
 			check("sweep follow and settle", protocol.KingState{Start: contact, End: contact + duration, Contact: contact, Action: protocol.Recover, LastAction: protocol.Sweep, Phase: 1, SwingSide: side})
 		}
-		check("reshoulder", protocol.KingState{Start: 30 + config.KingSweepTicks + config.KingRecovery, End: 86, Action: protocol.Approach, Phase: 1, LastAction: protocol.Sweep, Contact: 30 + config.KingSweepTicks, SwingSide: side})
+		check("lower blade", protocol.KingState{Start: 30 + config.KingSweepTicks + config.KingRecovery, End: 86, Action: protocol.Approach, Phase: 1, LastAction: protocol.Sweep, Contact: 30 + config.KingSweepTicks, SwingSide: side})
 	}
 	check("boss bash", protocol.KingState{Start: 30, End: 30 + config.KingBashTicks, Phase: 1, Action: protocol.KingBash})
 	check("bash settle", protocol.KingState{Start: 30 + config.KingBashTicks, End: 30 + config.KingBashTicks + config.KingBashRecovery, Contact: 30 + config.KingBashTicks, Phase: 1, Action: protocol.Recover, LastAction: protocol.KingBash})

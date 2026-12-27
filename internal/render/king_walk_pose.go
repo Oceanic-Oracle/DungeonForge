@@ -88,15 +88,16 @@ func kingWalkKnee(hip, foot point3) point3 {
 	return rl.Vector3Add(hip, rl.Vector3Add(rl.Vector3Scale(axis, along), rl.Vector3Scale(bend, r)))
 }
 
-// The sword shares the small counter-turn of the carrying shoulder.
+// Pivot the sword around the dragging point. The wrist follows the
+// stride without bouncing the tip above or below the floor.
 func kingWalkSway(p royalPose, step, weight float32) royalPose {
-	w := weight * p.socket
+	w := weight * p.drag
 	sway := .075 * kingCos(step) * w
 	p.twist += sway
 	p.lean += .055 * w
-	anchor := p.along(.68)
-	turn := rl.MatrixRotateY(-sway)
+	anchor := p.along(kingBlade)
+	turn := rl.MatrixMultiply(rl.MatrixRotateX(.022*kingCos(2*step)*w), rl.MatrixRotateY(-.38*sway))
 	p = armKing(p, rl.Vector3Transform(p.axis, turn), rl.Vector3Transform(p.edge, turn))
-	p.grip = rl.Vector3Subtract(anchor, rl.Vector3Scale(p.axis, .68))
+	p.grip = rl.Vector3Subtract(anchor, rl.Vector3Scale(p.axis, kingBlade))
 	return p
 }

@@ -27,8 +27,8 @@ func (a floorAxes) unproject(delta rl.Vector2, scale float32) protocol.Vec2 {
 // Counterclockwise winding in screen space for raylib's triangle rasterizer.
 func (m mapProjection) corners(b dungeon.Rect) [4]rl.Vector2 {
 	return [4]rl.Vector2{
-		m.point(b.Min), m.point(protocol.Vec2{X: b.Min.X, Y: b.Max.Y}),
-		m.point(b.Max), m.point(protocol.Vec2{X: b.Max.X, Y: b.Min.Y}),
+		m.point(b.Project(b.Min)), m.point(b.Project(protocol.Vec2{X: b.Min.X, Y: b.Max.Y})),
+		m.point(b.Project(b.Max)), m.point(b.Project(protocol.Vec2{X: b.Max.X, Y: b.Min.Y})),
 	}
 }
 

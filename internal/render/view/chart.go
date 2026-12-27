@@ -9,6 +9,7 @@ import (
 // references back to the full layout cross the drawing boundary.
 type Chart struct {
 	Chests  []protocol.Vec2
+	Columns []protocol.Vec2
 	Altars  []protocol.Vec2
 	Bosses  []ChartBoss
 	Rooms   []ChartRoom
@@ -91,6 +92,11 @@ func Discover(d *dungeon.Dungeon, s protocol.Snapshot, local protocol.EntityID) 
 			} else if e.From < e.To {
 				c.Links = append(c.Links, d.Corridors[e.Corridor])
 			}
+		}
+	}
+	for _, prop := range d.Props {
+		if prop.Kind == dungeon.Column && seen[d.FindRoom(prop.Position)] {
+			c.Columns = append(c.Columns, prop.Position)
 		}
 	}
 	for _, f := range d.Fountains {

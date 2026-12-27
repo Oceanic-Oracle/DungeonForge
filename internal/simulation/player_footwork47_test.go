@@ -260,7 +260,7 @@ func TestRangerWithdrawPreservesMovingBasic(t *testing.T) {
 }
 
 func TestGuardianCountercutSoloTimingAndPartyLock(t *testing.T) {
-	for _, name := range []string{"fresh", "small", "replaced", "late", "miss", "healed", "partial", "absorb", "cooldown", "multitarget", "coop", "disconnected", "fixture"} {
+	for _, name := range []string{"fresh", "small", "replaced", "extended", "capped", "late", "miss", "healed", "partial", "absorb", "cooldown", "multitarget", "coop", "disconnected", "fixture"} {
 		t.Run(name, func(t *testing.T) {
 			size := 1
 			if name == "coop" || name == "disconnected" {
@@ -303,16 +303,18 @@ func TestGuardianCountercutSoloTimingAndPartyLock(t *testing.T) {
 			}
 			aim := p.Vec2{X: 1}
 			before := h.Resources.HP
-			raw, want := float32(20), float32(6)
+			raw, want := float32(20), float32(8)
 			switch name {
 			case "small":
-				raw, want = 8, 2.8
+				raw, want = 8, 3.2
+			case "capped":
+				raw = 35
 			case "late", "coop", "disconnected", "miss", "absorb", "healed", "fixture":
 				want = 0
 			case "partial":
 				want = 2
 			case "replaced":
-				want = .7
+				want = .8
 			}
 			if name == "absorb" {
 				h.AvatarUntil, h.TemporaryHP = 20, 50
@@ -323,7 +325,10 @@ func TestGuardianCountercutSoloTimingAndPartyLock(t *testing.T) {
 				w.damagePlayer(h, 2)
 			}
 			if name == "late" {
-				swarmSteps(w, 31)
+				swarmSteps(w, 37)
+			}
+			if name == "extended" {
+				swarmSteps(w, 26)
 			}
 			if name == "miss" {
 				aim.X = -1
@@ -356,7 +361,7 @@ func TestGuardianCountercutSoloTimingAndPartyLock(t *testing.T) {
 				footInput(t, w, h, p.Vec2{}, aim)
 				footAction(t, w, h, p.ActionAttack)
 				swarmSteps(w, 13)
-				checkValue(t, h.Resources.HP, left+6)
+				checkValue(t, h.Resources.HP, left+8)
 			}
 		})
 	}

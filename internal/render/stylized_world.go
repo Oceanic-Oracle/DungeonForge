@@ -17,13 +17,16 @@ var (
 )
 
 type cryptWorld struct {
-	floors                                                 map[dungeon.Rect]rl.Mesh
-	plainFloors                                            map[dungeon.Rect]bool
-	wall, fire, standard, tomb, debris, font, cage, throne rl.Mesh
+	floors                                                         map[dungeon.Rect]rl.Mesh
+	plainFloors                                                    map[dungeon.Rect]bool
+	wall, fire, standard, tomb, debris, font, cage, throne, column rl.Mesh
 }
 
 func makeCryptWorld(d *dungeon.Dungeon) cryptWorld {
 	w := cryptWorld{floors: make(map[dungeon.Rect]rl.Mesh), wall: arcade(), fire: brazier(), standard: burialStandard(), tomb: tomb(), debris: debris(), font: cryptFont(), cage: cage(), throne: throne()}
+	var stone sculpture
+	pillar(&stone, 0, 0)
+	w.column = stone.upload()
 	w.replaceFloors(d)
 	return w
 }
@@ -39,14 +42,14 @@ func (w *cryptWorld) replaceFloors(d *dungeon.Dungeon) {
 		w.plainFloors[r.Bounds] = plain
 	}
 	for _, c := range d.Corridors {
-		w.floors[c] = paving(c, 0, true)
+		w.floors[c] = paving(c, 0, c.ShiftX == 0 && c.ShiftY == 0)
 	}
 }
 func (w cryptWorld) close() {
 	for _, m := range w.floors {
 		releaseSculpture(m)
 	}
-	for _, m := range []rl.Mesh{w.wall, w.fire, w.standard, w.tomb, w.debris, w.font, w.cage, w.throne} {
+	for _, m := range []rl.Mesh{w.wall, w.fire, w.standard, w.tomb, w.debris, w.font, w.cage, w.throne, w.column} {
 		releaseSculpture(m)
 	}
 }
@@ -111,6 +114,9 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 		}
 		s.contact(worldPosition(p.Position, 0), p.Half.X*1.35+p.Radius+.39, p.Half.Y*1.35+p.Radius+.39, p.Yaw, 206)
 		switch p.Kind {
+		case dungeon.Column:
+			base := p.Radius / .424
+			s.drawSculpture(s.world.column, modelTransform(worldPosition(p.Position, 0), v3(base, columnHeight(p.Position, target, ModeStylized), base), 0), rl.White)
 		case dungeon.Cage:
 			s.prop(s.world.cage, worldPosition(p.Position, 0), p.Yaw)
 		case dungeon.Sarcophagus:
@@ -125,7 +131,8 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 		if !s.exploration.passages[i] {
 			continue
 		}
-		if s.visible(c.Center(), c.Max.Sub(c.Min).Length()/2+2, target) {
+		box := c.Envelope()
+		if s.visible(c.Center(), box.Max.Sub(box.Min).Length()/2+2, target) {
 			s.hall(c, true)
 		}
 	}
@@ -133,7 +140,7 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 		if !s.exploration.gates[d.ID] || !s.visible(d.Position, 4, target) {
 			continue
 		}
-		transform := modelTransform(worldPosition(d.Position, 0), v3(d.Width/4, 1, 1), gateArchYaw(s.dungeon, d))
+		transform := gateArchTransform(s.dungeon, d)
 		s.drawSculpture(s.gates.arch, transform, rl.White)
 		theme := s.dungeon.DoorTheme(d.ID)
 		if theme != "" {
@@ -150,9 +157,27 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 	}
 }
 
+// Transform the floor and every wall section around the same midpoint.
+// Door arches stay on the flat room walls at the projected endpoints.
+func hallTransform(b dungeon.Rect, at, scale point3, yaw float32) rl.Matrix {
+	return passageTransform(modelTransform(at, scale, yaw), b.Shear(), b.Center())
+}
+
+func passageTransform(m rl.Matrix, s, c protocol.Vec2) rl.Matrix {
+	if s == (protocol.Vec2{}) {
+		return m
+	}
+	shear := rl.MatrixIdentity()
+	shear.M8, shear.M2 = s.X, s.Y
+	shear.M12, shear.M14 = -s.X*c.Y, -s.Y*c.X
+	return rl.MatrixMultiply(m, shear)
+}
+
 func (s *StylizedScene) hall(b dungeon.Rect, corridor bool) {
 	if !s.shadowPass {
-		stainedFloor(s.shader, s.scenes[b].stains, func() { s.prop(s.world.floors[b], worldPosition(b.Center(), 0), 0) })
+		stainedFloor(s.shader, s.scenes[b].stains, func() {
+			s.drawSculpture(s.world.floors[b], hallTransform(b, worldPosition(b.Center(), 0), v3(1, 1, 1), 0), rl.White)
+		})
 	}
 	span := func(x, z, length, yaw float32) {
 		if length <= 0 {
@@ -166,7 +191,7 @@ func (s *StylizedScene) hall(b dungeon.Rect, corridor bool) {
 			if yaw != 0 {
 				p = v3(x, 0, z-offset)
 			}
-			s.drawSculpture(s.world.wall, modelTransform(p, v3(step/3, 1, 1), yaw), rl.White)
+			s.drawSculpture(s.world.wall, hallTransform(b, p, v3(step/3, 1, 1), yaw), rl.White)
 		}
 	}
 	if corridor {

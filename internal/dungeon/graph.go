@@ -11,7 +11,7 @@ func GraphLayout() Layout {
 	add := func(id protocol.RoomID, name string, x, y float32, role RoomRole, kinds ...protocol.EnemyKind) *Room {
 		p := protocol.Vec2{X: x, Y: y}
 		half := protocol.Vec2{X: 9, Y: 9}
-		r := &Room{ID: id, Name: name, Role: role, Bounds: Rect{p.Sub(half), p.Add(half)}, State: RoomCleared, Visited: role == RoleStart}
+		r := &Room{ID: id, Name: name, Role: role, Bounds: Rect{Min: p.Sub(half), Max: p.Add(half)}, State: RoomCleared, Visited: role == RoleStart}
 		if r.Combat() {
 			r.State = RoomIdle
 		}
@@ -52,11 +52,26 @@ func GraphLayout() Layout {
 
 func (l *Layout) link(u, v *Room) {
 	p, q := u.Bounds.Center(), v.Bounds.Center()
-	dir := q.Sub(p).Normalize()
-	lateral := dir.Perp().Mul(2)
-	extent := func(r *Room) float32 { return abs(r.Bounds.Max.Sub(r.Bounds.Center()).Dot(dir)) }
-	a, b := p.Add(dir.Mul(extent(u))).Sub(lateral), q.Sub(dir.Mul(extent(v))).Add(lateral)
-	rect := Rect{protocol.Vec2{X: min(a.X, b.X), Y: min(a.Y, b.Y)}, protocol.Vec2{X: max(a.X, b.X), Y: max(a.Y, b.Y)}}
+	// Work in the frame of a north/south passage. The graph still owns
+	// both endpoints, even when the passage is built in reverse order.
+	horizontal := abs(q.X-p.X) > abs(q.Y-p.Y)
+	axis := func(v protocol.Vec2) protocol.Vec2 {
+		if horizontal {
+			return protocol.Vec2{X: v.Y, Y: v.X}
+		}
+		return v
+	}
+	low, high := u.Bounds, v.Bounds
+	p, q = axis(p), axis(q)
+	if p.Y > q.Y {
+		p, q = q, p
+		low, high = high, low
+	}
+	start, end := axis(low.Max).Y, axis(high.Min).Y
+	x := (p.X + q.X) / 2
+	limit := (end - start) * .75
+	shift := axis(protocol.Vec2{X: max(-limit, min(limit, q.X-p.X))})
+	rect := Rect{Min: axis(protocol.Vec2{X: x - 2, Y: start}), Max: axis(protocol.Vec2{X: x + 2, Y: end}), ShiftX: shift.X, ShiftY: shift.Y}
 	gate := func(r *Room) string {
 		door, _ := opening(r.Bounds, rect)
 		door.ID = fmt.Sprintf("%s/%s-%s", r.ID, u.ID, v.ID)

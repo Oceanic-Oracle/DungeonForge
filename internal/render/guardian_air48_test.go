@@ -16,9 +16,8 @@ import (
 	rl "github.com/gen2brain/raylib-go/raylib"
 )
 
-// The air sounds are continuous noise swells. Check the actual embedded PCM,
-// not just the generator: no loud initial click, no clipping, and peak
-// energy close to the delay the render clock uses for each cut.
+// Check the embedded PCM for clicks, clipping, spectral movement and
+// peak energy close to the delay the render clock uses for each cut.
 func TestGuardianAir48Samples(t *testing.T) {
 	for _, kind := range []meleeSound{guardianAirSound, guardianHeavyAirSound} {
 		for variant := 0; variant < 2; variant++ {
@@ -55,6 +54,23 @@ func TestGuardianAir48Samples(t *testing.T) {
 			if idx < minPeak || idx > maxPeak || rms(0, win) > .008 || rms(count-win, count) > .008 || total < .09 || total > .15 || peak/total > 4.5 || peak > .7 {
 				t.Fatalf("%s%d: window=%d RMS=%f peak=%f", meleeNames[kind], variant, idx, total, peak)
 			}
+			// First differences emphasize hiss. Normalize by signal energy
+			// so a simple fade on bright noise cannot mimic a receding blade.
+			brightness := func(lo, hi int) float64 {
+				var diff, power float64
+				for i := lo + 1; i < hi; i++ {
+					v := sample(i)
+					d := v - sample(i-1)
+					diff += d * d
+					power += v * v
+				}
+				return math.Sqrt(diff / power)
+			}
+			apex := idx * win
+			before, after := brightness(0, apex), brightness(apex+win, count)
+			if !(before < .6 && after < .9*before) {
+				t.Fatalf("%s%d: expected a smooth falling swish, brightness %.3f -> %.3f", meleeNames[kind], variant, before, after)
+			}
 			t.Logf("%s%d %.0fms, loudest 10ms window starts at %dms, RMS %.3f, crest %.2f", meleeNames[kind], variant, float64(count)*1000/sampleRate, idx*10, total, peak/total)
 		}
 	}
@@ -71,7 +87,8 @@ func TestGuardianAir48AuthoritativeRenderClock(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				id := p.EntityID(1)
+				// For player 7 the two start ticks alone select the same take.
+				id := p.EntityID(7)
 				if err = w.AddPlayer(id, "Guardian", p.Guardian); err != nil {
 					t.Fatal(err)
 				}
@@ -88,6 +105,7 @@ func TestGuardianAir48AuthoritativeRenderClock(t *testing.T) {
 				type observed struct {
 					step           uint8
 					kind           meleeSound
+					variant        int
 					clock, contact float64
 				}
 				var heard []observed
@@ -101,7 +119,7 @@ func TestGuardianAir48AuthoritativeRenderClock(t *testing.T) {
 						if !ok {
 							t.Fatalf("air without attack at tick %v", s.Tick)
 						}
-						heard = append(heard, observed{event.step, c.kind, meleeRenderClock(s), contact})
+						heard = append(heard, observed{event.step, c.kind, c.variant, meleeRenderClock(s), contact})
 					}
 					timeline.observe(s, h.Position, p.Vec2{X: 1}, f)
 					timeline.observe(s, h.Position, p.Vec2{X: 1}, f)
@@ -139,6 +157,9 @@ func TestGuardianAir48AuthoritativeRenderClock(t *testing.T) {
 				}
 				if actionSeq != 3 || len(heard) != 3 {
 					t.Fatalf("accepted attacks=%d heard=%+v", actionSeq, heard)
+				}
+				if heard[0].variant == heard[1].variant {
+					t.Fatalf("return stroke repeated first swing: %+v", heard)
 				}
 				for i, v := range heard {
 					want := guardianAirSound

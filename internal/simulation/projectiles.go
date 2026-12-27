@@ -194,9 +194,14 @@ func (w *World) updateProjectiles(dt float32, movement ...map[*Player]protocol.V
 					if p.SlowDuration > 0 {
 						enemy.SlowUntil = max(enemy.SlowUntil, w.Time+p.SlowDuration)
 					}
+					// Keep the contact before knockback even for point-blank shots
+					// that never appear in a projectile snapshot. Only splash has a radius.
+					center, direction := enemy.Position, p.Velocity.Normalize()
+					w.Areas = append(w.Areas, zone{Area: protocol.Area{
+						Skill: protocol.PowerShot, Owner: p.OwnerID, CastTick: w.Tick,
+						Center: center, Direction: direction, Radius: p.SplashRadius, Until: w.Time + .35,
+					}})
 					if p.SplashDamage > 0 {
-						center := enemy.Position
-						w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: protocol.PowerShot, Center: center, Radius: p.SplashRadius, Until: w.Time + .35}})
 						for _, other := range w.Enemies {
 							if other != enemy && other.targetable() && other.Position.Distance(center) <= p.SplashRadius && w.Dungeon.LineClear(center, other.Position) {
 								w.damageEnemy(other, p.SplashDamage, p.OwnerID)
@@ -208,7 +213,7 @@ func (w *World) updateProjectiles(dt float32, movement ...map[*Player]protocol.V
 						}
 					}
 					if !enemy.immovable() {
-						enemy.Position = w.moveEnemy(enemy, p.Velocity.Normalize().Mul(.9))
+						enemy.Position = w.moveEnemy(enemy, direction.Mul(.9))
 					}
 				case protocol.FireBolt:
 					w.ignite(p, enemy)

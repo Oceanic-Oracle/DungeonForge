@@ -164,19 +164,28 @@ func gateYaw(open float32) float32 {
 	return open * math.Pi / 2
 }
 
+func gateArchTransform(layout *dungeon.Dungeon, d protocol.DoorState) rl.Matrix {
+	m := modelTransform(worldPosition(d.Position, 0), v3(d.Width/4, 1, 1), gateArchYaw(layout, d))
+	return passageTransform(m, layout.Doors[d.ID].PassageSlope, d.Position)
+}
+
 func gateTransforms(layout *dungeon.Dungeon, d protocol.DoorState, open float32) [2]rl.Matrix {
 	a := gateYaw(open)
 	base := gateArchYaw(layout, d)
 	side := layout.Doors[d.ID].Inward.Perp().Mul(-d.Width / 2)
 	scale := v3(d.Width/4, 1, 1)
-	return [2]rl.Matrix{modelTransform(worldPosition(d.Position.Sub(side), 0), scale, base+a), modelTransform(worldPosition(d.Position.Add(side), 0), scale, base+math.Pi-a)}
+	slope := layout.Doors[d.ID].PassageSlope
+	return [2]rl.Matrix{
+		passageTransform(modelTransform(worldPosition(d.Position.Sub(side), 0), scale, base+a), slope, d.Position),
+		passageTransform(modelTransform(worldPosition(d.Position.Add(side), 0), scale, base+math.Pi-a), slope, d.Position),
+	}
 }
 
 func (r *Renderer) drawVoxelDoor(d protocol.DoorState) {
 	if theme := r.dungeon.DoorTheme(d.ID); theme != "" {
 		mat := r.geometry.material
 		mat.GetMap(rl.MapDiffuse).Color = rl.White
-		transform := modelTransform(worldPosition(d.Position, 0), v3(d.Width/4, 1, 1), gateArchYaw(r.dungeon, d))
+		transform := gateArchTransform(r.dungeon, d)
 		rl.DrawMesh(r.gates.arch, mat, transform)
 		rl.DrawMesh(r.gates.themeArch(theme), mat, transform)
 		for _, leaf := range gateTransforms(r.dungeon, d, r.gates.motion[d.ID].angle) {
@@ -197,10 +206,14 @@ func (r *Renderer) drawVoxelDoor(d protocol.DoorState) {
 		angle := base - side*yaw
 		transform := modelTransform(hinge, v3(1, 1, 1), angle)
 		center := rl.Vector3Transform(v3(-side*width/2, 0, 0), transform)
-		r.geometry.Draw(ShapeCube, center, v3(width-.04, 1.96, .14), angle, rgb(0x694e40))
+		draw := func(scale point3, tint uint32) {
+			m := passageTransform(modelTransform(center, scale, angle), r.dungeon.Doors[d.ID].PassageSlope, d.Position)
+			r.geometry.drawTransformed(ShapeCube, m, rgb(tint))
+		}
+		draw(v3(width-.04, 1.96, .14), 0x694e40)
 		for _, y := range []float32{.43, 1.57} {
 			center.Y = y
-			r.geometry.Draw(ShapeCube, center, v3(width-.06, .13, .19), angle, rgb(0x39383e))
+			draw(v3(width-.06, .13, .19), 0x39383e)
 		}
 	}
 }

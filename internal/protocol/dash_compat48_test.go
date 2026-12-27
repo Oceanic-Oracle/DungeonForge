@@ -51,7 +51,7 @@ func TestDashBendsProtocol52Compatibility(t *testing.T) {
 	if err != nil || got.Snapshot == nil || !reflect.DeepEqual(got.Snapshot.Dashes, want.Dashes) {
 		t.Fatalf("compressed snapshot route loss: %+v %v", got.Snapshot, err)
 	}
-	if Version != 52 {
-		t.Fatal("presentation-only change should not invalidate existing peers")
+	if Version != 53 {
+		t.Fatal("solid columns and sloping passages require protocol 53")
 	}
 }

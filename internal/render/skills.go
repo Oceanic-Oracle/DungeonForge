@@ -51,8 +51,8 @@ func (r *Renderer) drawSkills(s protocol.Snapshot) {
 		case protocol.HolyFire:
 			continue
 		case protocol.PowerShot:
-			c = rl.Orange
-			ring(a.Center, .55, a.Radius*(1-max(0, a.Until-now)/.35), gold)
+			r.skillLight.powerImpact(a, frameTime(s))
+			continue
 		case protocol.Rain:
 			drawVolley(a, frameTime(s))
 			continue

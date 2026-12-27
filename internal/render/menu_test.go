@@ -56,6 +56,7 @@ func TestMenuFrames(t *testing.T) {
 	}
 	ui := Menu{Settings: config.DefaultClientSettings()}
 	defer LoadUIFont()()
+	defer CloseUI()
 	defer SetLanguage("en")
 	SetLanguage(ui.Settings.Language)
 	if Text("Language") != "Язык" {
@@ -85,6 +86,9 @@ func TestMenuFrames(t *testing.T) {
 		case "heroes":
 			ui.Party = protocol.LobbyInfo{ID: 1, HasSeed: true, Seed: -9223372036854775808, Taken: []protocol.ClassID{protocol.Ranger}}
 			ui.drawFront("")
+			if !rl.IsTextureValid(motion.portraits) || motion.portraits.Width != int32(len(heroPortraitIndex))*motion.portraits.Height {
+				t.Fatal("invalid hero portrait atlas")
+			}
 		case "start":
 			rl.ClearBackground(uiSlate)
 			StartPanel(protocol.Snapshot{WaitingHost: 1, LobbyLimit: 3, Players: []protocol.PlayerState{{ID: 1}}}, 1, func() {})

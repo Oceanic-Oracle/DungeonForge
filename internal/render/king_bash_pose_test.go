@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestKingBashUsesAuthoritativeFistAndShoulder(t *testing.T) {
+func TestKingBashUsesAuthoritativeFistAndTrailingSword(t *testing.T) {
 	k := protocol.KingState{Action: protocol.KingBash, Phase: 1, Start: 100, End: 100 + config.KingBashTicks}
 	at := func(age float64) protocol.Snapshot {
 		whole := uint64(age)
@@ -20,18 +20,18 @@ func TestKingBashUsesAuthoritativeFistAndShoulder(t *testing.T) {
 	if (protocol.Vec2{X: world.X, Y: world.Z}).Distance(want) > .00001 || world.Y < 1 || world.Y > 1.5 {
 		t.Fatal("visible fist misses registered socket", world, want)
 	}
-	if wind.bashHand.Z >= 0 || wind.twist < .4 || hit.bashHand.Z < 1.8 || hit.twist >= -.35 || hit.bashPalm.Z > -.95 || hit.socket != 1 || hit.free != 1 {
+	if wind.bashHand.Z >= 0 || wind.twist < .4 || hit.bashHand.Z < 1.8 || hit.twist >= -.35 || hit.bashPalm.Z > -.95 || hit.socket != 0 || hit.free != 1 {
 		t.Fatal("missing heavy loaded free hand or contact", wind, hit)
 	}
 	for _, fps := range []float64{30, 60, 120, 144} {
 		for age := float64(0); age <= config.KingBashTicks; age += 30 / fps {
 			s := at(age)
 			p := kingPose(s)
-			if rl.Vector3LengthSqr(p.axis) < .999 || p.along(kingBlade).Y < 0 {
+			if rl.Vector3LengthSqr(p.axis) < .999 || p.along(kingBlade).Y < -.00001 {
 				t.Fatal("invalid weapon frame in bash", fps, age, p)
 			}
-			if age >= 12 && p.socket != 1 {
-				t.Fatal("blade left shoulder during fist strike")
+			if age >= 12 && (p.along(kingBlade).Y < .1 || p.along(kingBlade).Z > -1.7) {
+				t.Fatal("trailing sword should lift clear during fist strike")
 			}
 			next := kingPose(at(age + .001))
 			if rl.Vector3Distance(p.along(kingBlade), next.along(kingBlade)) > .004 || rl.Vector3Distance(kingBashHand(s), kingBashHand(at(age+.001))) > .004 {

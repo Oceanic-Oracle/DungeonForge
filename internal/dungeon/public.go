@@ -152,7 +152,7 @@ func (m PublicMap) Install() (*Dungeon, error) {
 		}
 		round := p.Radius > 0 && p.Radius <= 8 && p.Half == (protocol.Vec2{})
 		box := p.Radius == 0 && p.Half.X > 0 && p.Half.Y > 0 && p.Half.X <= 8 && p.Half.Y <= 8
-		if lights > MaxTorches || p.Kind > KnightMemorial || !d.pointOnFloor(p.Position) || (!round && !box) || p.Yaw < -360 || p.Yaw > 360 {
+		if lights > MaxTorches || p.Kind > Column || p.Kind == Column && !round || !d.pointOnFloor(p.Position) || (!round && !box) || p.Yaw < -360 || p.Yaw > 360 {
 			return nil, fmt.Errorf("invalid prop at %v", p.Position)
 		}
 	}

@@ -52,6 +52,8 @@ func TestMorgraveWalkReview(t *testing.T) {
 			rl.DrawLine3D(v3(p, 0, -1.7), v3(p, 0, 1.7), rgb(0x526576))
 		}
 		drawKing(r.geometry, e, s, r.stylized)
+		s.Enemies = []protocol.EnemyState{e}
+		r.kingWake.drawScrape(kingScrapeFrame(s), r.camera)
 		rl.EndMode3D()
 		rl.DrawRenderBatchActive()
 		im := captureFramebuffer()

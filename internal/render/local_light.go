@@ -148,12 +148,18 @@ func (r *Renderer) lightScene(s p.Snapshot) {
 		fire(a.Position.Add(end).Mul(.5), .55, 2.4+.5*a.Position.Distance(end), .65, v3(1.4, .28, .045))
 	}
 	for _, a := range s.Areas {
+		if a.Skill == p.PowerShot && !motion.reduced {
+			fire(a.Center, .85, 2.8, swingEase((a.Until-t-.1)/.25), v3(.18, 1.2, .72))
+		}
 		if a.Skill == p.Dash && len(a.Path) > 1 {
 			start, end := a.Path[0], a.Path[len(a.Path)-1]
 			fire(start.Add(end).Mul(.5), .55, 2.4+.45*start.Distance(end), min(1, (a.Until-t)*4), v3(1.05, .72, .24))
 		}
 	}
 	for _, shot := range s.Projectiles {
+		if shot.Kind == p.PowerArrow && !motion.reduced {
+			fire(shot.Position, shot.Height, 2, .8, v3(.11, 1, .64))
+		}
 		if shot.Kind == p.FireBolt {
 			fire(shot.Position, shot.Height, 2.25, 1, v3(1.7, .78, .22))
 		}

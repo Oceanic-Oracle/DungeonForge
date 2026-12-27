@@ -21,8 +21,15 @@ func bentLimb(start, goal, pole point3, upper, lower float32) (point3, point3) {
 	return elbow, rl.Vector3Add(start, rl.Vector3Scale(axis, distance))
 }
 
+const (
+	ghoulScale  = 1.075
+	ghoulStride = 2.16
+	ghoulStance = .36
+)
+
 type ghoulMotion struct {
 	lift, coil, dive, air, jaw, lean, twist, feed float32
+	land, tug, daze, fall, comboTick              float32
 	rake                                          [2]float32
 }
 
@@ -30,160 +37,281 @@ func ghoulMotionAt(e p.EnemyState, tick float64) ghoulMotion {
 	age := max(0, float32(tick-float64(e.PhaseTick)))
 	u := min(1, age/float32(max(e.ImpactTick, e.PhaseTick+1)-e.PhaseTick))
 	var m ghoulMotion
+	if e.Dead {
+		m.fall = animStep(age / 15)
+		m.coil = .54 * animStep(age/4) * (1 - animStep((age-4)/6))
+		m.jaw = animStep(age/4) - .68*animStep((age-8)/7)
+		return m
+	}
 	switch e.State {
 	case "bite_ready":
+		// Brace, draw the head back and hold the final pose at target lock.
 		m.coil = animStep(age / config.GhoulWindup)
-		m.jaw = animStep((age/config.GhoulWindup - .2) / .8)
+		m.jaw = animStep((age - 4) / (config.GhoulWindup - 5))
 	case "leap":
 		f := min(1, max(0, (age-config.GhoulWindup)/config.GhoulFlight))
-		// The committed speed encodes remaining travel, including a stationary bite.
+		// A point-blank bite still lunges but doesn't leave the floor.
 		m.air = 4 * f * (1 - f) * min(1, e.Velocity.Length()/10)
-		m.lift = .59 * m.air
-		m.coil = 1 - animStep(f*3.4)
-		m.dive = animStep(f * 2.7)
-		m.jaw = 1 - animStep((f-.72)/.28)
+		m.lift = .61 * m.air
+		m.coil = 1 - animStep(f/.38)
+		m.dive = animStep(f / .78)
+		m.jaw = 1 - animStep((f-.65)/.35)
 	case "land":
-		m.dive = 1 - animStep(age/11)
-		m.coil = .55 * animSin(math.Pi*min(1, age/10))
+		m.dive = 1 - animStep((age-2)/11)
+		m.land = animStep(age/3) * (1 - animStep((age-3)/8))
 	case "devour":
 		m.feed = animStep(age/7) * animStep((config.GhoulDevourTicks-age)/7)
 		m.coil = m.feed
-		m.jaw = m.feed * (.53 + .47*animSin(age*.69))
+		// Bite down, then lift with the neck before the next bite.
+		cycle := (age - 7) / 10
+		f := cycle - float32(math.Floor(float64(cycle)))
+		m.jaw = m.feed * (1 - animStep(f/.24) + animStep((f-.59)/.41))
+		m.tug = m.feed * animStep((f-.16)/.34) * (1 - animStep((f-.5)/.5))
 	case "claw":
-		m.rake[0] = u
+		return ghoulCombo(u * config.GhoulClawTicks)
 	case "claw_return":
-		m.rake = [2]float32{1 + u, u}
+		return ghoulCombo(config.GhoulClawTicks + u*config.GhoulReturnTicks)
 	case "rake_end":
-		m.rake[1] = 1 + min(1, age/9)
+		return ghoulCombo(config.GhoulClawTicks + config.GhoulReturnTicks + age)
 	case "stunned":
-		m.coil = .67
-	}
-	for i, f := range m.rake {
-		k := float32(i*2 - 1)
-		pull, cut, release := animStep(f/.53), animStep((f-.5)/.5), animStep((f-1)/.66)
-		m.twist += k * (.44*pull - .94*cut + .5*release)
-		m.lean += cut - release
-		m.jaw += .4 * (pull - release)
+		m.daze = 1
+		m.coil = .46
 	}
 	return m
 }
 
-func ghoulHand(k, f, reach float32, rest point3) point3 {
-	// Wind past the shoulder, rake diagonally through the target, then follow
-	// through across the chest while the opposite shoulder winds up.
-	draw := v3(k*.86, 1.26, .04)
-	impact := v3(.21*k, .94, reach)
-	finish := v3(-k*.33, .46, .52)
+// Use a single clock for both cuts, including the follow-through after hit two.
+func ghoulCombo(t float32) ghoulMotion {
+	m := ghoulMotion{comboTick: t}
+	second := (t - config.GhoulClawTicks) / config.GhoulReturnTicks
 	switch {
-	case f <= .5:
-		return rl.Vector3Lerp(rest, draw, animStep(f*2))
-	case f <= 1:
-		u := (f - .5) * 2
-		q := rl.Vector3Lerp(draw, impact, animStep(u))
-		q.Z += .21 * animSin(u*math.Pi)
-		return q
-	case f <= 1.28:
-		return rl.Vector3Lerp(impact, finish, animStep((f-1)/.28))
+	case second < 0:
+		m.rake[0] = t / config.GhoulClawTicks
+	case second < 1:
+		m.rake = [2]float32{1 + second, second}
 	default:
-		return rl.Vector3Lerp(finish, rest, animStep((f-1.28)/.56))
+		m.rake[1] = min(2, second)
 	}
+	for i, f := range m.rake {
+		k := float32(i*2 - 1)
+		pull := animStep(f / .56)
+		cut := animStep((f - .56) / .55)
+		release := animStep((f - 1.11) / .83)
+		m.twist += k * (.57*(pull-cut) - .52*(cut-release))
+		m.lean += cut - release - .28*(pull-cut)
+		m.jaw += .52 * (pull - release)
+	}
+	return m
 }
 
-const (
-	ghoulScale  = 1.075
-	ghoulStride = 2.16
-)
-
-// Keep the supporting foot fixed in world space, lifting only the
-// returning foot. The opposite leg is half a cycle ahead.
+// Hermite return with the same horizontal velocity at toe-off and contact.
+// The heel folds up early and the foot unfolds ahead of the next plant.
 func ghoulStep(cycle float64) (forward, lift float32) {
-	const stance = .4
-	const half = ghoulStride * stance / (2 * ghoulScale)
+	const travel = ghoulStride / ghoulScale
+	const half = travel * ghoulStance / 2
 	u := float32(cycle - math.Floor(cycle))
-	if u < stance {
-		return half - u*ghoulStride/ghoulScale, 0
+	if u < ghoulStance {
+		return half - u*travel, 0
 	}
-	t := (u - stance) / (1 - stance)
+	t := (u - ghoulStance) / (1 - ghoulStance)
 	arc := animSin(t * math.Pi)
-	return half * (2*animStep(t) - 1), .171 * arc * arc
+	return -half + travel*(animStep(t)-t*(1-ghoulStance)), .275 * arc * arc * (1 + .36*animSin(2*math.Pi*t))
 }
 
-func drawGhoul(g *PrimitiveGeometry, e p.EnemyState, tick float64, s *StylizedScene) {
+type ghoulBody struct {
+	pelvis, chest, skull, jaw rl.Matrix
+	run, stride, sway, breath float32
+}
+
+func ghoulJoint(p point3, yaw, pitch, roll float32) rl.Matrix {
+	return rl.MatrixMultiply(rl.MatrixRotateZ(roll), jointAt(p, yaw, pitch))
+}
+
+func ghoulBodyAt(m ghoulMotion, face swarmPose, tick float64, id p.EntityID) ghoulBody {
+	t := undeadIdlePhase(tick)
+	phase := float32(id%97) * 1.73
+	run := animStep(face.walk) * (1 - m.fall)
+	cycle := float32(face.gait-math.Floor(face.gait)) * 2 * math.Pi
+	stride := animSin(cycle+1.97) * run
+	sway := animSin(cycle+.44) * run
+	load := animSin(2*cycle-.51) * run
+	idle := (1 - run) * (1 - m.coil) * (1 - m.dive) * (1 - m.fall) * (1 - min(1, m.jaw*2))
+	breath := animSin(.15*t+phase) * idle
+	look := (.11*animSin(.09*t+phase) + .055*animSin(.23*t+phase)) * idle
+	hip := v3(-.052*m.twist-.051*sway+.024*breath,
+		.724+.015*breath-.049*load-.026*run-.214*m.coil-.049*m.dive-.145*m.land-.51*m.fall,
+		-.092-.152*m.coil+.093*m.dive+.076*m.lean-.041*m.land+.08*m.fall)
+	pelvis := ghoulJoint(hip, .164*stride+.108*m.twist+.69*face.course*run, -1.37*m.fall, .081*sway)
+	yaw := m.twist - .254*stride - .25*face.lag*run + .19*m.fall
+	pitch := .419 + .174*run - .043*load + .034*breath + .355*m.coil + .392*m.dive + .192*m.air +
+		.21*m.lean + .408*m.feed - .177*m.tug + .142*m.land
+	pitch += (-1.48 - pitch) * m.fall
+	chest := ghoulJoint(hip, yaw, pitch, -.122*sway+.135*m.twist+.048*breath-.21*m.fall)
+	// Keep the gaze level as the spine pitches and the shoulders counter-rotate.
+	neck := jointPoint(chest, 0, .517, .246-.215*m.fall)
+	neck.Z += .056*m.dive - .036*m.coil
+	neck.Y += .045 + .032*load + .048*m.jaw - .058*m.feed + .055*m.tug - .05*m.daze
+	headYaw := .22*m.twist + look + .027*stride
+	headPitch := -.128 - .024*breath - .238*m.jaw + .098*m.dive + .72*m.feed + .35*m.daze - 1.22*m.fall
+	headRoll := -.074*m.twist + .041*sway + .062*idle*animSin(.13*t+phase) + .33*m.daze - .88*m.fall
+	skull := ghoulJoint(neck, headYaw, headPitch, headRoll)
+	hinge := jointAt(v3(0, -.061, .014), 0, .072+.728*m.jaw+.048*breath+.11*m.daze)
+	return ghoulBody{pelvis, chest, skull, rl.MatrixMultiply(hinge, skull), run, stride, sway, breath}
+}
+
+// Both bones share the normal of their bend plane. This keeps the shin,
+// elbow spur and bracer from spinning when the limb passes through vertical.
+type ghoulChain struct {
+	base, bend, end, axis point3
+	tip                   rl.Matrix
+}
+
+func ghoulIK(base, goal, pole point3, upper, lower float32) ghoulChain {
+	bend, end := bentLimb(base, goal, pole, upper, lower)
+	axis := rl.Vector3Normalize(rl.Vector3CrossProduct(rl.Vector3Subtract(end, base), pole))
+	return ghoulChain{base: base, bend: bend, end: end, axis: axis}
+}
+
+func ghoulBone(a, b, x point3) rl.Matrix {
+	y := rl.Vector3Subtract(b, a)
+	z := rl.Vector3Normalize(rl.Vector3CrossProduct(x, y))
+	return rl.Matrix{M0: x.X, M1: x.Y, M2: x.Z, M4: y.X, M5: y.Y, M6: y.Z, M8: z.X, M9: z.Y, M10: z.Z, M12: a.X, M13: a.Y, M14: a.Z, M15: 1}
+}
+
+func ghoulLeg(body ghoulBody, m ghoulMotion, face swarmPose, i int) ghoulChain {
+	k := float32(i*2 - 1)
+	base := jointPoint(body.pelvis, k*.119, 0, 0)
+	phase := face.gait + .5*float64(i)
+	forward, lift := ghoulStep(phase)
+	// Rotate both tracks around the pelvis so a sidestep doesn't cross the legs.
+	course := face.course * body.run
+	track := jointAt(point3{}, course, 0)
+	goal := jointPoint(track, .208*k, .084+lift*body.run, forward*body.run)
+	goal.Z += -.085 + .089*k*(1-body.run)
+	goal = rl.Vector3Lerp(goal, v3(.23*k, .303+.117*k, -.596+.157*k), m.air)
+	goal = rl.Vector3Lerp(goal, v3(k*.341-.073, .156, .721-.079*k), m.fall)
+	pole := jointPoint(track, (.49+.32*m.coil)*k, .12*m.fall, 1-.61*m.fall)
+	leg := ghoulIK(base, goal, pole, .448, .43)
+	swing := float32(phase - math.Floor(phase))
+	u := max(0, (swing-ghoulStance)/(1-ghoulStance))
+	pitch := body.run * animSin(math.Pi*u) * animSin(2*math.Pi*u) * .65
+	leg.tip = jointAt(leg.end, .185*k+course+.89*k*m.fall, pitch+.75*m.air-1.04*m.fall)
+	return leg
+}
+
+// The hand passes through the hit on a single arc. The palm turns over
+// during the cut, then carries across the body before dropping to rest.
+func ghoulRake(k, f, reach float32, rest, angles point3) (point3, point3) {
+	if f <= 0 || f >= 1.94 {
+		return rest, angles
+	}
+	draw := v3(k*.904, 1.396, -.085)
+	high := v3(-.26, -.21*k, .87*k)
+	switch {
+	case f <= .52:
+		u := animStep(f / .52)
+		return rl.Vector3Lerp(rest, draw, u), rl.Vector3Lerp(angles, high, u)
+	case f < 1.32:
+		u := animStep((f - .52) / .8)
+		wrist := v3(k*(.904-1.341*u*(.39+.61*u)), 1.396-.974*u, -.085+.563*u)
+		wrist.Z += 4 * u * (1 - u) * (reach - .216)
+		return wrist, rl.Vector3Lerp(high, v3(.42, -.8*k, -.47*k), u)
+	default:
+		u := animStep((f - 1.32) / .62)
+		return rl.Vector3Lerp(v3(-.437*k, .422, .478), rest, u), rl.Vector3Lerp(v3(.42, -.8*k, -.47*k), angles, u)
+	}
+}
+
+func ghoulArm(body ghoulBody, m ghoulMotion, distance float32, i int) ghoulChain {
+	k := float32(i*2 - 1)
+	shoulder := jointPoint(body.chest, .258*k, .465, .002)
+	drive := k * body.stride
+	rest := (1 - body.run) * (1 - m.dive) * (1 - m.coil)
+	hand := v3(.453*k+.039*body.sway+.082*k*m.coil,
+		.487+.055*k*rest+.03*body.breath+.154*drive*drive+.063*drive-.166*m.coil-.125*m.dive-.073*m.land,
+		.264+.102*k*rest+.494*drive-.228*m.coil+.44*m.dive)
+	angles := v3(.602-.402*drive-.252*m.coil-.374*m.dive+.068*body.breath, -.21*k-.139*body.sway, .29*k+.21*drive)
+	// Splay the arms at takeoff, one leading and one tucked behind the head.
+	spread := m.air * m.air
+	hand = rl.Vector3Lerp(hand, v3(.676*k, 1.021+.153*k, .604+.391*k), spread)
+	angles = rl.Vector3Lerp(angles, v3(-.07, .221*k, .81*k), spread)
+	hand = rl.Vector3Lerp(hand, v3(.267*k, .234+.069*m.tug, min(.984, distance-.174)-.087*m.tug), m.feed)
+	angles = rl.Vector3Lerp(angles, v3(.083, -.355*k, .18*k), m.feed)
+	hand, angles = ghoulRake(k, m.rake[i], min(1.134, max(.565, distance-.267)), hand, angles)
+	hand = rl.Vector3Lerp(hand, v3(.77*k, .116, -.143-.204*k), m.fall)
+	angles = rl.Vector3Lerp(angles, v3(-.607, 1.23*k, 1.48*k), m.fall)
+	arm := ghoulIK(shoulder, hand, v3(k, .18-.28*m.fall, -.885), .448, .485)
+	arm.axis = rl.Vector3Negate(arm.axis)
+	arm.tip = ghoulJoint(arm.end, angles.Y, angles.X, angles.Z)
+	return arm
+}
+
+func (limb ghoulChain) draw(rig carvedRig, upper, lower, tip int, glow float32) {
+	rig.draw(upper, ghoulBone(limb.base, limb.bend, limb.axis), glow)
+	rig.draw(lower, ghoulBone(limb.bend, limb.end, limb.axis), glow)
+	rig.draw(tip, limb.tip, glow)
+}
+
+// A kill can interrupt any attack. Hold the last hand targets while the
+// arms fall and let the spine and feet settle over the first six ticks.
+func (g *PrimitiveGeometry) ghoulFrame(e p.EnemyState, tick float64) (swarmPose, ghoulMotion) {
 	if e.State == "bite_ready" {
 		e.Aim = e.SwarmPoint
 	}
 	face := g.swarmFacing(e, tick)
 	m := ghoulMotionAt(e, tick)
-	yaw := face.yaw
-	root := modelTransform(worldPosition(e.Position, m.lift+hordeLift(e, tick)), v3(ghoulScale, ghoulScale, ghoulScale), yaw)
+	if !e.Dead {
+		if face.lastGhoul == nil {
+			face.lastGhoul = new(ghoulMotion)
+			g.poses[e.ID] = face
+		}
+		*face.lastGhoul = m
+	} else if m.fall == 1 {
+		delete(g.poses, e.ID)
+	} else if prev := face.lastGhoul; prev != nil {
+		hold := 1 - animStep(float32(tick-float64(e.PhaseTick))/6)
+		m.coil += (prev.coil - m.coil) * hold
+		m.jaw += (prev.jaw - m.jaw) * hold
+		m.lift, m.air, m.dive = prev.lift*hold, prev.air*hold, prev.dive*hold
+		m.twist, m.lean, m.land = prev.twist*hold, prev.lean*hold, prev.land*hold
+		m.feed, m.tug, m.daze = prev.feed*hold, prev.tug*hold, prev.daze*hold
+		m.rake = prev.rake
+	}
+	return face, m
+}
+
+func drawGhoul(g *PrimitiveGeometry, e p.EnemyState, tick float64, s *StylizedScene) {
+	face, m := g.ghoulFrame(e, tick)
+	root := modelTransform(worldPosition(e.Position, m.lift+hordeLift(e, tick)), v3(ghoulScale, ghoulScale, ghoulScale), face.yaw)
 	rig := rigFor(g, s, &g.ghoul, carveGhoul, root)
 	defer rig.finish()
-	if e.Dead {
-		delete(g.poses, e.ID)
-		fall := animStep(float32(tick-float64(e.PhaseTick)) / 13)
-		if s != nil {
-			s.contact(worldPosition(e.Position, 0), .43+.18*fall, .57+.4*fall, yaw, 160)
-		}
-		fallenGhoul(rig, fall)
-		return
-	}
 	if s != nil {
-		s.contact(worldPosition(e.Position, 0), .43, .57, yaw, uint8(160-88*m.air))
+		s.contact(worldPosition(e.Position, 0), .48+.18*m.fall, .603+.4*m.fall, face.yaw, uint8(160-88*m.air))
 	}
-	t := undeadIdlePhase(tick)
-	step := animStep(face.walk)
-	stride := animSin(float32(face.gait)*2*math.Pi+1.89) * step
-	breath := .022 * animSin(.17*t+float32(e.ID))
-	hip := v3(-.052*m.twist+.036*stride, .746+breath-.242*m.coil-.072*m.dive-.05*stride*stride, -.08-.16*m.coil+.055*m.dive+.08*m.lean)
-	chest := jointAt(hip, m.twist-.155*stride, .30+.12*step+.4*m.coil+.68*m.dive+.25*m.lean+.52*m.feed+.17*m.air)
-	rig.draw(ghPelvis, jointAt(hip, .13*stride, 0), .04)
-	rig.draw(ghChest, chest, .11)
-	// Neck extends at contact, keeping the eyes on the target through the twist.
-	neck := jointPoint(chest, 0, .49, .224)
-	neck.Z += .103 * m.dive
-	neck.Y += .044 + .069*m.jaw - .18*m.feed + .038*m.feed*animSin(t*.69)
-	skull := jointAt(neck, m.twist*.36, -.19-.24*m.jaw+.25*m.dive+.64*m.feed)
-	rig.draw(ghHead, skull, .12)
-	mandible := jointAt(jointPoint(skull, 0, -.116, 0), m.twist*.36, -.13+.55*m.jaw+.25*m.dive+.64*m.feed)
-	rig.draw(ghJaw, mandible, .07)
-	rig.draw(ghEyes, skull, 1.1+.44*m.jaw)
-	reach := max(.49, min(1.14, e.Aim.Distance(e.Position)/ghoulScale-.5))
-	for i, k := range []float32{-1, 1} {
-		thigh := rl.Vector3Add(hip, v3(.107*k, 0, 0))
-		forward, lift := ghoulStep(face.gait + .5*float64(i))
-		// Feet travel along the real approach instead of through the
-		// opponent when an obstacle sends the ghoul sideways.
-		dir := e.Velocity.Normalize()
-		fwd := p.Vec2{X: kingSin(yaw), Y: kingCos(yaw)}
-		right := p.Vec2{X: fwd.Y, Y: -fwd.X}
-		side, along := dir.Dot(right), dir.Dot(fwd)
-		if along < 0 {
-			side, along = -side, -along
-		}
-		foot := v3(.181*k+forward*step*side, .082+lift*step+.12*m.air, -.078+forward*step*along-.53*m.air+.085*m.lean*k)
-		knee, foot := bentLimb(thigh, foot, v3(.32*k, 0, 1), .417, .409)
-		rig.limb(ghThigh, thigh, knee, .05)
-		rig.limb(ghShin, knee, foot, .06)
-		rig.draw(ghFoot, jointAt(foot, .14*k+.45*side*step, .7*m.air), .06)
-		shoulder := jointPoint(chest, .212*k, .441, .003)
-		hand := v3(.393*k, .553+.117*max(0, k*stride)-.208*m.coil+.47*m.air-.13*m.dive, .344+.355*k*stride-.062*m.coil+.49*m.dive)
-		if m.feed > 0 {
-			food := min(1.18, e.Aim.Distance(e.Position)/ghoulScale)
-			hand = rl.Vector3Lerp(hand, v3(.19*k, .2+.07*m.jaw, food-.12), m.feed)
-		}
-		hand = ghoulHand(k, m.rake[i], reach, hand)
-		elbow, wrist := bentLimb(shoulder, hand, v3(k, .32, -.78), .413, .48)
-		rig.limb(ghUpper, shoulder, elbow, .1)
-		rig.limb(ghFore, elbow, wrist, .11)
-		rig.draw(ghClaws, jointAt(wrist, -.24*k, .27-.18*m.air), .23)
-		if !rig.shadow && m.rake[i] > .65 && m.rake[i] < 1.32 {
-			clawTrace(root, k, m.rake[i], reach)
+	body := ghoulBodyAt(m, face, tick, e.ID)
+	glow := float32(.095)
+	if e.Dead {
+		glow = 0
+	} else {
+		rig.draw(ghEyes, body.skull, 1.24+.52*m.jaw)
+	}
+	rig.draw(ghPelvis, body.pelvis, .64*glow)
+	rig.draw(ghChest, body.chest, glow)
+	rig.draw(ghHead, body.skull, 1.35*glow)
+	rig.draw(ghJaw, body.jaw, glow)
+	distance := e.Aim.Distance(e.Position) / ghoulScale
+	for i := range 2 {
+		leg := ghoulLeg(body, m, face, i)
+		leg.draw(rig, ghThigh, ghShin, ghFoot, .78*glow)
+		arm := ghoulArm(body, m, distance, i)
+		arm.draw(rig, ghUpper, ghFore, ghLeftClaw+i, 1.28*glow)
+		if !e.Dead && !rig.shadow && m.rake[i] > .65 && m.rake[i] < 1.46 {
+			clawTrace(root, e.ID, face, tick, distance, i, m.comboTick)
 		}
 	}
-	if !rig.shadow && m.feed > 0 {
-		// Draw the drain from the actual corpse to the animated mouth.
+	if !e.Dead && !rig.shadow && m.feed > 0 {
 		at := worldPosition(e.Aim, .15)
-		mouth := jointPoint(rl.MatrixMultiply(skull, root), 0, -.08, .23)
+		mouth := jointPoint(rl.MatrixMultiply(body.jaw, root), 0, -.021, .17)
 		for i := range 9 {
 			u := float32(math.Mod((tick-float64(e.PhaseTick))/14+float64(i)/9, 1))
 			q := rl.Vector3Lerp(at, mouth, u)
@@ -194,47 +322,24 @@ func drawGhoul(g *PrimitiveGeometry, e p.EnemyState, tick float64, s *StylizedSc
 	}
 }
 
-// Hips drop first. The shoulders roll back, the head tips to one side,
-// and the limbs settle asymmetrically around the original hit position.
-func fallenGhoul(rig carvedRig, fall float32) {
-	mix := func(a, b point3) point3 { return rl.Vector3Lerp(a, b, fall) }
-	hip := mix(v3(0, .746, -.08), v3(0, .18, 0))
-	chest := jointAt(hip, .11*fall, .3-1.77*fall)
-	rig.draw(ghPelvis, jointAt(hip, 0, -1.38*fall), 0)
-	rig.draw(ghChest, chest, 0)
-	neck := jointPoint(chest, 0, .53, .224-.21*fall)
-	skull := rl.MatrixMultiply(rl.MatrixRotateZ(-.84*fall), jointAt(neck, 0, -.19-1.31*fall))
-	rig.draw(ghHead, skull, 0)
-	jaw := jointAt(v3(0, -.116, 0), 0, .06+.33*fall)
-	rig.draw(ghJaw, rl.MatrixMultiply(jaw, skull), 0)
-	for _, k := range []float32{-1, 1} {
-		thigh := rl.Vector3Add(hip, v3(.107*k, 0, 0))
-		knee := mix(v3(.18*k, .4, .14), v3(.265*k, .19+.073*k, .362))
-		foot := mix(v3(.18*k, .083, -.08), v3(.305*k-.103, .096, .74-.05*k))
-		rig.limb(ghThigh, thigh, knee, 0)
-		rig.limb(ghShin, knee, foot, 0)
-		rig.draw(ghFoot, jointAt(foot, k*(.24+.83*fall), -1.22*fall), 0)
-		shoulder := jointPoint(chest, .212*k, .441, .003)
-		elbow := mix(v3(.405*k, .823, -.064), v3(.556*k, .11, -.307-.147*k))
-		wrist := mix(v3(.393*k, .553, .344), v3(.772*k, .104, .031-.273*k))
-		rig.limb(ghUpper, shoulder, elbow, 0)
-		rig.limb(ghFore, elbow, wrist, 0)
-		rig.draw(ghClaws, jointAt(wrist, k*(-.24+.81*fall), .27-1.27*fall), 0)
-	}
-}
-
-// Three short, tapered cuts follow the fingers, ending at their actual sweep.
-func clawTrace(root rl.Matrix, k, f, reach float32) {
-	for j := -1; j <= 1; j++ {
-		var last point3
-		for i := 0; i <= 7; i++ {
-			u := float32(i) / 7
-			q := ghoulHand(k, max(.5, f-u*.29), reach, point3{})
-			tip := jointPoint(root, q.X+.055*k*float32(j), q.Y-.12+.069*float32(j), q.Z+.25)
+// Sample the same solved wrist as the mesh, including the previous attack
+// phase when a trail spans the impact tick. No frame history is required.
+func clawTrace(root rl.Matrix, id p.EntityID, face swarmPose, tick float64, distance float32, hand int, comboTick float32) {
+	var last [3]point3
+	for i := 0; i <= 7; i++ {
+		u := float32(i) / 7
+		m := ghoulCombo(comboTick - 2.6*u)
+		if m.rake[hand] < .55 {
+			break
+		}
+		arm := ghoulArm(ghoulBodyAt(m, face, tick-2.6*float64(u), id), m, distance, hand)
+		wrist := rl.MatrixMultiply(arm.tip, root)
+		for j := range last {
+			tip := rl.Vector3Transform(ghoulTalon(hand, j), wrist)
 			if i > 0 {
-				rl.DrawCylinderEx(last, tip, .021*(1.15-u), .021*(1-u), 4, rl.Fade(rgb(0xffc28a), (.97-u*.84)*(1-animStep((f-1)/.32))))
+				rl.DrawCylinderEx(last[j], tip, .021*(1.15-u), .021*(1-u), 4, rl.Fade(rgb(0xffc28a), (.97-u*.84)*(1-animStep((m.rake[hand]-1.12)/.34))))
 			}
-			last = tip
+			last[j] = tip
 		}
 	}
 }

@@ -65,6 +65,8 @@ func TestAdjacentSprings(t *testing.T) {
 			if w.ActivateFountain(1) != nil || d.Doors[e.Entry].Blocked() || d.Doors[e.Exit].Blocked() {
 				t.Fatal("spring locked")
 			}
+			walkGraphHero(t, w, hero, d.Doors[e.Exit].Position)
+			walkGraphHero(t, w, hero, d.Doors[e.Entry].Position)
 			walkGraphHero(t, w, hero, to)
 			if !b.Visited || w.inCombat() {
 				t.Fatal("blocked neighbor")
@@ -74,6 +76,8 @@ func TestAdjacentSprings(t *testing.T) {
 				t.Fatal(err)
 			}
 			chooseFirstReward(t, w, hero)
+			walkGraphHero(t, w, hero, d.Doors[e.Entry].Position)
+			walkGraphHero(t, w, hero, d.Doors[e.Exit].Position)
 			walkGraphHero(t, w, hero, from)
 			if hero.Level != 3 || w.ActivateFountain(1) == nil {
 				t.Fatal("return reward")

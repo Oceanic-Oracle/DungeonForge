@@ -7,7 +7,7 @@ import (
 	"slices"
 )
 
-const MazeVersion = 14
+const MazeVersion = 15
 
 // Keep the v11 altar/guardian selection stream exactly; v12 only changes
 // the two boss-room environments and runtime entrance seals.
@@ -146,6 +146,14 @@ var mazeHeavy = [][]protocol.EnemyKind{{W, W, A}, {W, W, A, C}, {W, W, A, W}, {W
 var hardGroup = []protocol.EnemyKind{W, W, A, C}
 
 func mazeLayout(seed int64, attempt int, cosmetic int64) Layout {
+	l := patrolLayout(seed, attempt, cosmetic)
+	l.varyEncounters(seed, attempt)
+	l.placePartyEncounters(seed, attempt)
+	l.shapeHalls(seed, attempt)
+	return l
+}
+
+func patrolLayout(seed int64, attempt int, cosmetic int64) Layout {
 	l := mazeBase(seed, attempt, cosmetic)
 	l.addAltars(seed, attempt)
 	// Keep mazeBase available for the historical v1-v10 wire-layout tests.
@@ -158,7 +166,6 @@ func mazeLayout(seed int64, attempt int, cosmetic int64) Layout {
 	}
 	l.styleBossArenas()
 	l.placeSpearPatrols(seed, attempt)
-	l.placePartyEncounters(seed, attempt)
 	return l
 }
 
@@ -222,7 +229,7 @@ func mazeBase(seed int64, attempt int, cosmetic int64) Layout {
 	for i, a := range cells {
 		p := center(a)
 		half := protocol.Vec2{X: float32(10 + geometry.IntN(3)), Y: float32(10 + geometry.IntN(3))}
-		r := &Room{ID: protocol.RoomID(fmt.Sprintf("m%02d", i)), Name: catalog[geometry.IntN(len(catalog))].name, Bounds: Rect{p.Sub(half), p.Add(half)}, Role: RoleCombat, State: RoomIdle}
+		r := &Room{ID: protocol.RoomID(fmt.Sprintf("m%02d", i)), Name: catalog[geometry.IntN(len(catalog))].name, Bounds: Rect{Min: p.Sub(half), Max: p.Add(half)}, Role: RoleCombat, State: RoomIdle}
 		rooms[a] = r
 		l.Rooms = append(l.Rooms, r)
 		var group []protocol.EnemyKind

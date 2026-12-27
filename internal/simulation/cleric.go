@@ -89,7 +89,8 @@ func (w *World) updateCleric(cleric *Enemy, target *Player, dt float32) {
 	}
 	distance := cleric.Position.Distance(target.Position)
 	cleric.Aim = target.Position
-	if distance < 14 && cleric.AttackCooldown <= 0 && w.Dungeon.LineClear(cleric.Position, target.Position) {
+	visible := w.Dungeon.LineClear(cleric.Position, target.Position)
+	if distance < 14 && cleric.AttackCooldown <= 0 && visible {
 		cleric.State = "shoot"
 		cleric.StateLeft = .65
 		cleric.AttackDuration = .65
@@ -115,6 +116,10 @@ func (w *World) updateCleric(cleric *Enemy, target *Player, dt float32) {
 		speed *= .5
 	}
 	cleric.State = "move"
+	if !visible && w.Dungeon.IsMaze() {
+		w.advanceMelee(cleric, target.Position.Sub(cleric.Position).Normalize(), speed, dt)
+		return
+	}
 	cleric.Position = w.Dungeon.Move(cleric.Position, direction.Mul(speed*dt), cleric.Radius)
 	cleric.Velocity = direction.Mul(speed)
 }

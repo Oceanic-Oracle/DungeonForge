@@ -16,7 +16,7 @@ import (
 )
 
 // Cast through the same training commands as the game, then draw the real
-// network snapshot. Compare only the central playfield with those areas disabled.
+// network snapshot. Compare the central playfield with the skill hidden.
 func TestRanger46aTrainingCastFrames(t *testing.T) {
 	if os.Getenv("DUNGEONFORGE_RENDER_TEST") != "1" {
 		t.Skip("requires GL")
@@ -45,6 +45,7 @@ func TestRanger46aTrainingCastFrames(t *testing.T) {
 			{p.Flintskip, 6, "bounce"}, {p.Wallpin, 5, "burst"},
 			{p.QuarryBell, 10, "marked"}, {p.FletchingWind, 12, "curtain"},
 			{p.FletchingWind, 5, "caught"}, {p.RoyalFalcon, 7, "outbound"}, {p.RoyalFalcon, 19, "return"},
+			{p.PowerShot, 4, "flight"}, {p.PowerShot, 7, "impact"}, {p.PowerShot, 9, "splash"},
 		} {
 			w, err := simulation.NewWorldWithLayout(p.TrainingSeed, dungeon.TrainingLayout(p.TrainingSeed))
 			if err != nil {
@@ -75,7 +76,7 @@ func TestRanger46aTrainingCastFrames(t *testing.T) {
 				}
 			}
 			send(p.Action{Kind: p.ActionTraining, Command: "bind", Slot: p.SlotQ, Upgrade: p.Upgrade{Ability: tc.id}})
-			if tc.stage == "caught" {
+			if tc.stage == "caught" || tc.stage == "splash" {
 				send(p.Action{Kind: p.ActionTraining, Command: "toggle", Upgrade: p.Upgrade{Ability: tc.id, Rarity: "Legendary"}})
 			}
 			send(p.Action{Kind: p.ActionAbility, Slot: p.SlotQ, HasAim: true, AimPoint: aim})
@@ -90,7 +91,11 @@ func TestRanger46aTrainingCastFrames(t *testing.T) {
 				w.Step(config.FixedDelta)
 			}
 			s := w.Snapshot()
-			if len(s.Areas) != 1 || s.Areas[0].Owner != 1 || s.Areas[0].Skill != tc.id {
+			if tc.stage == "flight" {
+				if len(s.Projectiles) != 1 || s.Projectiles[0].Kind != p.PowerArrow || len(s.Areas) != 0 {
+					t.Fatal("expected a power arrow in flight", s.Projectiles, s.Areas)
+				}
+			} else if len(s.Areas) != 1 || s.Areas[0].Owner != 1 || s.Areas[0].Skill != tc.id {
 				t.Fatal(tc, "authoritative snapshot missing")
 			}
 			if tc.stage == "caught" && len(s.Areas[0].Path) != 4 || tc.stage == "return" && s.Areas[0].VolleyCount != 2 {
@@ -124,6 +129,9 @@ func TestRanger46aTrainingCastFrames(t *testing.T) {
 			}
 			base := s
 			base.Areas = nil
+			if tc.stage == "flight" {
+				base.Projectiles = nil
+			}
 			before := capture(base, false)
 			after := capture(s, true)
 			if len(before) != 880*540 || len(after) != len(before) {

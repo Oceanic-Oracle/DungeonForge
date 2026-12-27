@@ -11,12 +11,15 @@ import (
 // The initial state is a baseline, never a backlog of sounds to replay.
 type actionSounds struct {
 	tick        uint64
+	run, epoch  uint64
+	areas       []p.Area
 	players     []p.PlayerState
 	projectiles []p.ProjectileState
 	ready       bool
 }
 
 func (a *actionSounds) join(s p.Snapshot) {
+	a.run, a.epoch, a.areas = s.RunID, s.Training.Epoch, s.Areas
 	a.tick, a.players, a.projectiles, a.ready = s.Tick, s.Players, s.Projectiles, true
 }
 
@@ -27,7 +30,7 @@ type actionCue struct {
 }
 
 func (a *actionSounds) observe(s p.Snapshot, emit func(actionCue)) {
-	if !a.ready {
+	if !a.ready || s.RunID != a.run || s.Training.Epoch != a.epoch {
 		a.join(s)
 		return
 	}
@@ -37,6 +40,9 @@ func (a *actionSounds) observe(s p.Snapshot, emit func(actionCue)) {
 	defer a.join(s)
 	if s.WaitingHost != 0 {
 		return
+	}
+	if !s.Defeat && !s.Victory {
+		a.areaSounds(s, emit)
 	}
 	for _, h := range s.Players {
 		old, ok := soundPlayer(a.players, h.ID)
@@ -97,7 +103,7 @@ func (a *actionSounds) observe(s p.Snapshot, emit func(actionCue)) {
 		}
 	}
 	for _, hit := range s.Hits {
-		if hit.Sword != nil || hit.Tick <= a.tick || hit.Tick > s.Tick || s.Tick-hit.Tick > 2*p.SnapshotEvery {
+		if hit.Sword != nil || !a.fresh(hit.Tick, s.Tick) {
 			continue
 		}
 		if _, ok := soundPlayer(s.Players, hit.TargetID); ok {
@@ -112,6 +118,78 @@ func (a *actionSounds) observe(s p.Snapshot, emit func(actionCue)) {
 			// Use the material bank already used by the sword, with a gentler
 			// attack for projectile and area contacts.
 			emit(actionCue{cueID(meleeNames[contactSound(s, hit)]), hit.Position, .31})
+		}
+	}
+}
+
+func (a *actionSounds) fresh(event, now uint64) bool {
+	return event > a.tick && event <= now && now-event <= 2*p.SnapshotEvery
+}
+
+func (a *actionSounds) areaSounds(s p.Snapshot, emit func(actionCue)) {
+	for _, pulse := range s.LightPulses {
+		if pulse.Grant || !a.fresh(pulse.Tick, s.Tick) {
+			continue
+		}
+		switch pulse.Skill {
+		case p.Sanctuary:
+			emit(actionCue{sanctuaryPulseCue, pulse.Center, .36})
+		case p.HolyFire:
+			emit(actionCue{fireImpactCue, pulse.Center, .43})
+		}
+	}
+	for _, z := range s.Areas {
+		switch z.Skill {
+		case p.Rain:
+			if s.Tick <= z.CastTick {
+				continue
+			}
+			n := int((s.Tick - z.CastTick) / config.VolleyTicks)
+			if n > 0 && n < z.VolleyCount && a.fresh(volleyTick(z, n), s.Tick) {
+				emit(actionCue{rainImpactCue, z.Center, .51})
+			}
+		case p.Earthsplitter:
+			for j, at := range z.Path {
+				if a.fresh(z.CastTick+config.EruptionDelay(j), s.Tick) {
+					emit(actionCue{stoneImpactCue, at, .42})
+				}
+				if z.StrongFinal && a.fresh(z.CastTick+config.EruptionDelay(2*len(z.Path)-1-j), s.Tick) {
+					emit(actionCue{stoneImpactCue, at, .36})
+				}
+			}
+		case p.JudgmentBell, p.VotiveThread, p.SeraphDescent:
+			// These zones report completed beats, even when they miss.
+			if z.VolleyCount == 0 || s.Tick-a.tick > 2*p.SnapshotEvery {
+				continue
+			}
+			for _, prev := range a.areas {
+				if prev.Skill != z.Skill || prev.Owner != z.Owner || prev.CastTick != z.CastTick || prev.VolleyCount >= z.VolleyCount {
+					continue
+				}
+				id := threadPulseCue
+				if z.Skill == p.JudgmentBell {
+					id = bellImpactCue
+				} else if z.Skill == p.SeraphDescent {
+					id = wingBeatCue
+					if z.VolleyCount == 3 {
+						id = seraphImpactCue
+					}
+				}
+				emit(actionCue{id, z.Center, .43})
+				break
+			}
+		}
+	}
+	// Rain disappears on its last damage tick. Consult only the preceding
+	// snapshot, so early removal cannot leave a timer running.
+	for _, z := range a.areas {
+		if z.Skill != p.Rain || z.VolleyCount <= 0 || !a.fresh(volleyTick(z, z.VolleyCount), s.Tick) {
+			continue
+		}
+		if z.StrongFinal {
+			emit(actionCue{rainFinalCue, z.Center, .64})
+		} else {
+			emit(actionCue{rainImpactCue, z.Center, .51})
 		}
 	}
 }
@@ -192,6 +270,7 @@ func (r *Renderer) playActions(s p.Snapshot, listener, right p.Vec2) {
 	})
 	for _, c := range pending[:count] {
 		pan := ratPan(right, c.position.Sub(listener))
+		id, n := a.nextSound(c.id)
 		switch c.id {
 		case "metal", "flesh", "bone", "swing":
 			kind := boneSound
@@ -202,10 +281,9 @@ func (r *Renderer) playActions(s p.Snapshot, listener, right p.Vec2) {
 			} else if c.id == "swing" {
 				kind = swingSound
 			}
-			r.melee.play(meleeCue{kind, int(s.Tick % 2), c.level, pan})
+			r.melee.play(meleeCue{kind, int(n % 2), c.level, pan})
 		default:
-			pitch := .97 + .01*float32(s.Tick%7)
-			a.play(c.id, c.level*a.combatGain, pan, pitch)
+			a.play(id, c.level*a.combatGain, pan, combatPitch(n))
 		}
 	}
 }

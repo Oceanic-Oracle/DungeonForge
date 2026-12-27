@@ -11,130 +11,212 @@ const (
 	ghFoot
 	ghUpper
 	ghFore
-	ghClaws
+	ghLeftClaw
+	ghRightClaw
 	ghParts
 )
 
-// A starved, hunched corpse. The ribs follow the curve of the chest and the
-// mandible hinges behind the upper fangs. The arm and leg pieces are unit length.
+// The cranium, ribs and knuckles catch the light even from the overhead camera.
+// Keep the lower jaw in hinge space and the four long bones at unit length.
 func carveGhoul(voxel bool) []carving {
 	parts := make([]carving, ghParts)
 	for i := range parts {
 		parts[i].voxel = voxel
 	}
 	const (
-		hide   = 0x887f7e
-		pale   = 0xb9ac98
-		crease = 0x544238
-		tendon = 0x80423c
-		wound  = 0x571e24
-		bone   = 0xe6cf9e
-		tooth  = 0xffefc6
-		dark   = 0x211920
-		rag    = 0x682f32
-		strap  = 0x432a24
-		iron   = 0x665c50
+		skin    = 0x88969a
+		pale    = 0xc3c5b3
+		shadow  = 0x475161
+		bruise  = 0x503847
+		gum     = 0x8e3037
+		maw     = 0x230f1b
+		socket  = 0x191521
+		hair    = 0x252031
+		lock    = 0x473043
+		ivory   = 0xe7c896
+		tooth   = 0xffedc1
+		horn    = 0x946753
+		rag     = 0x812234
+		hem     = 0xcb4737
+		leather = 0x422329
+		metal   = 0x504048
+		brass   = 0xbb7840
 	)
 	b := &parts[ghChest]
-	b.form(hide, point3{}, section{-.08, .13, .115, 0}, section{.1, .105, .108, -.02}, section{.22, .16, .15, -.035}, section{.4, .226, .194, -.03}, section{.5, .205, .165, -.026}, section{.59, .135, .11, -.028}, section{.62, .06, .05, 0})
-	b.rod(crease, v3(0, .15, -.15), v3(0, .57, -.16), .045, .04, 6)
-	for i := range 7 {
-		y := .15 + .073*float32(i)
-		f := animSin(float32(i) * .45)
-		z := -.152 - .067*f
-		b.rod(pale, v3(0, y, z+.03), v3(0, y+.045, z-.055*f), .045, .018, 5)
-	}
+	b.form(shadow, point3{}, section{-.06, .147, .125, 0}, section{.11, .129, .113, -.035},
+		section{.28, .208, .17, -.045}, section{.43, .258, .204, -.035}, section{.57, .197, .161, -.02},
+		section{.65, .113, .101, .006})
+	b.form(skin, v3(0, .45, .012), section{-.16, .175, .124, 0}, section{.012, .27, .165, 0},
+		section{.12, .213, .163, 0}, section{.16, .13, .142, 0})
+	b.rod(skin, v3(0, .45, .05), v3(0, .535, .265), .154, .119, 8)
 	for _, k := range []float32{-1, 1} {
-		// Prominent scapulae and collarbones, with a sunken gap below each.
-		b.form(pale, v3(k*.141, .405, -.11), section{-.18, .02, .025, 0}, section{.03, .084, .085, -.028}, section{.117, .05, .046, 0})
-		b.spine(pale, .026, v3(0, .39, .154), v3(.13*k, .44, .121), v3(.224*k, .47, .03))
-		b.spine(tendon, .017, v3(k*.1, .125, .065), v3(k*.115, .24, .1), v3(k*.18, .41, .109))
+		// Barrel chest, raised shoulder blades and a pinched waist.
+		b.rod(skin, v3(.12*k, .24, -.1), v3(.178*k, .53, -.113), .066, .116, 7)
+		b.rod(pale, v3(.145*k, .35, -.15), v3(.208*k, .572, -.14), .024, .065, 6)
+		b.rod(skin, v3(.105*k, .09, .04), v3(.194*k, .384, .062), .035, .063, 6)
+		b.spine(pale, .034, v3(0, .397, .167), v3(.126*k, .458, .153), v3(.25*k, .483, .049))
+		for j := range 3 {
+			f := float32(j)
+			x, y, z := k*(.17+.028*f), .186+.07*f, .11+.024*f
+			b.spine(pale, .023, v3(x, y+.058, -.012), v3(.72*x, y, z*.75), v3(.033*k, y+.028, z))
+		}
+		// A ragged mantle framing the exposed row of vertebrae.
 		for j := range 4 {
 			f := float32(j)
-			y := .171 + .058*f
-			x := (.15 + .022*f) * k
-			z := .096 + .018*f
-			b.spine(crease, .024, v3(x, y+.045, 0), v3(.71*x, y, z*.81), v3(.032*k, y+.025, z))
-			b.spine(pale, .022, v3(x, y+.066, 0), v3(.72*x, y+.022, z*.85), v3(.028*k, y+.046, z))
+			b.rod(hair, v3(k*(.07+.039*f), .558, -.018), v3(k*(.105+.064*f), .684-.044*f, -.34+.041*f), .088-.008*f, .004, 5)
+			b.rod(lock, v3(k*(.09+.04*f), .52, -.077), v3(k*(.127+.068*f), .589-.083*f, -.297+.031*f), .061, .003, 5)
 		}
+	}
+	for i := range 6 {
+		f := float32(i)
+		y, z := .156+.083*f, -.14-.08*animSin(.49*f)
+		b.rod(bruise, v3(0, y, z+.04), v3(0, y+.05, z-.036), .078, .049, 6)
+		b.rod(ivory, v3(0, y+.036, z-.018), v3(0, y+.073-.006*f, z-.091-.031*f), .047+.004*f, .006, 5)
 	}
 	b = &parts[ghPelvis]
-	b.form(rag, point3{}, section{-.165, .185, .126, -.045}, section{0, .17, .13, 0}, section{.065, .125, .115, 0})
-	b.form(strap, point3{}, section{-.036, .183, .143, 0}, section{.036, .159, .129, 0})
-	b.box(iron, v3(.042, 0, .135), .078, .065, .028)
-	for i := range 9 {
-		a := float64(i) * .698
-		u, v := radial(a), radial(a+.69)
-		cloth := uint32(rag)
-		if i%2 == 1 {
-			cloth = 0x8c4640
+	b.form(leather, point3{}, section{-.165, .185, .136, -.045}, section{0, .19, .145, 0}, section{.085, .133, .118, 0})
+	for i := range 11 {
+		a := float64(i) * .5712
+		u, v := radial(a), radial(a+.586)
+		c := uint32(rag)
+		if i%3 == 1 {
+			c = 0x621f30
 		}
-		b.sheet(cloth, v3(u.X*.177, -.02, u.Z*.14), v3(v.X*.177, -.02, v.Z*.14), v3(v.X*.227, -.128, v.Z*.18-.05), v3(u.X*.219, -.19-.045*float32(i%3), u.Z*.19-.07))
+		length := .179 + .057*float32((i*5)%4)
+		b.sheet(c, v3(u.X*.187, .008, u.Z*.15), v3(v.X*.187, .008, v.Z*.15),
+			v3(v.X*.254, -.17, v.Z*.212-.044), v3(u.X*.239, -length, u.Z*.208-.09))
 	}
+	b.form(rag, point3{}, section{-.091, .203, .163, 0}, section{.008, .197, .158, 0}, section{.059, .164, .138, 0})
+	b.spine(hem, .018, v3(-.171, .03, .04), v3(-.08, .003, .148), v3(.09, -.049, .146), v3(.186, -.067, .055))
+	b.box(brass, v3(.038, -.02, .166), .102, .084, .024)
+	b.box(leather, v3(.038, -.02, .183), .059, .045, .016)
+
 	b = &parts[ghHead]
-	b.form(hide, point3{}, section{-.078, .127, .123, .03}, section{.032, .18, .173, .005}, section{.135, .19, .177, -.026}, section{.224, .144, .139, -.04}, section{.261, .065, .067, -.051})
-	// Receding gums, sunken sockets and swept-back ears.
-	b.form(wound, point3{}, section{-.086, .15, .087, .134}, section{-.025, .161, .084, .13}, section{.039, .103, .071, .111})
-	b.rod(crease, v3(0, .082, .14), v3(0, .003, .218), .043, .038, 5)
-	for _, k := range []float32{-1, 1} {
-		b.rod(hide, v3(k*.14, .072, -.02), v3(k*.275, .189, -.206), .065, .004, 5)
-		b.rod(tendon, v3(k*.16, .071, .012), v3(k*.247, .154, -.148), .039, .006, 5)
-		b.rod(dark, v3(k*.046, .06, .153), v3(k*.137, .099, .108), .057, .05, 6)
-		b.spine(hide, .033, v3(k*.021, .111, .17), v3(k*.079, .146, .15), v3(k*.157, .144, .082))
-		b.spine(pale, .034, v3(k*.154, .05, .084), v3(k*.143, .007, .155), v3(k*.102, -.043, .183))
-		b.rod(tendon, v3(k*.131, .102, .106), v3(k*.062, .23, .033), .013, .003, 4)
-		b.rod(crease, v3(k*.017, .011, .237), v3(k*.024, .043, .202), .012, .003, 5)
-		parts[ghEyes].rod(0xf34b13, v3(k*.071, .068, .201), v3(k*.099, .079, .192), .019, .022, 7)
-		parts[ghEyes].rod(0xffbe61, v3(k*.085, .056, .216), v3(k*.085, .088, .213), .006, .004, 5)
-	}
-	b.spine(tendon, .011, v3(-.14, .136, .096), v3(-.087, .209, .081), v3(-.025, .248, .007))
-	b = &parts[ghJaw]
-	b.form(wound, point3{}, section{-.074, .116, .094, .12}, section{-.029, .154, .123, .119}, section{0, .138, .119, .118})
-	b.form(hide, point3{}, section{-.103, .075, .061, .14}, section{-.064, .131, .105, .127}, section{-.028, .153, .117, .102})
-	for _, k := range []float32{-1, 1} {
-		b.rod(hide, v3(k*.131, .035, .01), v3(k*.112, -.066, .182), .04, .029, 6)
-	}
-	for j := -4; j <= 4; j++ {
-		x := float32(j) * .032
-		z := .223 - 3.4*x*x
-		fang := .046 + .009*float32(j%3)
-		if j == 3 || j == -3 {
-			fang = .11
+	b.form(skin, point3{}, section{-.084, .136, .121, .006}, section{.026, .18, .157, .012},
+		section{.134, .198, .18, -.012}, section{.218, .156, .157, -.025}, section{.261, .087, .107, -.055})
+	// Swept-back locks break up the round skull in profile.
+	b.form(hair, v3(0, .159, -.09), section{-.126, .161, .125, 0}, section{.044, .186, .156, -.015}, section{.106, .12, .119, .018})
+	for j := -3; j <= 3; j++ {
+		x := float32(j) * .052
+		y := .234 - 2.85*x*x
+		c := uint32(hair)
+		if j%2 != 0 {
+			c = lock
 		}
-		parts[ghHead].rod(tooth, v3(x, -.063, z), v3(.93*x, -.063-fang, z+.013), .018, .003, 5)
-		b.rod(bone, v3(x, -.029, z+.01), v3(x*.95, .022, z+.027), .015, .002, 5)
+		b.rod(c, v3(x, y, .012), v3(1.38*x-.037, y+.096+.027*float32(j%2), -.299+2*x*x), .065, .002, 5)
 	}
+	b.form(maw, point3{}, section{-.115, .121, .067, .067}, section{-.055, .167, .115, .112}, section{.045, .121, .092, .09})
+	b.form(gum, point3{}, section{-.058, .152, .113, .141}, section{-.017, .154, .114, .14}, section{.036, .081, .085, .13})
+	b.rod(pale, v3(0, .127, .155), v3(0, .023, .236), .035, .056, 6)
+	for _, k := range []float32{-1, 1} {
+		b.rod(socket, v3(.017*k, .011, .269), v3(.027*k, .05, .237), .017, .005, 5)
+		b.rod(shadow, v3(.145*k, .016, -.008), v3(.24*k, .091, -.223), .069, .004, 5)
+		b.rod(bruise, v3(.156*k, .025, .022), v3(.228*k, .068, -.155), .043, .002, 5)
+		// The dark sockets extend beyond the emissive slits in both modes.
+		b.rod(socket, v3(.05*k, .056, .162), v3(.149*k, .099, .106), .061, .044, 7)
+		b.rod(pale, v3(.018*k, .101, .195), v3(.154*k, .175, .106), .039, .05, 6)
+		b.rod(skin, v3(.105*k, .153, .117), v3(.196*k, .172, -.023), .046, .014, 5)
+		b.rod(pale, v3(.171*k, .062, .105), v3(.104*k, -.006, .216), .047, .026, 6)
+		b.rod(bruise, v3(.134*k, -.034, .174), v3(.185*k, .023, .074), .026, .012, 5)
+		eye := &parts[ghEyes]
+		eye.rod(0xe62806, v3(.041*k, .055, .216), v3(.081*k, .066, .203), .007, .031, 6)
+		eye.rod(0xff420b, v3(.081*k, .066, .203), v3(.137*k, .107, .166), .03, .002, 6)
+		eye.rod(0xffce52, v3(.08*k, .041, .231), v3(.083*k, .087, .228), .01, .008, 5)
+	}
+	// A split scar over one eye.
+	b.spine(gum, .009, v3(-.124, .21, .078), v3(-.091, .143, .191), v3(-.103, .126, .192))
+	b.rod(gum, v3(-.078, .044, .213), v3(-.068, -.004, .226), .009, .004, 4)
+	b = &parts[ghJaw]
+	b.form(shadow, point3{}, section{-.141, .077, .074, .146}, section{-.106, .126, .1, .151}, section{-.058, .141, .105, .136})
+	b.form(gum, point3{}, section{-.078, .134, .096, .149}, section{-.044, .143, .112, .135})
+	b.form(maw, point3{}, section{-.049, .128, .106, .114}, section{-.04, .123, .1, .114})
+	b.rod(0xbc414b, v3(0, -.046, .041), v3(0, -.038, .175), .063, .039, 6)
+	for _, k := range []float32{-1, 1} {
+		b.rod(skin, v3(.128*k, .048, -.02), v3(.112*k, -.096, .161), .049, .037, 6)
+		b.rod(pale, v3(.122*k, -.091, .154), v3(.009*k, -.127, .212), .027, .026, 5)
+	}
+	for i, length := range []float32{.057, .139, .04, .069, .047, .067, .055, .126, .068} {
+		x := float32(i-4) * .033
+		z := .251 - 4.1*x*x
+		r := float32(.019)
+		if length > .1 {
+			r = .028
+			z += .011
+		}
+		parts[ghHead].rod(tooth, v3(x, -.034, z), v3(x*.85, -.039-length, z+.019), r, .002, 5)
+		if i != 8 {
+			x += .016
+			z = .247 - 3.7*x*x
+			b.rod(ivory, v3(x, -.064, z), v3(x*1.19, -.023+.016*float32(i%3), z+.015), .017, .002, 5)
+		}
+	}
+
 	b = &parts[ghThigh]
-	b.form(hide, point3{}, section{-.06, .101, .1, 0}, section{.31, .11, .115, 0}, section{.83, .077, .081, 0}, section{1.1, .066, .066, 0})
-	b.rod(tendon, v3(.069, .16, .06), v3(.028, .86, .06), .033, .013, 5)
+	b.form(skin, point3{}, section{-.06, .105, .093, 0}, section{.29, .129, .128, .008},
+		section{.79, .084, .089, .003}, section{1.13, .073, .076, 0})
+	b.rod(pale, v3(0, .24, .099), v3(0, .8, .075), .044, .014, 5)
+	b.form(bruise, point3{}, section{.74, .096, .095, 0}, section{.96, .086, .091, .003})
 	b = &parts[ghShin]
-	b.form(crease, point3{}, section{-.06, .068, .071, 0}, section{.26, .084, .08, 0}, section{.78, .044, .046, 0}, section{1.05, .049, .043, 0})
-	b.rod(pale, v3(0, .04, .045), v3(0, .96, .04), .046, .019, 6)
-	b = &parts[ghFoot]
-	b.form(hide, point3{}, section{-.074, .084, .144, .062}, section{-.008, .079, .114, .05}, section{.06, .051, .056, 0})
-	for j := -1; j <= 1; j++ {
-		x := float32(j) * .054
-		b.rod(bone, v3(x, -.038, .132), v3(1.3*x, -.076, .259), .032, .005, 5)
+	b.form(shadow, point3{}, section{-.1, .081, .085, 0}, section{.28, .094, .096, -.024},
+		section{.76, .049, .053, -.012}, section{1.08, .061, .061, 0})
+	b.rod(pale, v3(0, -.024, .061), v3(0, .286, .061), .064, .035, 6)
+	b.rod(skin, v3(0, .204, .057), v3(0, .94, .037), .041, .023, 6)
+	b.form(leather, point3{}, section{.56, .078, .08, -.009}, section{.91, .073, .074, 0})
+	for i := range 3 {
+		y := .57 + .119*float32(i)
+		b.form(horn, point3{}, section{y, .08, .083, -.006}, section{y + .03, .079, .082, -.006})
 	}
+	b = &parts[ghFoot]
+	b.form(shadow, point3{}, section{-.081, .102, .148, .06}, section{-.016, .092, .124, .041}, section{.073, .056, .064, 0})
+	for j := -1; j <= 1; j++ {
+		x := float32(j) * .065
+		b.rod(skin, v3(x*.79, -.039, .083), v3(x, -.043, .193), .042, .036, 6)
+		b.rod(ivory, v3(x, -.03, .174), v3(1.33*x, -.079, .278-6*x*x), .03, .003, 5)
+	}
+
 	b = &parts[ghUpper]
-	b.form(hide, point3{}, section{-.14, .065, .068, 0}, section{.063, .107, .116, 0}, section{.32, .08, .092, 0}, section{.79, .059, .063, 0}, section{1.08, .063, .071, 0})
-	b.rod(tendon, v3(.04, .18, .08), v3(.013, .86, .04), .028, .018, 6)
-	b.form(strap, point3{}, section{.35, .088, .094, 0}, section{.44, .086, .093, 0})
-	b.form(iron, point3{}, section{.465, .082, .086, 0}, section{.51, .079, .084, 0})
+	b.form(skin, point3{}, section{-.233, .083, .082, 0}, section{.018, .149, .156, -.009},
+		section{.284, .132, .128, 0}, section{.73, .087, .091, 0}, section{1.121, .079, .078, 0})
+	b.rod(pale, v3(0, -.125, .082), v3(0, .345, .083), .069, .037, 6)
+	b.rod(shadow, v3(0, .125, -.092), v3(0, .977, -.058), .072, .029, 6)
+	b.form(leather, point3{}, section{.357, .135, .128, 0}, section{.496, .119, .12, 0})
+	b.form(rag, point3{}, section{.387, .134, .13, 0}, section{.45, .131, .129, 0})
+	b.rod(bruise, v3(-.097, .226, .099), v3(.035, .066, .144), .017, .004, 5)
+	b.rod(gum, v3(-.066, .287, .118), v3(.056, .101, .133), .012, .003, 5)
 	b = &parts[ghFore]
-	b.form(hide, point3{}, section{-.076, .061, .066, 0}, section{.26, .083, .086, 0}, section{.8, .047, .052, 0}, section{1.04, .052, .054, 0})
-	b.rod(pale, v3(-.052, 0, .043), v3(-.014, .96, .048), .026, .012, 6)
-	b.form(iron, point3{}, section{.69, .062, .067, 0}, section{.83, .06, .063, 0})
-	b.form(strap, point3{}, section{.72, .064, .071, 0}, section{.8, .063, .066, 0})
-	b = &parts[ghClaws]
-	b.form(hide, point3{}, section{-.052, .094, .064, .077}, section{.007, .102, .09, .062}, section{.049, .079, .071, .041})
-	for j := -2; j <= 2; j++ {
-		x := float32(j) * .045
-		z := .236 - 6*x*x
-		a, m, tip := v3(x*.78, 0, .084), v3(x*1.35, .025, z), v3(x*1.49, -.072, z+.099)
-		b.rod(pale, a, m, .026, .021, 5)
-		b.rod(bone, m, tip, .023, .005, 5)
-		b.rod(crease, tip, v3(tip.X, -.125, tip.Z+.01), .01, .001, 4)
+	b.form(shadow, point3{}, section{-.115, .072, .074, 0}, section{.22, .116, .115, -.014},
+		section{.72, .068, .069, 0}, section{1.08, .062, .066, 0})
+	b.rod(skin, v3(0, .123, .052), v3(0, .912, .029), .068, .028, 6)
+	b.rod(pale, v3(0, .22, -.085), v3(0, -.242, -.132), .071, .008, 5)
+	b.rod(skin, v3(0, .22, -.082), v3(0, .857, -.044), .068, .023, 6)
+	b.form(metal, point3{}, section{.61, .095, .097, 0}, section{.919, .089, .094, 0})
+	for _, y := range []float32{.607, .85} {
+		b.form(brass, point3{}, section{y, .098, .103, 0}, section{y + .051, .098, .102, 0})
+	}
+	for i, k := range []float32{-1, 1} {
+		b = &parts[ghLeftClaw+i]
+		b.form(shadow, point3{}, section{-.062, .106, .09, .079}, section{.004, .122, .118, .068}, section{.069, .086, .092, .054})
+		// Four splayed fingers and an opposing thumb, mirrored at the wrist.
+		for j := range 5 {
+			x := (float32(j) - 1.5) * .064 * k
+			z := .26 - 5*x*x
+			a, knuckle, nail := v3(x*.76, .011, .073), v3(x*1.14, .037, z-.066), v3(x*1.54, -.008, z+.015)
+			tip := ghoulTalon(i, j)
+			if j == 4 {
+				a, knuckle, nail, tip = v3(-.052*k, 0, .03), v3(-.152*k, -.011, .089), v3(-.196*k, -.063, .138), v3(-.156*k, -.137, .202)
+			}
+			b.rod(skin, a, knuckle, .04, .033, 6)
+			b.rod(pale, knuckle, nail, .036, .026, 5)
+			bend := v3(tip.X, tip.Y+.113, tip.Z+.018)
+			b.rod(ivory, nail, bend, .032, .022, 5)
+			b.rod(tooth, bend, tip, .024, .002, 5)
+		}
 	}
 	return parts
+}
+
+// Model-space endpoint shared by the mesh and the slash trail.
+func ghoulTalon(hand, finger int) point3 {
+	x := (float32(finger) - 1.5) * .064 * float32(hand*2-1)
+	return v3(x*1.61, -.167, .351-5*x*x)
 }

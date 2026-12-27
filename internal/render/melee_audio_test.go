@@ -175,6 +175,14 @@ func TestMeleeDevice(t *testing.T) {
 		t.Fatal("audio initialization")
 	}
 	rl.SetMasterVolume(0)
+	r.sound.updateScrape(kingScrape{speed: 1}, p.Vec2{}, p.Vec2{X: 1})
+	if sound, ok := r.sound.sounds[scrapeCue]; !ok || !rl.IsSoundPlaying(sound) {
+		t.Fatal("moving sword silent")
+	}
+	r.sound.updateScrape(kingScrape{}, p.Vec2{}, p.Vec2{X: 1})
+	if rl.IsSoundPlaying(r.sound.sounds[scrapeCue]) {
+		t.Fatal("sword scrape continued after stop")
+	}
 	for _, ids := range config.UpgradeableSkills {
 		for _, id := range ids {
 			if _, ok := r.sound.sounds[cueID(id)]; !ok {

@@ -165,6 +165,48 @@ func TestPack47WarriorDriveCannotCrossThinPropAndPlantsAfterMiss(t *testing.T) {
 	}
 }
 
+func TestRangedEnemiesRoundColumn(t *testing.T) {
+	for _, kind := range []p.EnemyKind{p.SkeletonArcher, p.SkeletonCleric} {
+		w := newDraft47(t, 15, 1)
+		h := w.Players[1]
+		acceptDraft47(t, w, h, 1)
+		var column dungeon.Prop
+		for _, prop := range w.Dungeon.Props {
+			if prop.Kind == dungeon.Column {
+				column = prop
+				break
+			}
+		}
+		if column.Kind != dungeon.Column {
+			t.Fatal("missing cover")
+		}
+		id := w.Dungeon.FindRoom(column.Position)
+		center := w.Dungeon.Room(id).Bounds.Center()
+		dir := center.Sub(column.Position).Normalize()
+		h.RoomID, h.Position = id, column.Position.Add(dir.Mul(5))
+		e := pursuitEnemy(w, h, 16, kind, column.Position.Sub(dir.Mul(2)))
+		e.RoomID = id
+		if w.Dungeon.LineClear(e.Position, h.Position) {
+			t.Fatal("no initial cover")
+		}
+		for i := 0; i < 4*p.TickRate && !w.Dungeon.LineClear(e.Position, h.Position); i++ {
+			if kind == p.SkeletonArcher {
+				w.updateArcher(e, h, config.FixedDelta)
+			} else {
+				w.updateCleric(e, h, config.FixedDelta)
+			}
+			w.Tick++
+			w.Time += config.FixedDelta
+			if !w.Dungeon.CanOccupy(e.Position, e.Radius) || len(w.Projectiles) != 0 {
+				t.Fatal("shot or moved through column", kind)
+			}
+		}
+		if !w.Dungeon.LineClear(e.Position, h.Position) {
+			t.Fatal("stuck behind column", kind, e.Position)
+		}
+	}
+}
+
 func TestPack47HoldForPendingFearOrGhoulBite(t *testing.T) {
 	w, h := newTestWorld(t, p.Ranger)
 	room := w.Dungeon.Room("hall")
@@ -172,7 +214,9 @@ func TestPack47HoldForPendingFearOrGhoulBite(t *testing.T) {
 	h.RoomID, h.Position = room.ID, o
 	w.Tick = 100
 	warrior := pursuitEnemy(w, h, 10, p.SkeletonWarrior, o.Add(p.Vec2{X: 1.55}))
-	reserved := pursuitEnemy(w, h, 11, p.Spirit, o.Add(p.Vec2{X: 3.6}))
+	// Both sides can reach the same hero, even when the windups start
+	// more than eight metres apart in a wide room.
+	reserved := pursuitEnemy(w, h, 11, p.Spirit, o.Add(p.Vec2{X: -6.6}))
 	for _, snapshot := range []struct {
 		kind  p.EnemyKind
 		state string

@@ -15,6 +15,7 @@ const (
 	Basin
 	SoulObelisk
 	KnightMemorial
+	Column
 )
 
 // Props are shared by both renderers and the authoritative movement simulation.

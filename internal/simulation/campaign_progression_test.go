@@ -130,6 +130,61 @@ func clearCampaign47(t *testing.T, w *World, room *d.Room) {
 	}
 }
 
+func TestCampaignHordeAndMorgraveRecovery(t *testing.T) {
+	for size := 1; size <= 3; size++ {
+		for _, horde := range []bool{true, false} {
+			w := newDraft47(t, 15, size)
+			for _, h := range w.sortedPlayers() {
+				acceptDraft47(t, w, h, 1)
+				h.Resources.HP = 1
+			}
+			var room *d.Room
+			for _, r := range w.Dungeon.Rooms {
+				if horde && len(r.Waves) > 0 || !horde && r.Role == d.RoleMiniboss {
+					room = r
+					break
+				}
+			}
+			if room == nil {
+				t.Fatal("missing campaign encounter")
+			}
+			fraction := [3]float32{.30, .15, .10}[size-1]
+			if horde {
+				fraction = [3]float32{.19, .10, .07}[size-1]
+				w.startRoom(room)
+				for i := range room.Waves {
+					if w.wave.Number != i+1 || w.Players[1].Resources.HP != 1 {
+						t.Fatal("early wave reward", size, i)
+					}
+					for _, e := range w.Enemies {
+						e.HP, e.Dead = 0, true
+					}
+					w.checkCombatEnd()
+					if i+1 < len(room.Waves) {
+						w.Tick = w.wave.NextTick
+						w.checkCombatEnd()
+					}
+				}
+			} else {
+				clearCampaign47(t, w, room)
+			}
+			if room.State != d.RoomCleared {
+				t.Fatal("unfinished", size, room.ID)
+			}
+			w.checkCombatEnd()
+			for _, h := range w.sortedPlayers() {
+				want := float32(1)
+				if h.Class != p.Cleric {
+					want += fraction * h.Resources.MaxHP
+				}
+				if h.Resources.HP != want {
+					t.Fatalf("size %d room %s class %s: got %.2f want %.2f", size, room.ID, h.Class, h.Resources.HP, want)
+				}
+			}
+		}
+	}
+}
+
 func TestCampaignSpringsAndTriage47(t *testing.T) {
 	for _, size := range []int{1, 2, 3} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
@@ -187,10 +242,7 @@ func TestCampaignSpringsAndTriage47(t *testing.T) {
 			for _, hero := range w.sortedPlayers() {
 				want := float32(1)
 				if hero.Class != p.Cleric {
-					portion := float32(.19)
-					if size > 1 {
-						portion = .07
-					}
+					portion := [...]float32{.19, .10, .07}[size-1]
 					want += hero.Resources.MaxHP * portion
 				}
 				if hero.Resources.HP != want {

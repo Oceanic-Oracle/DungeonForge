@@ -311,6 +311,10 @@ func (w *World) updateArcher(e *Enemy, target *Player, dt float32) {
 			}
 		}
 	}
+	if !observation.Visible && w.Dungeon.IsMaze() && (decision.State == ai.KeepDistance || decision.State == ai.Move) && e.State != "dodge" {
+		w.advanceMelee(e, target.Position.Sub(e.Position).Normalize(), speed, dt)
+		return
+	}
 	e.Velocity = decision.Move.Mul(speed)
 	e.Position = w.Dungeon.Move(e.Position, e.Velocity.Mul(dt), e.Radius)
 }

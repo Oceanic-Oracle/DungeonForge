@@ -48,7 +48,7 @@ func TestKingWalkHasPlantedFeetAtActualSpeed(t *testing.T) {
 		}
 	}
 }
-func TestKingWalkNaturalKneeAndShoulderCarry(t *testing.T) {
+func TestKingWalkNaturalKneeAndSwordDrag(t *testing.T) {
 	base := kingCarry(0, 0)
 	for step := float32(0); step < 2*math.Pi; step += .025 {
 		pelvis := kingWalkPelvis(base, step, 1, v3(.065*kingSin(step), 1.73-.035*kingCos(2*step), 0), true)
@@ -70,8 +70,8 @@ func TestKingWalkNaturalKneeAndShoulderCarry(t *testing.T) {
 			}
 		}
 		p := kingWalkSway(base, step, 1)
-		if p.socket != 1 || p.free != 1 || rl.Vector3Distance(p.along(.68), base.along(.68)) > .00001 || p.axis.Z > -.90 {
-			t.Fatal("walking lost the one-hand shoulder grip", step, p)
+		if p.socket != 0 || p.free != 1 || rl.Vector3Distance(p.along(kingBlade), base.along(kingBlade)) > .00001 || p.axis.Z > -.70 {
+			t.Fatal("walking lost the dragging point", step, p)
 		}
 	}
 }

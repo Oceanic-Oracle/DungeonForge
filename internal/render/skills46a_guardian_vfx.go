@@ -400,9 +400,9 @@ func guardian46aVisual(r *Renderer, s p.Snapshot, a p.Area) {
 		}
 	case p.Earthsplitter:
 		for j, c := range a.Path {
-			g46Crest(fx, c, a.Direction, age-float32(4+5*j)/p.TickRate, false)
+			g46Crest(fx, c, a.Direction, age-float32(config.EruptionDelay(j))/p.TickRate, false)
 			if a.StrongFinal {
-				g46Crest(fx, c, a.Direction.Mul(-1), age-float32(4+5*(len(a.Path)*2-1-j))/p.TickRate, true)
+				g46Crest(fx, c, a.Direction.Mul(-1), age-float32(config.EruptionDelay(len(a.Path)*2-1-j))/p.TickRate, true)
 			}
 		}
 	case p.LastBastion:

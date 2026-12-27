@@ -12,14 +12,46 @@ import (
 
 type gameAudio struct {
 	sounds             map[cueID]rl.Sound
+	plays              map[cueID]uint32
 	events             actionSounds
+	kingTick           uint64
+	kingVoice          cueID
 	uiGain, combatGain float32
 	lastUI             time.Time
 	lastRun            uint64
 }
 
+// Rotate independent sounds after spatial culling. Consecutive shots can
+// overlap, and synchronized party members still share the per-cue limit.
+var combatVariants = map[cueID][]cueID{
+	bowCue:         {bowCue, bowAltCue},
+	boltCue:        {boltCue, boltAltCue},
+	dashCue:        {dashCue, dashAltCue},
+	hurtCue:        {hurtCue, hurtAltCue},
+	hostileCue:     {hostileCue, hostileAltCue},
+	rainImpactCue:  {rainImpactCue, rainScatterCue, rainRushCue},
+	stoneImpactCue: {stoneImpactCue, stoneCrackCue},
+}
+
+func (a *gameAudio) nextSound(id cueID) (cueID, uint32) {
+	n := a.plays[id]
+	a.plays[id]++
+	if variants := combatVariants[id]; len(variants) > 0 {
+		id = variants[n%uint32(len(variants))]
+	}
+	return id, n
+}
+
+// Unlike the snapshot tick, this index advances even when the attack
+// period is an exact multiple of the pitch cycle.
+func combatPitch(n uint32) float32 {
+	pitch := [...]float32{1, .966, 1.024, .985, 1.038, .976, 1.011}
+	return pitch[n%uint32(len(pitch))]
+}
+
 func (a *gameAudio) load(bank roomSamples) {
 	a.sounds = make(map[cueID]rl.Sound)
+	a.plays = make(map[cueID]uint32)
 	a.uiGain, a.combatGain = .75, 1
 	load := func(id cueID) {
 		samples := effectPCM(id, bank)
@@ -39,8 +71,15 @@ func (a *gameAudio) load(bank roomSamples) {
 			log.Printf("failed to load effect %s", id)
 		}
 	}
-	for _, id := range []cueID{hoverCue, clickCue, anvilCue, bowCue, boltCue, dashCue, hurtCue, armorCue, crushCue, hostileCue} {
+	for _, id := range []cueID{hoverCue, clickCue, anvilCue, armorCue, crushCue, scrapeCue, rainFinalCue,
+		kingRoarCue, kingRushCue, kingRushAltCue,
+		sanctuaryPulseCue, fireImpactCue, threadPulseCue, bellImpactCue, wingBeatCue, seraphImpactCue} {
 		load(id)
+	}
+	for _, variants := range combatVariants {
+		for _, id := range variants {
+			load(id)
+		}
 	}
 	for _, class := range []p.ClassID{p.Guardian, p.Ranger, p.Cleric} {
 		for _, skill := range config.UpgradeableSkills[class] {
@@ -54,6 +93,8 @@ func (a *gameAudio) stop() {
 		rl.StopSound(s)
 	}
 	a.events = actionSounds{}
+	a.kingTick, a.kingVoice = 0, ""
+	clear(a.plays)
 }
 
 func (a *gameAudio) close() {
@@ -72,6 +113,26 @@ func (a *gameAudio) play(id cueID, level, pan, pitch float32) {
 	rl.SetSoundPan(sound, pan)
 	rl.SetSoundPitch(sound, pitch)
 	rl.PlaySound(sound)
+}
+
+func (a *gameAudio) updateScrape(f kingScrape, listener, right p.Vec2) {
+	sound, ok := a.sounds[scrapeCue]
+	if !ok {
+		return
+	}
+	level := .48 * a.combatGain * f.speed * max(0, 1-f.point.Distance(listener)/meleeRange)
+	if level <= 0 {
+		if rl.IsSoundPlaying(sound) {
+			rl.StopSound(sound)
+		}
+		return
+	}
+	rl.SetSoundVolume(sound, level)
+	rl.SetSoundPan(sound, ratPan(right, f.point.Sub(listener)))
+	rl.SetSoundPitch(sound, .74+.26*f.speed)
+	if !rl.IsSoundPlaying(sound) {
+		rl.PlaySound(sound)
+	}
 }
 
 func (a *gameAudio) ui(id cueID, now time.Time) {

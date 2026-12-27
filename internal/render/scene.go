@@ -73,6 +73,7 @@ type Renderer struct {
 	interpolation       *view.Interpolator
 	altarShift          rl.Vector3
 	cameraTarget        rl.Vector3
+	passageTilt         float32
 	cameraInitialized   bool
 	distance            float32
 	attackStarted       map[protocol.EntityID]time.Time
@@ -151,6 +152,7 @@ func (r *Renderer) AddSnapshot(snapshot protocol.Snapshot) {
 			r.exploration = nil
 		}
 		if !r.interpolation.Ready() {
+			r.sound.kingTick = snapshot.Tick
 			r.melee.timeline.join(snapshot)
 			r.sound.events.join(snapshot)
 		}
@@ -213,6 +215,7 @@ func (r *Renderer) ResetSession() {
 	r.cameraInitialized = false
 	r.altarShift = rl.Vector3{}
 	r.cameraTarget = rl.Vector3{}
+	r.passageTilt = 0
 	clear(r.gates.motion)
 	clear(r.attackStarted)
 	clear(r.playerAttackStarted)
@@ -335,6 +338,24 @@ func (r *Renderer) updateCamera(snapshot protocol.Snapshot, localID protocol.Ent
 		r.distance = maximum
 	}
 	offset := r.mode.cameraOffset(r.distance)
+	// Look over the foreground arcade in oblique passages. Keep compass
+	// heading and zoom unchanged, blending back on the way into the hall.
+	tilt := float32(0)
+	if r.dungeon != nil {
+		for _, c := range r.dungeon.Corridors {
+			if (c.ShiftX != 0 || c.ShiftY != 0) && c.Contains(local.Position) {
+				tilt = min(1, c.Shear().Length()*2)
+				break
+			}
+		}
+	}
+	r.passageTilt += (tilt - r.passageTilt) * amount
+	if r.passageTilt > .001 {
+		length := rl.Vector3Length(offset)
+		offset.X *= 1 - .47*r.passageTilt
+		offset.Z *= 1 - .47*r.passageTilt
+		offset.Y = float32(math.Sqrt(float64(length*length - offset.X*offset.X - offset.Z*offset.Z)))
+	}
 	r.camera.Target = r.cameraTarget
 	r.camera.Position = rl.Vector3Add(r.cameraTarget, offset)
 	r.frameAltar(snapshot, local, amount)
@@ -432,18 +453,22 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	r.rewardFX.observe(snapshot, local, cards, r.dealVisible, &motion)
 	r.hud.observe(snapshot, local, &motion)
 	r.ambience.update(snapshot)
+	scrape := kingScrapeFrame(snapshot)
 	if r.melee.loaded || r.sound.sounds != nil {
 		offset := rl.Vector3Subtract(r.camera.Position, r.camera.Target)
 		right := protocol.Vec2{X: offset.Z, Y: -offset.X}.Normalize()
 		r.playActions(snapshot, local.Position, right)
+		r.sound.updateScrape(scrape, local.Position, right)
 		audioFrame := snapshot
 		if _, room, ok := view.KingArena(snapshot); ok && room == local.RoomID && snapshot.SwarmTick > 0 {
 			audioFrame = morgraveClock(snapshot)
 		}
+		r.sound.updateKing(audioFrame, local, right)
 		r.melee.timeline.observe(audioFrame, local.Position, right, r.melee.play)
 	} else {
 		// Enabling sound mid-run must not replay old casts or the entry strike.
 		r.sound.enter(snapshot)
+		r.sound.kingTick = morgraveClock(snapshot).Tick
 		r.sound.events.join(snapshot)
 	}
 	snapshot = r.effects.prepareSwords(snapshot)
@@ -501,14 +526,15 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	r.drawCurse(snapshot, localID)
 	r.drawTraps(snapshot, localID)
 	r.outline.reset(local.Position)
+	r.skillLight.begin(r.camera)
 	r.drawEntities(snapshot)
 	r.drawCurseMist(snapshot, local)
-	r.skillLight.begin(r.camera)
 	r.drawSkills(snapshot)
 	r.skillLight.draw(&r.flames)
 	r.drawWards(snapshot, local.Position)
 	r.fires(snapshot)
 	r.drawKingEffects(snapshot)
+	r.kingWake.drawScrape(scrape, r.camera)
 	r.drawLichEffects(snapshot)
 	r.drawHitEffects3D(snapshot)
 	if r.stylized != nil {
@@ -605,15 +631,18 @@ func (r *Renderer) drawDungeon(snapshot protocol.Snapshot) {
 		}
 		center := corridor.Center()
 		size := corridor.Max.Sub(corridor.Min)
-		r.geometry.Draw(ShapeCube, worldPosition(center, -.18), rl.Vector3{X: size.X, Y: .3, Z: size.Y}, 0, color.RGBA{R: 48, G: 51, B: 59, A: 255})
+		r.geometry.drawTransformed(ShapeCube, hallTransform(corridor, worldPosition(center, -.18), v3(size.X, .3, size.Y), 0), rgb(0x30333b))
+		side := func(at protocol.Vec2, width, length float32) {
+			r.geometry.drawTransformed(ShapeCube, hallTransform(corridor, worldPosition(at, 1), v3(width, 2.2, length), 0), rgb(0x524f53))
+		}
 		if r.dungeon.Horizontal(corridor) {
 			for _, y := range []float32{corridor.Min.Y, corridor.Max.Y} {
-				r.wall(protocol.Vec2{X: center.X, Y: y}, size.X, .25)
+				side(protocol.Vec2{X: center.X, Y: y}, size.X, .25)
 			}
 			continue
 		}
-		r.wall(protocol.Vec2{X: corridor.Min.X, Y: center.Y}, .25, size.Y)
-		r.wall(protocol.Vec2{X: corridor.Max.X, Y: center.Y}, .25, size.Y)
+		side(protocol.Vec2{X: corridor.Min.X, Y: center.Y}, .25, size.Y)
+		side(protocol.Vec2{X: corridor.Max.X, Y: center.Y}, .25, size.Y)
 	}
 	for _, door := range snapshot.Doors {
 		if r.exploration.gates[door.ID] {
@@ -623,6 +652,18 @@ func (r *Renderer) drawDungeon(snapshot protocol.Snapshot) {
 }
 func (r *Renderer) wall(center protocol.Vec2, width, length float32) {
 	r.geometry.Draw(ShapeCube, worldPosition(center, 1), rl.Vector3{X: width, Y: 2.2, Z: length}, 0, color.RGBA{R: 82, G: 79, B: 83, A: 255})
+}
+
+// Cut down only a column between the camera and its subject. Its base
+// remains visible and the authoritative collision circle stays unchanged.
+func columnHeight(pos protocol.Vec2, target point3, mode Mode) float32 {
+	delta := pos.Sub(protocol.Vec2{X: target.X, Y: target.Z})
+	eye := mode.cameraOffset(1)
+	dir := protocol.Vec2{X: eye.X, Y: eye.Z}.Normalize()
+	depth := delta.Dot(dir)
+	across := abs32(delta.Dot(dir.Perp()))
+	amount := max(0, min(1, (1.45-across)*2, (3.65-depth)*1.5, depth*2))
+	return 1 - .72*amount*amount*(3-2*amount)
 }
 
 // Both backends cut openings at the exact corridor edges.
@@ -641,8 +682,12 @@ func wallSegments(d *dungeon.Dungeon, b dungeon.Rect, vertical bool, draw func(x
 		var cuts [][2]float32
 		for _, c := range d.Corridors {
 			a, z := axis(c.Min), axis(c.Max)
-			if (y == lo.Y && z.Y == y || y == hi.Y && a.Y == y) && a.X >= lo.X && z.X <= hi.X {
-				cuts = append(cuts, [2]float32{a.X, z.X})
+			if y == lo.Y && z.Y == y || y == hi.Y && a.Y == y {
+				start := axis(c.Project(axis(protocol.Vec2{X: a.X, Y: y})))
+				end := axis(c.Project(axis(protocol.Vec2{X: z.X, Y: y})))
+				if start.Y == y && end.Y == y && start.X >= lo.X && end.X <= hi.X {
+					cuts = append(cuts, [2]float32{start.X, end.X})
+				}
 			}
 		}
 		slices.SortFunc(cuts, func(a, b [2]float32) int {
@@ -837,6 +882,10 @@ func (r *Renderer) drawProjectile(projectile protocol.ProjectileState) {
 		drawNet(projectile)
 		return
 	}
+	if projectile.Kind == protocol.PowerArrow {
+		r.drawPowerArrow(projectile)
+		return
+	}
 	if r.stylized != nil && r.stylized.DrawProjectile(projectile) {
 		return
 	}
@@ -845,21 +894,9 @@ func (r *Renderer) drawProjectile(projectile protocol.ProjectileState) {
 		height = .65
 	}
 	appearance := view.AppearanceForProjectile(projectile.Kind)
-	if projectile.Kind == protocol.PowerArrow {
-		tint = color.RGBA{R: 85, G: 245, B: 180, A: 255}
-	}
 	tail, head := view.ProjectileEndpoints(projectile.Position, projectile.Velocity, appearance.HalfLength)
 	tail3, head3 := worldPosition(tail, height), worldPosition(head, height)
 	direction := rl.Vector3Normalize(rl.Vector3Subtract(head3, tail3))
-	if projectile.Kind == protocol.PowerArrow {
-		glow := tint
-		glow.A = 75
-		rl.DrawCylinderEx(tail3, head3, appearance.ShaftRadius*1.9, appearance.ShaftRadius*1.9, 8, glow)
-		for index := 1; index <= 3; index++ {
-			point := rl.Vector3Add(tail3, rl.Vector3Scale(direction, float32(index)*-.24))
-			rl.DrawSphere(point, .16-float32(index)*.025, glow)
-		}
-	}
 	rl.DrawCylinderEx(tail3, head3, appearance.ShaftRadius, appearance.ShaftRadius, 6, tint)
 	rl.DrawCylinderEx(head3, rl.Vector3Add(head3, rl.Vector3Scale(direction, appearance.HeadLength)), appearance.HeadRadius, 0, 6, tint)
 }

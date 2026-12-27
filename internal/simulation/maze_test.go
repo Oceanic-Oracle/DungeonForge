@@ -10,12 +10,25 @@ import (
 	"testing"
 )
 
-// Cross the opening on its centerline, using a square detour around each basin.
+func mazeGates(t *testing.T, d *dungeon.Dungeon, from, to *dungeon.Room) (*dungeon.Door, *dungeon.Door) {
+	t.Helper()
+	for _, e := range d.Neighbors(from.ID) {
+		if e.To == to.ID {
+			return d.Doors[e.Exit], d.Doors[e.Entry]
+		}
+	}
+	t.Fatalf("no passage %s -> %s", from.ID, to.ID)
+	return nil, nil
+}
+
+// Walk the threshold centers even when the passage is diagonal. Follow
+// the four cardinal approaches immediately around a spring.
 func mazeCross(t *testing.T, w *World, p *Player, to *dungeon.Room) {
 	t.Helper()
 	from := w.Dungeon.Room(p.RoomID)
 	a, b := from.Bounds.Center(), to.Bounds.Center()
-	dir := b.Sub(a).Normalize()
+	exit, entry := mazeGates(t, w.Dungeon, from, to)
+	dir := entry.Inward
 	walk := func(target protocol.Vec2) {
 		for i := 0; i < 350 && !w.Victory; i++ {
 			delta := target.Sub(p.Position)
@@ -54,6 +67,8 @@ func mazeCross(t *testing.T, w *World, p *Player, to *dungeon.Room) {
 	if to.Role == dungeon.RoleRest {
 		b = b.Sub(dir.Mul(2))
 	}
+	walk(exit.Position)
+	walk(entry.Position)
 	walk(b)
 	if !to.Visited || to.State != dungeon.RoomCleared || p.RoomID != to.ID {
 		t.Fatal("failed crossing", to.ID)
@@ -147,10 +162,13 @@ func TestOptionalDetour(t *testing.T) {
 	travel(path(parent))
 	t.Log("branch", branch.ID, "gate", gate, "parent", entry.To)
 	original := p.Position
-	walkGraphHero(t, w, p, gate.Position.Sub(gate.Inward.Mul(2)))
+	outer := d.Doors[entry.Entry].Position
+	walkGraphHero(t, w, p, outer)
+	walkGraphHero(t, w, p, gate.Position.Add(outer.Sub(gate.Position).Normalize().Mul(2)))
 	if branch.Visited || w.inCombat() || !slices.ContainsFunc(w.Snapshot().Thresholds, func(h protocol.Threshold) bool { return h.Room == branch.ID && h.Blood }) {
 		t.Fatal("preview")
 	}
+	walkGraphHero(t, w, p, outer)
 	walkGraphHero(t, w, p, original)
 	travel(path(func(r *dungeon.Room) bool { return !r.Visited && r.Combat() }))
 	travel(path(func(r *dungeon.Room) bool { return !r.Visited && r.Role == dungeon.RoleRest }))

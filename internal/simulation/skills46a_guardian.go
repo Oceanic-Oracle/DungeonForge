@@ -185,9 +185,9 @@ func guardian46aCast(w *World, h *Player, id p.SkillID, d, pt p.Vec2, a config.A
 		if a.Legendary {
 			z.remaining *= 2
 		}
-		z.nextVolley = w.Tick + 4
+		z.nextVolley = w.Tick + config.EruptionDelay(0)
 		z.VolleyCount = z.remaining
-		z.Until = w.Time + float32(4+5*(z.remaining-1))/p.TickRate + .43
+		z.Until = w.Time + float32(config.EruptionDelay(z.remaining-1))/p.TickRate + .43
 	case p.LastBastion:
 		z.Until = w.Time + a.Duration
 		z.remaining = a.Count
@@ -315,7 +315,7 @@ func guardian46aTick(w *World, z *zone, dt float32) bool {
 			}
 			center := z.Path[index]
 			z.remaining--
-			z.nextVolley += 5
+			z.nextVolley = z.CastTick + config.EruptionDelay(z.VolleyCount-z.remaining)
 			for _, e := range w.Enemies {
 				if !e.targetable() || e.Position.Distance(center) > z.Radius+e.Radius || !w.Dungeon.LineClear(center, e.Position) || !w.Dungeon.LineClear(z.Center, e.Position) {
 					continue

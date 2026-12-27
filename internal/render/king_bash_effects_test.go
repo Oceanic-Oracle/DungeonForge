@@ -74,7 +74,7 @@ func TestKingBashEffects(t *testing.T) {
 		}
 		s.Tick = end + 6
 		if kingBashWake(s, e).count != 0 {
-			t.Fatal("stale wake while sword stays on shoulder")
+			t.Fatal("stale wake while sword trails behind")
 		}
 	}
 	// Burst must only appear on an authoritative bash contact, and must

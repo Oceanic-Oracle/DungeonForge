@@ -62,12 +62,15 @@ func (r *altarRoute46) travelTo(room *d.Room, allowKing bool) {
 func (r *altarRoute46) cross(to *d.Room) {
 	r.t.Helper()
 	from := r.w.Dungeon.Room(r.hero.RoomID)
-	a, b := from.Bounds.Center(), to.Bounds.Center()
-	dir := b.Sub(a).Normalize()
+	b := to.Bounds.Center()
+	exit, entry := mazeGates(r.t, r.w.Dungeon, from, to)
+	dir := entry.Inward
 	r.depart(from, dir)
 	if to.Role == d.RoleRest {
 		b = b.Sub(dir.Mul(2))
 	}
+	r.walk(r.hero, exit.Position)
+	r.walk(r.hero, entry.Position)
 	r.walk(r.hero, b)
 	if r.hero.RoomID != to.ID || !to.Visited || to.State != d.RoomCleared {
 		r.t.Fatalf("failed crossing %s -> %s (%s, %s)", from.ID, to.ID, r.hero.RoomID, to.State)
@@ -370,17 +373,11 @@ func TestLichRequiresMorgraveCryptKey47d(t *testing.T) {
 		r.cross(room)
 	}
 	from := w.Dungeon.Room(r.hero.RoomID)
-	r.depart(from, final.Bounds.Center().Sub(from.Bounds.Center()).Normalize())
-	var opening *d.Door
-	for _, e := range w.Dungeon.Neighbors(from.ID) {
-		if e.To == final.ID {
-			opening = w.Dungeon.Doors[e.Entry]
-			break
-		}
-	}
-	if opening == nil {
-		t.Fatal("missing final gate")
-	}
+	exit, opening := mazeGates(t, w.Dungeon, from, final)
+	r.depart(from, opening.Inward)
+	r.walk(r.hero, exit.Position)
+	mid := exit.Position.Add(opening.Position).Mul(.5)
+	r.walk(r.hero, mid)
 	target := opening.Position.Add(opening.Inward.Mul(2))
 	// Actually try to walk through the locked final threshold; never
 	// assign a room/door flag or rely on a UI-only prohibition.
@@ -400,8 +397,10 @@ func TestLichRequiresMorgraveCryptKey47d(t *testing.T) {
 	// if it is a spring), then follow the existing graph on foot.
 	retreat := from.Bounds.Center()
 	if from.Role == d.RoleRest {
-		retreat = retreat.Add(final.Bounds.Center().Sub(retreat).Normalize().Mul(2))
+		retreat = retreat.Add(opening.Inward.Mul(2))
 	}
+	r.walk(r.hero, mid)
+	r.walk(r.hero, exit.Position)
 	r.walk(r.hero, retreat)
 	if r.hero.RoomID != from.ID {
 		t.Fatal("could not retreat from sealed crypt")
@@ -427,7 +426,9 @@ func TestLichRequiresMorgraveCryptKey47d(t *testing.T) {
 		}
 	}
 	r.travelTo(from, true)
-	r.depart(from, final.Bounds.Center().Sub(from.Bounds.Center()).Normalize())
+	r.depart(from, opening.Inward)
+	r.walk(r.hero, exit.Position)
+	r.walk(r.hero, mid)
 	for i := 0; i < 500 && final.State != d.RoomActive; i++ {
 		delta := target.Sub(r.hero.Position)
 		move := delta.Mul(1 / max(delta.Length(), config.PlayerSpeed*config.FixedDelta))

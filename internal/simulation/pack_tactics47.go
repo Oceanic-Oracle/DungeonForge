@@ -47,7 +47,7 @@ func crossing(e *Enemy, h *Player) bool {
 // this lane. No penalty for basic non-stunning sword attacks.
 func (w *World) meleeLaneBusy(e *Enemy, h *Player) bool {
 	for _, a := range w.Enemies {
-		if a == e || a.Dead || a.RoomID != e.RoomID || a.Position.Distance(e.Position) > 8 {
+		if a == e || a.Dead || a.RoomID != e.RoomID {
 			continue
 		}
 		switch a.Kind {

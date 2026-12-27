@@ -60,8 +60,12 @@ func (f *skillFrame) update(s p.Snapshot) {
 	}
 }
 
+func volleyTick(a p.Area, i int) uint64 {
+	return a.CastTick + uint64(i*config.VolleyTicks)
+}
+
 func volleyTime(a p.Area, i int) float32 {
-	return float32(a.CastTick+uint64(i*config.VolleyTicks)) / p.TickRate
+	return float32(volleyTick(a, i)) / p.TickRate
 }
 func arrowFlight(at point3, age, lean float32) (point3, point3) {
 	t := max(0, -age)

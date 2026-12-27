@@ -105,18 +105,9 @@ func (r *Renderer) enemyStunHead(s p.Snapshot, e p.EnemyState) (point3, float32)
 		if face.tick > 0 {
 			yaw = face.yaw
 		}
-		step := animStep(face.walk)
-		stride := animSin(float32(face.gait)*2*math.Pi+1.89) * step
-		t := undeadIdlePhase(tick)
-		breath := .022 * animSin(.17*t+float32(e.ID))
-		hip := v3(-.052*m.twist+.036*stride, .746+breath-.242*m.coil-.072*m.dive-.05*stride*stride, -.08-.16*m.coil+.055*m.dive+.08*m.lean)
-		chest := jointAt(hip, m.twist-.155*stride, .30+.12*step+.4*m.coil+.68*m.dive+.25*m.lean+.52*m.feed+.17*m.air)
-		neck := jointPoint(chest, 0, .49, .224)
-		neck.Z += .103 * m.dive
-		neck.Y += .044 + .069*m.jaw - .18*m.feed + .038*m.feed*animSin(t*.69)
-		skull := jointAt(neck, m.twist*.36, -.19-.24*m.jaw+.25*m.dive+.64*m.feed)
+		body := ghoulBodyAt(m, face, tick, e.ID)
 		root := modelTransform(worldPosition(e.Position, m.lift+hordeLift(e, tick)), v3(ghoulScale, ghoulScale, ghoulScale), yaw)
-		return rl.Vector3Transform(jointPoint(skull, 0, .35, 0), root), scale
+		return rl.Vector3Transform(jointPoint(body.skull, 0, .406, 0), root), scale
 	case p.Zombie:
 		if pose, ok := r.geometry.poses[e.ID]; ok {
 			yaw = pose.yaw

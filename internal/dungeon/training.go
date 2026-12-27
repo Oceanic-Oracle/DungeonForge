@@ -11,7 +11,7 @@ func TrainingLayout(seed int64) Layout {
 	add := func(parent *Room, id p.RoomID, name string, x, y, h float32, role RoomRole, kinds ...p.EnemyKind) *Room {
 		c := p.Vec2{X: x, Y: y}
 		half := p.Vec2{X: h, Y: h}
-		r := &Room{ID: id, Name: name, Bounds: Rect{c.Sub(half), c.Add(half)}, Role: role, State: RoomCleared, Visited: role == RoleStart}
+		r := &Room{ID: id, Name: name, Bounds: Rect{Min: c.Sub(half), Max: c.Add(half)}, Role: role, State: RoomCleared, Visited: role == RoleStart}
 		if r.Combat() {
 			r.State = RoomIdle
 		}

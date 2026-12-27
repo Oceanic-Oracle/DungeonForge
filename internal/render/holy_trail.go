@@ -101,7 +101,7 @@ func (m *trailMask) buildAt(d *dungeon.Dungeon, f firePath, pixels []color.RGBA,
 		}
 	}
 	for _, corridor := range d.Corridors {
-		if overlaps(corridor) {
+		if overlaps(corridor.Envelope()) {
 			nearby.Corridors = append(nearby.Corridors, corridor)
 		}
 	}

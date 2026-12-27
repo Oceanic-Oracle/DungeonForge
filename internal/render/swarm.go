@@ -32,11 +32,13 @@ func windup(e protocol.EnemyState, tick float64) float32 {
 }
 
 type swarmPose struct {
-	tick     float64
-	yaw, lag float32
-	position protocol.Vec2
-	gait     float64
-	walk     float32
+	tick      float64
+	yaw, lag  float32
+	position  protocol.Vec2
+	gait      float64
+	walk      float32
+	course    float32 // ghoul travel angle relative to the target
+	lastGhoul *ghoulMotion
 }
 
 func (g *PrimitiveGeometry) swarmFacing(e protocol.EnemyState, tick float64) swarmPose {
@@ -54,7 +56,7 @@ func (g *PrimitiveGeometry) swarmFacing(e protocol.EnemyState, tick float64) swa
 		turn := float32(math.Remainder(float64(yaw-old.yaw), 2*math.Pi))
 		lag = min(1, max(-1, old.lag*float32(math.Exp(-.24*float64(tick-old.tick)))+turn))
 	}
-	gait, walk := old.gait, old.walk
+	gait, walk, course := old.gait, old.walk, old.course
 	if ok && tick >= old.tick && tick-old.tick < 10 {
 		stride := e.Position.Sub(old.position)
 		sign := 1.
@@ -65,7 +67,20 @@ func (g *PrimitiveGeometry) swarmFacing(e protocol.EnemyState, tick float64) swa
 			// A full two-step cycle covers 2.16 m. A leap never advances the feet.
 			fade := float32(tick-old.tick) / 4
 			if e.State == "move" && e.Velocity.Length() > .1 {
-				gait += sign * float64(stride.Length()) / ghoulStride
+				// Keep the last stride direction through the stop, even when
+				// the simulation has zeroed velocity for an attack.
+				if distance := stride.Length(); distance > .0001 {
+					heading := math.Atan2(float64(stride.X), float64(stride.Y)) - float64(yaw)
+					// Prefer the same leading leg on nearly lateral strides.
+					if math.Abs(math.Cos(heading)) < .05 && walk > 0 {
+						sign = math.Copysign(1, math.Cos(heading-float64(course)))
+					}
+					if sign < 0 {
+						heading += math.Pi
+					}
+					course = float32(math.Remainder(heading, 2*math.Pi))
+					gait += sign * float64(distance) / ghoulStride
+				}
 				walk = min(1, walk+fade)
 			} else {
 				walk = max(0, walk-fade)
@@ -93,7 +108,10 @@ func (g *PrimitiveGeometry) swarmFacing(e protocol.EnemyState, tick float64) swa
 	} else {
 		walk = 0
 	}
-	p := swarmPose{tick, yaw, lag, e.Position, gait, walk}
+	p := swarmPose{tick: tick, yaw: yaw, lag: lag, position: e.Position, gait: gait, walk: walk, course: course}
+	if e.Kind == protocol.Ghoul && tick >= old.tick && tick-old.tick < 10 {
+		p.lastGhoul = old.lastGhoul
+	}
 	g.poses[e.ID] = p
 	return p
 }

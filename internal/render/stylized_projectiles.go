@@ -24,11 +24,11 @@ func (s *StylizedScene) DrawProjectile(projectile protocol.ProjectileState) bool
 		s.drawHolyBolt(projectile, center, direction)
 		return true
 	}
-	if projectile.Kind != protocol.Arrow && projectile.Kind != protocol.PowerArrow {
+	if projectile.Kind != protocol.Arrow {
 		return false
 	}
 	tint := color.RGBA{R: 255, G: 255, B: 255, A: 255}
-	if rig := s.cryptActors["ranger"]; rig != nil && !projectile.Hostile && projectile.Kind == protocol.Arrow {
+	if rig := s.cryptActors["ranger"]; rig != nil && !projectile.Hostile {
 		if !s.shadowPass {
 			s.setFloat("actorLight", 1)
 			s.setInt("useNormalMap", 0)
@@ -38,32 +38,16 @@ func (s *StylizedScene) DrawProjectile(projectile protocol.ProjectileState) bool
 		s.drawSculpture(rig.parts[rangerArrowPart], rangerArrowTransform(center, direction, yaw), tint)
 		return true
 	}
-	scale := float32(1)
 	if projectile.Hostile {
 		tint = color.RGBA{R: 255, G: 185, B: 155, A: 255}
 	}
-	if projectile.Kind == protocol.PowerArrow {
-		tint = color.RGBA{R: 115, G: 255, B: 220, A: 255}
-		scale = 1.35
-		s.drawPowerArrowTrail(center, direction, tint)
-	}
-	return s.drawModel("arrow", center, rl.Vector3{X: scale, Y: scale, Z: scale}, yaw, tint)
+	return s.drawModel("arrow", center, v3(1, 1, 1), yaw, tint)
 }
 
 // The projectile tracks the tip. The shared mesh starts at the nock.
 func rangerArrowTransform(tip point3, direction protocol.Vec2, yaw float32) rl.Matrix {
 	nock := rl.Vector3Subtract(tip, worldPosition(direction.Mul(view.RangerArrowLength), 0))
 	return modelTransform(nock, v3(1, 1, 1), yaw)
-}
-
-func (s *StylizedScene) drawPowerArrowTrail(center rl.Vector3, direction protocol.Vec2, tint color.RGBA) {
-	trailDirection := worldPosition(direction.Mul(-1), 0)
-	for index := 1; index <= 5; index++ {
-		position := rl.Vector3Add(center, rl.Vector3Scale(trailDirection, float32(index)*.2))
-		ghost := tint
-		ghost.A = uint8(125 - index*18)
-		rl.DrawSphereEx(position, .16-float32(index)*.018, 8, 10, ghost)
-	}
 }
 
 func (s *StylizedScene) drawHolyBolt(projectile protocol.ProjectileState, center rl.Vector3, direction protocol.Vec2) {

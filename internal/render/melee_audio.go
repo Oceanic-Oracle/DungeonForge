@@ -104,29 +104,33 @@ func (m *meleeTimeline) rememberAir(id p.EntityID, event swordAirEvent) {
 	m.swings[id] = event
 }
 
+func meleeVariation(id uint64) (variant int, gain float32) {
+	// Mix adjacent event IDs as well as IDs spaced by a regular combo.
+	seed := (id ^ (id >> 16)) * 0x9e3779b97f4a7c15
+	return int(seed>>55) & 1, .88 + .12*float32(seed>>56)/255
+}
+
 // Sample the authoritative attack clock before the visual contact pause.
 // One snapshot can contain several swings and 18 ticks of retained hits.
 func (m *meleeTimeline) observe(s p.Snapshot, listener, right p.Vec2, play func(meleeCue)) {
 	if !m.ready || s.Tick < m.tick {
 		return
 	}
-	emit := func(kind meleeSound, id uint64, pos p.Vec2, gain float32) {
+	emit := func(kind meleeSound, variant int, pos p.Vec2, gain float32) {
 		dir := pos.Sub(listener)
 		falloff := 1 - dir.Length()/meleeRange
 		if falloff <= 0 {
 			return
 		}
-		// Mix adjacent event IDs as well as IDs spaced by a regular combo.
-		seed := (id ^ (id >> 16)) * 0x9e3779b97f4a7c15
-		gain *= falloff * (.88 + .12*float32(seed>>56)/255)
-		play(meleeCue{kind, int(seed>>55) & 1, gain, ratPan(right, dir)})
+		play(meleeCue{kind, variant, gain * falloff, ratPan(right, dir)})
 	}
 	// Evaluate air on the render clock, even between 15 Hz packets. An
 	// event key prevents shadow passes, duplicate snapshots and repeated
 	// frames from triggering the same audible swing again.
 	for _, h := range s.Players {
 		event, cue, contact, ok := guardianAirClock(h, s.Tick)
-		if !ok || m.swings[h.ID] == event || meleeRenderClock(s)+.0001 < cue {
+		prev := m.swings[h.ID]
+		if !ok || prev == event || meleeRenderClock(s)+.0001 < cue {
 			continue
 		}
 		m.rememberAir(h.ID, event)
@@ -140,7 +144,13 @@ func (m *meleeTimeline) observe(s p.Snapshot, listener, right p.Vec2, play func(
 		if event.step == 3 {
 			kind, gain = guardianHeavyAirSound, .56
 		}
-		emit(kind, uint64(event.start)^uint64(h.ID), h.Position, gain)
+		variant, level := meleeVariation(uint64(event.start) ^ uint64(h.ID))
+		if event.step == 2 && prev.step == 1 {
+			// The return stroke should sound different even at a fixed cadence.
+			first, _ := meleeVariation(uint64(prev.start) ^ uint64(h.ID))
+			variant = 1 - first
+		}
+		emit(kind, variant, h.Position, gain*level)
 	}
 	if s.Tick == m.tick {
 		return
@@ -172,6 +182,7 @@ func (m *meleeTimeline) observe(s p.Snapshot, listener, right p.Vec2, play func(
 			continue
 		}
 		heard[key] |= 1 << kind
+		variant, level := meleeVariation(uint64(hit.ID))
 		gain := float32(.48)
 		if c.Kill {
 			gain = .56
@@ -179,9 +190,9 @@ func (m *meleeTimeline) observe(s p.Snapshot, listener, right p.Vec2, play func(
 		if mask != 0 {
 			gain *= .6
 		} else if c.Step == 3 {
-			emit(thirdSound, uint64(hit.ID), hit.Position, .44)
+			emit(thirdSound, variant, hit.Position, .44*level)
 		}
-		emit(kind, uint64(hit.ID), hit.Position, gain)
+		emit(kind, variant, hit.Position, gain*level)
 	}
 	m.tick = s.Tick
 }
