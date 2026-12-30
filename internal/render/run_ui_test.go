@@ -300,7 +300,7 @@ func TestTrainingHallFrames(t *testing.T) {
 	r := New()
 	defer r.Close()
 	r.Run.Mode = "training"
-	if len(trainingRooms) != 20 {
+	if len(trainingRooms) != 24 {
 		t.Fatal(len(trainingRooms))
 	}
 	for i, id := range trainingRooms {

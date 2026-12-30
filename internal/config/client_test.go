@@ -44,6 +44,42 @@ func TestClientSettingsOptionalAndRoundTrip(t *testing.T) {
 	}
 }
 
+func TestDisplaySettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "client.json")
+	for _, tt := range []struct {
+		data       string
+		mode       DisplayMode
+		saturation int
+	}{
+		{`{}`, DisplayBorderless, 125},
+		{`{"fullscreen":true}`, DisplayBorderless, 125},
+		{`{"fullscreen":false}`, DisplayWindowed, 125},
+		{`{"fullscreen":true,"borderless":false,"saturation":100}`, DisplayFullscreen, 100},
+		{`{"saturation":-1}`, DisplayBorderless, 50},
+		{`{"saturation":190}`, DisplayBorderless, 150},
+	} {
+		if err := os.WriteFile(path, []byte(tt.data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := LoadClientSettings(path)
+		if err != nil || got.DisplayMode() != tt.mode || got.Saturation != tt.saturation {
+			t.Fatalf("%s: mode %d, saturation %d, err %v", tt.data, got.DisplayMode(), got.Saturation, err)
+		}
+	}
+	s := DefaultClientSettings()
+	s.Saturation = 137
+	for _, mode := range []DisplayMode{DisplayWindowed, DisplayFullscreen, DisplayBorderless} {
+		s.SetDisplayMode(mode)
+		if err := SaveClientSettings(path, s); err != nil {
+			t.Fatal(err)
+		}
+		got, err := LoadClientSettings(path)
+		if err != nil || got.DisplayMode() != mode || got != s {
+			t.Fatalf("mode %d: %+v, %v", mode, got, err)
+		}
+	}
+}
+
 func TestEffectsVolume(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "client.json")
 	for data, want := range map[string]int{

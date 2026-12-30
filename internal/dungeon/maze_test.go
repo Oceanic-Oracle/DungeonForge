@@ -10,7 +10,7 @@ import (
 )
 
 func TestMaze(t *testing.T) {
-	for _, seed := range []int64{0, -1, 42, 9079, 9753} {
+	for _, seed := range []int64{0, -1, 42, 9079, 9753, 872589530} {
 		g, err := GenerateMaze(seed)
 		if err != nil {
 			t.Fatal(err)
@@ -19,7 +19,7 @@ func TestMaze(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(g, h) {
 			t.Fatal(seed, "nondeterministic")
 		}
-		if seed == 9079 || seed == 9753 {
+		if seed == 872589530 {
 			t.Log(seed, g.Rejections)
 			if g.Attempt != 1 || g.Fallback {
 				t.Fatal("retry")
@@ -100,7 +100,7 @@ func TestMazeSpringGates(t *testing.T) {
 		}
 	}
 	// The pre-altar map must still reproduce all historical wire hashes.
-	base := mazeBase(15, 0, 15)
+	base := buildMazeBase(15, 0, 15, true)
 	d, err = base.NewDungeon()
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestMazeMaximum(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(g.Layout.Rooms) != 70 || len(g.Layout.Corridors) <= 63 {
+		if len(g.Layout.Rooms) != MaxMazeRooms || len(g.Layout.Corridors) < MaxMazeRooms {
 			continue
 		}
 		d, err := g.Layout.NewDungeon()

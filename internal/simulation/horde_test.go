@@ -126,7 +126,8 @@ func TestHordePhases(t *testing.T) {
 
 func TestHordeFullOverlap(t *testing.T) {
 	for seed := int64(1); ; seed++ {
-		g, err := dungeon.GenerateMaze(seed)
+		// Classic hordes still allow all packs to overlap.
+		g, err := dungeon.Generate(seed)
 		if err != nil {
 			t.Fatal(err)
 		}

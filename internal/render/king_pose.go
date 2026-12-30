@@ -482,7 +482,7 @@ func summonHeight(e protocol.EnemyState, tick uint64) float32 {
 	// PhaseTick also timestamps ordinary sword windups and hit reactions.
 	// Only the authoritative emergence state may sink a living actor
 	// through the floor; every later attack starts at ground level.
-	if e.Kind != protocol.SkeletonWarrior || e.Dead || e.State != protocol.Emerging || tick < e.PhaseTick {
+	if (e.Kind != protocol.SkeletonWarrior && e.Kind != protocol.SkeletonArcher) || e.Dead || e.State != protocol.Emerging || tick < e.PhaseTick {
 		return 0
 	}
 	return -1.68 * (1 - easeKing(float32(tick-e.PhaseTick)/15))

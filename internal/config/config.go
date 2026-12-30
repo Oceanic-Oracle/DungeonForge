@@ -2,6 +2,9 @@ package config
 
 import "dungeonforge/internal/protocol"
 
+// GameVersion is the release label shared by the main menu and distribution archives.
+const GameVersion = "v18"
+
 const (
 	// Local release points shared by the simulation and character poses.
 	BowSide             = -.187
@@ -92,6 +95,19 @@ type Class struct {
 	Abilities                       map[protocol.SkillID]Ability
 }
 
+// SoloClass returns a copy. Team, training and legacy games keep the
+// original class definitions, even when only one teammate survives.
+func SoloClass(id protocol.ClassID) Class {
+	c := Classes[id]
+	switch id {
+	case protocol.Cleric:
+		c.AttackDamage, c.AttackCooldown = 22, .55
+	case protocol.Ranger:
+		c.AttackDamage = 17
+	}
+	return c
+}
+
 var Classes = map[protocol.ClassID]Class{
 	protocol.Guardian: {
 		Name: "Guardian", MaxHP: 180, MaxMana: 100, ManaRegen: 9,
@@ -161,4 +177,6 @@ var Monsters = map[protocol.EnemyKind]Monster{
 	protocol.SkeletonWarrior: {MaxHP: 120, Speed: 4.5, Damage: 20, Radius: .55},
 	protocol.SkeletonArcher:  {MaxHP: 90, Speed: 3.7, Damage: 15, Radius: .5},
 	protocol.SkeletonCleric:  {MaxHP: 95, Speed: 3.3, Damage: 11, Radius: .5},
+	protocol.Necromancer:     {MaxHP: 148, Speed: 4.7, Damage: 17, Radius: .5},
+	protocol.Mimic:           {MaxHP: 290, Speed: 6.9, Damage: 22, Radius: .72},
 }

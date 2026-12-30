@@ -131,17 +131,7 @@ void main(){
 }
 `
 
-const brazierFragment = `#version 330
-in vec3 world;
-in vec2 uv;
-flat in vec4 meta;
-uniform mat4 mvp;
-uniform vec4 eyeFuel;
-uniform vec4 sources[128];
-uniform sampler2D texture0;
-uniform float seconds;
-out vec4 finalColor;
-
+const noiseFieldGLSL = `
 // Eight lattice corners, interpolated in all three world dimensions.
 vec4 hash4(vec4 x) {
     x=fract(x*.1031);
@@ -157,6 +147,20 @@ float field(vec3 p) {
     vec2 y=mix(z.xy,z.zw,f.y);
     return mix(y.x,y.y,f.x)-.5;
 }
+`
+
+const brazierFragment = `#version 330
+in vec3 world;
+in vec2 uv;
+flat in vec4 meta;
+uniform mat4 mvp;
+uniform vec4 eyeFuel;
+uniform vec4 sources[128];
+uniform sampler2D texture0;
+uniform float seconds;
+out vec4 finalColor;
+
+` + noiseFieldGLSL + `
 vec3 sampleFlame(vec3 p,float height,float phase) {
     float h=p.y/height;
     vec3 flow=vec3(p.x*3.+phase,p.y*2.7-seconds*2.85,p.z*3.-phase);

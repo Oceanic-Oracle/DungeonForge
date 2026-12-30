@@ -23,11 +23,13 @@ var (
 )
 
 type Renderer struct {
+	results            resultView
 	disableShadows     bool
 	fracture           kingFractureFX
 	shoutGround        shoutRippleFX
 	landing            kingLandingFX
 	kingWake           kingWakeFX
+	lichArrival        lichArrivalFX
 	dashWake           kingWakeFX
 	outline            wardOutline
 	flames             flameBatch
@@ -45,10 +47,12 @@ type Renderer struct {
 	cryptKey           cryptKeyArt
 	awakening          awakeningArt
 	rats               ratChorus
+	hordeLastTick      uint64
 	melee              meleeAudio
 	sound              gameAudio
 	ambience           roomAudio
 	chart              chartCamera
+	transit            portalTransit
 	Run                protocol.Welcome
 	runID              uint64
 	exploration        *exploration
@@ -68,6 +72,7 @@ type Renderer struct {
 	zoom3D              float32
 	mode                Mode
 	debug               bool
+	saturation          int
 	camera              rl.Camera3D
 	dungeon             *dungeon.Dungeon
 	interpolation       *view.Interpolator
@@ -95,6 +100,7 @@ func New(options ...Options) *Renderer {
 	r := &Renderer{disableShadows: settings.DisableShadows, DialogDim: .38, traps: [2]rl.Mesh{runeTrap(false), runeTrap(true)}, geometry: NewPrimitiveGeometry(), mode: mode, debug: settings.Debug, dungeon: &dungeon.Dungeon{}, interpolation: view.NewInterpolator(), distance: 19, attackStarted: make(map[protocol.EntityID]time.Time), playerAttackStarted: make(map[protocol.EntityID]time.Time)}
 	r.remains = [2][3]rl.Mesh{makeRemains(true), makeRemains(false)}
 	r.flames.init()
+	r.lichArrival.init()
 	r.skillLight.init()
 	r.chest = makeChest()
 	r.awakening = makeAwakening()
@@ -105,9 +111,13 @@ func New(options ...Options) *Renderer {
 		r.camera.Fovy = 43
 		r.stylized = newStylizedScene(r.dungeon, settings.AssetRoot, &r.gates, r.disableShadows)
 	}
+	r.SetSaturation(config.DefaultSaturation)
 	return r
 }
 func (r *Renderer) Close() {
+	if r.lichArrival.shader.ID != 0 {
+		rl.UnloadShader(r.lichArrival.shader)
+	}
 	r.kingWake.close()
 	r.dashWake.close()
 	r.fracture.close()
@@ -184,11 +194,13 @@ func (r *Renderer) OverHotbar() bool {
 	return rl.CheckCollisionPointRec(rl.GetMousePosition(), abilityPanel())
 }
 func (r *Renderer) ResetRunWindows() {
+	r.results = resultView{}
 	motion.reset()
 	r.deal.reset()
 	r.CloseAltar()
 	r.chest = chestArt{base: r.chest.base, lid: r.chest.lid}
 	r.chart = chartCamera{}
+	r.transit = portalTransit{}
 	r.reward = rewardSelection{}
 	// Reinstalling the same map on reconnect preserves the seen offers.
 	r.rewardFX.resetWindow()
@@ -207,6 +219,7 @@ func (r *Renderer) ResetSession() {
 	if r.geometry != nil {
 		r.geometry.walks = nil
 		r.geometry.poses = nil
+		r.geometry.dark = nil
 		r.geometry.spearActions = nil
 		r.geometry.spearGaits = nil
 		r.geometry.spearStances = nil
@@ -231,6 +244,28 @@ func (r *Renderer) ResetSession() {
 		}
 	}
 }
+
+// SetSaturation only touches world materials. UI, health bars and warning
+// overlays keep their original colors. No extra full-screen pass is needed.
+func (r *Renderer) SetSaturation(percent int) {
+	percent = min(config.MaxSaturation, max(config.MinSaturation, percent))
+	if percent == r.saturation {
+		return
+	}
+	r.saturation = percent
+	r.applySaturation(r.geometry.shader)
+	if r.stylized != nil {
+		r.applySaturation(r.stylized.shader)
+	}
+}
+
+func (r *Renderer) applySaturation(shader rl.Shader) {
+	loc := rl.GetShaderLocation(shader, "saturationOffset")
+	if loc >= 0 {
+		rl.SetShaderValue(shader, loc, []float32{float32(r.saturation-100) / 100}, rl.ShaderUniformFloat)
+	}
+}
+
 func (r *Renderer) SetDebug(enabled bool) { r.debug = enabled }
 func (r *Renderer) Ready() bool           { return r.interpolation.Ready() }
 func (r *Renderer) Current(localID protocol.EntityID) protocol.Snapshot {
@@ -270,6 +305,7 @@ func (r *Renderer) ToggleMode(assetRoot string) Mode {
 
 		clear(r.stylized.particles[:])
 	}
+	r.applySaturation(r.stylized.shader)
 	return r.mode
 }
 
@@ -312,7 +348,17 @@ func (r *Renderer) updateCamera(snapshot protocol.Snapshot, localID protocol.Ent
 	}
 	local = spectator(snapshot, local)
 	target := worldPosition(local.Position, 0)
-	if !r.cameraInitialized {
+	// Frame the upright gate from the spring, easing back to the hero at
+	// the doorway and at the gate itself. Leave the user's zoom alone.
+	if r.dungeon != nil {
+		if hall := r.dungeon.Room(local.RoomID); hall != nil && hall.Portal != 0 {
+			toGate := r.dungeon.PortalWall(hall).Sub(local.Position)
+			nearSpring := animStep((11 - local.Position.Distance(hall.Bounds.Center())) / 5)
+			pull := min(float32(3), max(0, (toGate.Length()-3)*.51)) * nearSpring
+			target = rl.Vector3Add(target, worldPosition(toGate.Normalize().Mul(pull), 0))
+		}
+	}
+	if !r.cameraInitialized || rl.Vector3Distance(r.cameraTarget, target) > 18 {
 		r.cameraTarget = target
 		r.cameraInitialized = true
 	}
@@ -464,6 +510,7 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 			audioFrame = morgraveClock(snapshot)
 		}
 		r.sound.updateKing(audioFrame, local, right)
+		r.sound.updateLichIntro(snapshot, local, right)
 		r.melee.timeline.observe(audioFrame, local.Position, right, r.melee.play)
 	} else {
 		// Enabling sound mid-run must not replay old casts or the entry strike.
@@ -504,7 +551,11 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	r.drawDungeon(snapshot)
 	r.drawAwakening(local.Position)
 	r.drawRemains(snapshot, local.Position)
+	r.drawRegions(snapshot, local)
 	r.drawChests(snapshot, local)
+	if l := snapshot.Lure; l != nil && l.Room == spectator(snapshot, local).RoomID && local.Position.Distance(l.Position) < 32 {
+		r.drawMimic(protocol.EnemyState{Position: l.Position, State: protocol.MimicSleeping}, swarmTime(snapshot))
+	}
 	r.drawCryptKey(snapshot, local)
 	accent := float32(0)
 	if snapshot.Victory {
@@ -528,6 +579,7 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	r.outline.reset(local.Position)
 	r.skillLight.begin(r.camera)
 	r.drawEntities(snapshot)
+	r.drawDarkMagic(snapshot)
 	r.drawCurseMist(snapshot, local)
 	r.drawSkills(snapshot)
 	r.skillLight.draw(&r.flames)
@@ -586,6 +638,7 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	if overlay != nil {
 		overlay()
 	}
+	r.drawTransit(snapshot, local)
 	finishFrame()
 }
 func (r *Renderer) drawDungeon(snapshot protocol.Snapshot) {
@@ -615,10 +668,12 @@ func (r *Renderer) drawDungeon(snapshot protocol.Snapshot) {
 		}
 		center := room.Bounds.Center()
 		size := room.Bounds.Max.Sub(room.Bounds.Min)
+		r.geometry.mask.stone(roomStone(room.Region))
 		stainedFloor(r.geometry.shader, r.scenes[room.Bounds].stains, func() {
 			r.geometry.Draw(ShapeCube, worldPosition(center, -.2), rl.Vector3{X: size.X, Y: .35, Z: size.Y}, 0, tint)
 		})
 		r.roomWalls(room)
+		r.geometry.mask.stone(masonry{})
 		if room.Visited {
 			r.drawRoomDecor(room)
 		} else {
@@ -631,7 +686,8 @@ func (r *Renderer) drawDungeon(snapshot protocol.Snapshot) {
 		}
 		center := corridor.Center()
 		size := corridor.Max.Sub(corridor.Min)
-		r.geometry.drawTransformed(ShapeCube, hallTransform(corridor, worldPosition(center, -.18), v3(size.X, .3, size.Y), 0), rgb(0x30333b))
+		r.geometry.mask.stone(passageStone(r.dungeon, i))
+		r.geometry.drawTransformed(ShapeCube, hallTransform(corridor, worldPosition(center, -.18), v3(size.X, .3, size.Y), 0), rgb(0x373a43))
 		side := func(at protocol.Vec2, width, length float32) {
 			r.geometry.drawTransformed(ShapeCube, hallTransform(corridor, worldPosition(at, 1), v3(width, 2.2, length), 0), rgb(0x524f53))
 		}
@@ -644,6 +700,7 @@ func (r *Renderer) drawDungeon(snapshot protocol.Snapshot) {
 		side(protocol.Vec2{X: corridor.Min.X, Y: center.Y}, .25, size.Y)
 		side(protocol.Vec2{X: corridor.Max.X, Y: center.Y}, .25, size.Y)
 	}
+	r.geometry.mask.stone(masonry{})
 	for _, door := range snapshot.Doors {
 		if r.exploration.gates[door.ID] {
 			r.drawVoxelDoor(door)
@@ -775,6 +832,10 @@ func (r *Renderer) drawAim(aim protocol.Vec2) {
 }
 func (r *Renderer) drawEntities(snapshot protocol.Snapshot) {
 	for _, projectile := range snapshot.Projectiles {
+		if projectile.Kind == protocol.SoulSickle {
+			r.drawSickle(projectile, swarmTime(snapshot))
+			continue
+		}
 		if !projectile.Hostile {
 			direction := projectile.Velocity.Normalize()
 			for _, e := range snapshot.Enemies {
@@ -803,6 +864,10 @@ func (r *Renderer) drawEntities(snapshot protocol.Snapshot) {
 			}
 		} else if enemy.Kind == protocol.BoneRat || enemy.Kind == protocol.ExplodingSkull {
 			drawSwarm(r.geometry, enemy, swarmTime(snapshot), r.stylized)
+		} else if enemy.Kind == protocol.Necromancer {
+			drawNecromancer(r.geometry, enemy, swarmTime(snapshot), r.stylized)
+		} else if enemy.Kind == protocol.Mimic {
+			r.drawMimic(enemy, swarmTime(snapshot))
 		} else if enemy.Kind == protocol.Spirit {
 			drawSpirit(r.geometry, enemy, swarmTime(snapshot), r.stylized)
 		} else if enemy.Kind == protocol.Spearman {

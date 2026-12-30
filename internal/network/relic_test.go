@@ -178,7 +178,7 @@ func TestRelicQUIC(t *testing.T) {
 		t.Fatal("lost offline reward")
 	}
 	n := uint32(1)
-	for _, id := range []p.RoomID{"m02", "m06", "m08", "m11", "m19", "m23", "m34", "m39", "m50", "m36", "m33", "m22"} {
+	for _, id := range []p.RoomID{"m08", "m14", "m19", "m10", "m26", "m22"} {
 		var found bool
 		if id == "m22" {
 			before := inventory(b, n)
@@ -205,10 +205,17 @@ func TestRelicQUIC(t *testing.T) {
 			}
 			w.Players[a.PlayerID()].Position = r.Bounds.Center()
 			w.Step(config.FixedDelta)
-			for _, e := range w.Enemies {
-				e.Dead = true
+			// Several of the same seven treasure rooms now have waves.
+			// Exercise the real clearance and payout after the last pack.
+			for i := 0; i < config.MazeMaxWaves*(config.MazeMaxPause+2) && r.State == d.RoomActive; i++ {
+				for _, e := range w.Enemies {
+					e.HP, e.Dead = 0, true
+				}
+				w.Step(config.FixedDelta)
 			}
-			w.Step(config.FixedDelta)
+			if r.State != d.RoomCleared {
+				t.Fatal("treasure room did not clear", id)
+			}
 			found = len(w.Snapshot().Chests) > int(n)
 		})
 		if found {
@@ -220,14 +227,14 @@ func TestRelicQUIC(t *testing.T) {
 		}
 	}
 	ra, rb := inventory(a, 7), inventory(b, 7)
-	if ra.Revision != 7 || rb.Revision != 7 || rb.Best[p.WindSpurs] != 3 || ra.Best[p.WindSpurs] != 1 || ra.Shards != 1 || rb.Shards != 2 || ra.Slots[1] != p.WindSpurs || rb.Slots[1] != p.StoneSeal || ra.OfferToken != 0 || rb.OfferToken != 0 || !ra.History[6].Equipped || rb.History[6].ShardDelta != 1 {
+	if ra.Revision != 7 || rb.Revision != 7 || rb.Best[p.WindSpurs] != 3 || ra.Best[p.WindSpurs] != 1 || ra.Shards != 1 || rb.Shards != 2 || ra.Slots[1] != p.WindSpurs || rb.Slots[1] != p.Sundial || ra.OfferToken != 0 || rb.OfferToken != 0 || !ra.History[6].Equipped || rb.History[6].ShardDelta != 1 {
 		t.Fatal(ra, rb)
 	}
 	// Supply the two missing items and enough currency for one purchase.
 	pause(a, func(l *party) {
 		for _, h := range l.world.Players {
 			r := &h.Relics
-			r.Best[p.Sundial] = 3
+			r.Best[p.StoneSeal] = 3
 			r.Best[p.HunterTip] = 1
 			r.Shards = 3
 			r.Revision++

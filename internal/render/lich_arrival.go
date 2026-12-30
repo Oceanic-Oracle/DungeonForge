@@ -11,9 +11,10 @@ import (
 // All three stages share one authoritative encounter clock.  None of
 // these presentation constants changes targetability, damage or stun.
 const (
+	lichArrivalForm     = float32(.43)
 	lichArrivalGathered = float32(.625)
 	lichArrivalBurst    = float32(.76)
-	lichArrivalSphereY  = float32(1.54)
+	lichArrivalSphereY  = float32(1.74)
 	lichArrivalSphereR  = float32(1.38)
 )
 
@@ -193,16 +194,16 @@ func (g *lichSpellMesh) arrivalRibbon(path []arrivalSmoke, seed uint32, time flo
 }
 
 func arrivalSphereRadius(u float32) float32 {
-	grow := easeKing((u - .43) / (lichArrivalGathered - .43))
-	// Very subtle pressure buildup during the clearly held sphere.
-	swell := 1 + .08*easeKing((u-lichArrivalGathered)/(lichArrivalBurst-lichArrivalGathered))
+	grow := easeKing((u - lichArrivalForm) / (lichArrivalGathered - lichArrivalForm))
+	// Draw the shell in sharply just before it breaks.
+	swell := 1 + .15*easeKing((u-.56)/.12) - .21*easeKing((u-.70)/(lichArrivalBurst-.70))
 	return lichArrivalSphereR * mixKing(.20, 1, grow) * swell
 }
 func arrivalSphereOpacity(u float32) float32 {
 	if u >= lichArrivalBurst {
 		return 1 - easeKing((u-lichArrivalBurst)/.035)
 	}
-	return easeKing((u - .43) / (lichArrivalGathered - .43))
+	return easeKing((u - lichArrivalForm) / (lichArrivalGathered - lichArrivalForm))
 }
 
 // A real sphere surface in world space, sampled over its visible
@@ -336,7 +337,7 @@ func (g *lichSpellMesh) arrivalMist(room arrivalRoom, now float64) {
 			g.arrivalRibbon(path[:], seed+uint32(i)*7919, time, tint)
 		}
 	}
-	if u >= .43 && u < lichArrivalBurst+.035 {
+	if u >= lichArrivalForm && u < lichArrivalBurst+.035 {
 		g.arrivalSphere(anchor, u, time)
 	}
 	if u >= lichArrivalBurst {
@@ -350,8 +351,17 @@ func (r *Renderer) drawLichArrival(s p.Snapshot) bool {
 		return false
 	}
 	g := newLichSpellMesh(&r.kingWake, r.camera, r.dungeon, room.room.ID, room.origin, true)
-	g.scene, g.mode = r.stylized, r.mode
-	g.arrivalMist(room, lichNow(s))
+	now := lichNow(s)
+	if r.lichArrival.shader.ID != 0 {
+		time := float32(now / p.TickRate)
+		r.lichArrival.draw(&g, room, time)
+		g.arrivalSparks(room, time)
+		g.arrivalSpirits(room, time)
+		g.arrivalFragments(room, time)
+		g.arrivalWings(room, time)
+	} else {
+		g.arrivalMist(room, now)
+	}
 	g.flush()
 	return true
 }

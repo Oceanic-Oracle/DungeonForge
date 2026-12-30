@@ -85,8 +85,10 @@ func TrainingLayout(seed int64) Layout {
 	}
 	east = add(east, "east3", "Враги", 83, 0, 5, RoleRest)
 	add(east, "spears", "Два копейщика", 83, -17, 9, RoleCombat, p.Spearman, p.Spearman)
+	add(east, "necromancer", "Некромант и три воина", 83, 17, 9, RoleCombat, p.Necromancer, w, w, w)
 	add(east, "spirits", "Два блуждающих духа", 103, 0, 9, RoleCombat, p.Spirit, p.Spirit)
 	add(south, "heal", "Клирик и раненый", 0, 99, 9, RoleCombat, c, w)
+	add(north, "mimic", "Мимик", 19, -36, 8, RoleRest).Mimic = true
 	l.styleBossArenas()
 	return l
 }

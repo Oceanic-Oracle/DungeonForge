@@ -46,6 +46,11 @@ func TestAltarPassage(t *testing.T) {
 					t.Fatal("mini-boss cleared the dungeon")
 				}
 			} else {
+				for w.inCombat() && w.wave.Number < w.wave.Total {
+					clear(w.Enemies)
+					w.Tick = w.wave.NextTick
+					w.checkCombatEnd()
+				}
 				clear(w.Enemies)
 				w.checkCombatEnd()
 			}

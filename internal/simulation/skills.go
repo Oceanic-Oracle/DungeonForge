@@ -116,7 +116,7 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 			case protocol.Cleave:
 				if a.Legendary || delta.Dot(dir) >= 0 {
 					w.Areas[cast].Path = append(w.Areas[cast].Path, e.Position)
-					w.damageEnemy(e, a.Damage, p.ID)
+					w.skillDamage(e, a.Damage, p.ID, id)
 					hits++
 				}
 			case protocol.Shout:
@@ -134,11 +134,11 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 			case protocol.Wave:
 				pulse.Foes = append(pulse.Foes, protocol.LightContact{ID: e.ID, At: e.Position})
 				if e.anchored() {
-					w.damageEnemy(e, a.Damage, p.ID)
+					w.skillDamage(e, a.Damage, p.ID, id)
 					continue
 				}
 				e.interrupt(w.Tick)
-				w.damageEnemy(e, a.Damage, p.ID)
+				w.skillDamage(e, a.Damage, p.ID, id)
 				if !e.Dead && a.Stun > 0 {
 					e.State = "stunned"
 					e.StateLeft = max(e.StateLeft, a.Stun)
@@ -157,6 +157,9 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 		area(p.Position, a.Radius, .6)
 		for _, ally := range w.Players {
 			if !ally.Dead && (ally == p || visible(ally.Position)) {
+				if ally.ShieldUntil <= w.Time+a.Duration {
+					ally.shieldCaster, ally.shieldSkill = p, id
+				}
 				ally.ShieldUntil = max(ally.ShieldUntil, w.Time+a.Duration)
 				if a.Legendary {
 					w.cleanse(ally)
@@ -214,6 +217,9 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 				if !ally.Dead && w.insideArea(z.Area, ally.Position) {
 					pulse.Allies = append(pulse.Allies, protocol.LightContact{ID: ally.ID, At: ally.Position})
 					ally.Resources.Mana = min(ally.Resources.MaxMana, ally.Resources.Mana+a.ManaBonus)
+					if ally.ShieldUntil <= w.Time+a.ShieldDuration {
+						ally.shieldCaster, ally.shieldSkill = p, id
+					}
 					ally.ShieldUntil = max(ally.ShieldUntil, w.Time+a.ShieldDuration)
 				}
 			}
@@ -234,7 +240,7 @@ func (w *World) updateSkills(dt float32) {
 	}
 	for _, e := range w.Enemies {
 		if !e.Dead && e.BurnRemaining > 0 && w.Tick >= e.NextBurn {
-			w.damageEnemy(e, config.BurnDamage, e.Burner)
+			w.skillDamage(e, config.BurnDamage, e.Burner, protocol.HolyFire)
 			e.BurnRemaining--
 			e.NextBurn += protocol.TickRate
 		}
@@ -260,7 +266,7 @@ func (w *World) updateSkills(dt float32) {
 				w.cleanse(p)
 				if w.Tick >= a.nextVolley {
 					pulse.Allies = append(pulse.Allies, protocol.LightContact{ID: p.ID, At: p.Position})
-					p.Resources.HP = min(p.Resources.MaxHP, p.Resources.HP+a.healing)
+					w.restoreHP(w.contributor(a.owner), p, a.healing, a.Skill)
 				}
 			}
 		}
@@ -275,7 +281,7 @@ func (w *World) updateSkills(dt float32) {
 						if a.Skill == protocol.Sanctuary {
 							pulse.Foes = append(pulse.Foes, protocol.LightContact{ID: e.ID, At: e.Position})
 						}
-						w.damageEnemy(e, damage, a.owner)
+						w.skillDamage(e, damage, a.owner, a.Skill)
 					}
 				}
 				if a.Skill == protocol.Rain {
@@ -294,7 +300,7 @@ func (w *World) updateSkills(dt float32) {
 		if a.Skill == protocol.Dash && w.Time+.0001 >= a.next {
 			for _, e := range w.Enemies {
 				if e.targetable() && w.onDashPath(a.Path, e.Position) {
-					w.damageEnemy(e, config.TrailDamage, a.owner)
+					w.skillDamage(e, config.TrailDamage, a.owner, a.Skill)
 				}
 			}
 			a.next += a.interval

@@ -24,7 +24,7 @@ void main() {
 
 const styledFragmentShader = `#version 330
 in vec3 fragWorldPosition;
-` + roomDarknessGLSL + stainGLSL + localLightGLSL + `
+` + roomDarknessGLSL + masonryGLSL + stainGLSL + localLightGLSL + `
 in vec3 localPosition;
 in vec3 fragNormal;
 in vec2 fragTexCoord;
@@ -99,11 +99,13 @@ float keyShadow(vec3 normal, vec3 keyDirection) {
 void main() {
     if (ghost > 0.5) { finalColor = vec4(vec3(0.82 + 0.18 * abs(normalize(fragNormal).y)),0.55); return; }
     vec4 texel = texture(texture0, fragTexCoord);
-    vec3 albedo = stained(colDiffuse.rgb * fragColor.rgb * texel.rgb);
+    vec3 albedo = stained(regionalStone(colDiffuse.rgb * fragColor.rgb * texel.rgb,fragNormal));
     vec3 normal = mappedNormal(fragNormal);
     // Sample armour in joint space so that the patina follows the animation.
     vec3 samplePos = mix(fragWorldPosition,localPosition*3.1,actorLight);
-    vec2 p = samplePos.xz + samplePos.y * vec2(.64,1.31);
+    // Keep the grain on the same spot when a floor slab rises.
+    float relief = stoneRegions.x > .5 && fragNormal.y > .55 ? 0. : samplePos.y;
+    vec2 p = samplePos.xz + relief * vec2(.64,1.31);
     float footprint = length(fwidth(p));
     float graininess = mix(noiseAt(p*93.0),.5,smoothstep(.004,.023,footprint));
     float pits = mix(noiseAt(p*31.0),.5,smoothstep(.012,.065,footprint));

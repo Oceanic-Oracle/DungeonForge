@@ -60,7 +60,7 @@ func TestUIClock(t *testing.T) {
 func TestUIReopenFocusAndEpoch(t *testing.T) {
 	defer CloseUI()
 	start := time.Unix(1, 0)
-	m := Menu{drag: true, skillSelection: slotSelection{pressed: p.SlotQ}}
+	m := Menu{drag: saturationSlider, skillSelection: slotSelection{pressed: p.SlotQ}}
 	m.BeginUIFrame(start, true)
 	motion.windowAlpha("inventory")
 	if !UIBlocksAttack() {
@@ -77,7 +77,7 @@ func TestUIReopenFocusAndEpoch(t *testing.T) {
 	motion.control("slot", true, true, false)
 	motion.hint("slot")
 	m.BeginUIFrame(start.Add(time.Second), false)
-	if m.drag || m.skillSelection.pressed != "" || motion.hint("slot") || len(motion.controls) != 0 || !UIBlocksAttack() {
+	if m.drag != noSlider || m.skillSelection.pressed != "" || motion.hint("slot") || len(motion.controls) != 0 || !UIBlocksAttack() {
 		t.Fatal("focus loss")
 	}
 	m.BeginUIFrame(start.Add(2*time.Second), true)

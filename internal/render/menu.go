@@ -61,6 +61,7 @@ const (
 	createScreen
 	trainingScreen
 	soloScreen
+	statisticsScreen
 )
 
 type Menu struct {
@@ -79,6 +80,10 @@ type Menu struct {
 	manualIssue                string
 	frontGeneration            uint64
 	Progression                config.Progression
+	History                    config.History
+	statsClass                 protocol.ClassID
+	runPage                    int
+	historyOpen                bool
 	bindings                   bindingPanel
 	Party                      protocol.LobbyInfo
 	Request                    protocol.MessageKind
@@ -99,7 +104,8 @@ type Menu struct {
 	Selected                   protocol.ClassID
 	Resume, Quit               bool
 	Warning                    string
-	options, drag              bool
+	options                    bool
+	drag                       displaySlider
 	soundOptions               bool
 	soundDrag                  int
 	audio                      *gameAudio
@@ -107,6 +113,8 @@ type Menu struct {
 	skillSelection             slotSelection
 	historyPage                int
 	showRelics                 bool
+	showLedger                 bool
+	relicDrag                  protocol.Relic
 	focusRelic                 protocol.Relic
 	relicSlot                  int // one-based, zero while choosing
 	relicPending, RunEnded     bool
@@ -235,6 +243,8 @@ func (m *Menu) frontContents(loading string, w, h int32) {
 	x, y := w/2, h/2
 	if m.AtHome() && !m.options && loading == "" {
 		m.mainMenu(w/4, y)
+		const size = 20
+		drawText(config.GameVersion, w-24-textWidth(config.GameVersion, size), h-20-size, size, mist)
 		return
 	}
 	rl.DrawRectangle(0, 0, w, h, rl.Fade(ink, .84))
@@ -280,7 +290,11 @@ func (m *Menu) frontContents(loading string, w, h int32) {
 			heroEmblem(bx+108, top+42, id)
 			centerText(Text(config.Classes[id].Name), bx+108, top+80, 24, bone)
 			centerText([]string{Text("Melee  /  Shields"), Text("Ranged  /  Traps"), Text("Healing  /  Support")}[i], bx+108, top+110, 16, mist)
-			damage := fmt.Sprintf("%.0f", config.Classes[id].AttackDamage)
+			class := config.Classes[id]
+			if !m.Party.Training && m.Party.Limit == 1 {
+				class = config.SoloClass(id)
+			}
+			damage := fmt.Sprintf("%.0f", class.AttackDamage)
 			if id == protocol.Guardian {
 				c := config.SwordChain
 				damage = fmt.Sprintf("%.0f / %.0f / %.0f", c[0].Damage, c[1].Damage, c[2].Damage)
@@ -303,6 +317,9 @@ func (m *Menu) frontContents(loading string, w, h int32) {
 		if action("class.back", x-100, y+heroBackTop, 200, 40, Text("Back"), false, true) || uiKeyPressed(rl.KeyEscape) {
 			m.Request = protocol.MessageLeave
 		}
+	case m.screen == statisticsScreen:
+		m.statistics(x, y)
+		return
 	case m.screen == lobbyListScreen:
 		heading(altarText("Find lobby", "Найти лобби"), x, y-218)
 		m.browser(x, y)
@@ -401,6 +418,7 @@ func (m *Menu) homeItems() []homeItem {
 		{Text("Create co-op lobby"), createScreen, true},
 		{altarText("Find lobby", "Найти лобби"), lobbyListScreen, true},
 		{training, trainingScreen, m.TrainingUnlocked()},
+		{altarText("Statistics", "Статистика"), statisticsScreen, true},
 		{Text("Settings"), homeScreen, true},
 		{altarText("Exit", "Выйти"), homeScreen, true},
 	}
@@ -411,11 +429,11 @@ func (m *Menu) pickHome(i int) {
 		return
 	}
 	switch i {
-	case 0, 1, 2, 3:
+	case 0, 1, 2, 3, 4:
 		m.selectFront(items[i].screen)
-	case 4:
-		m.options = true
 	case 5:
+		m.options = true
+	case 6:
 		m.Quit = true
 	}
 }
@@ -452,7 +470,7 @@ func (m *Menu) mainMenu(x, y int32) {
 	}
 	picked := -1
 	for i, item := range items {
-		top := y - 80 + int32(i)*50
+		top := y - 88 + int32(i)*min(int32(50), (y+28)/6)
 		if clicked := action(fmt.Sprint("home.", i), x-148, top, 296, 44, item.label, i == m.focus, item.enabled); picked < 0 && (clicked || item.enabled && i == m.focus && uiKeyPressed(rl.KeyEnter)) {
 			picked = i
 		}
@@ -468,6 +486,9 @@ func (m *Menu) backButton(x, y int32) {
 		m.Home()
 	}
 }
+
+const saturationY = -54
+
 func (m *Menu) controls(game bool, x, y, width int32) {
 	if m.soundOptions {
 		m.soundControls(game, x, y, width)
@@ -477,50 +498,37 @@ func (m *Menu) controls(game bool, x, y, width int32) {
 		m.drawBindings(game)
 		return
 	}
-	heading(Text("SETTINGS"), x, y-237)
-	rl.DrawRectangle(x-width/2, y-184, width, 404, ink)
-	drawText(altarText("DISPLAY", "ЭКРАН"), x-222, y-163, 16, gold)
-	drawText(altarText("INTERFACE", "ИНТЕРФЕЙС"), x-222, y-4, 16, gold)
+	heading(Text("SETTINGS"), x, y-250)
+	panel(x-width/2, y-195, width, 420, uiBronze)
+	m.displayModes(x, y-152)
+	drawText(altarText("INTERFACE", "ИНТЕРФЕЙС"), x-226, y+1, 16, gold)
 	s := &m.Settings
 	pair := func(id string, dy int32, title, a, b string, value bool) bool {
-		drawText(title, x-222, y+dy+10, 18, white)
-		if button(id+".yes", x-50, y+dy, 132, 38, a, value) {
+		drawText(title, x-222, y+dy+8, 18, white)
+		if button(id+".yes", x-50, y+dy, 135, 34, a, value) {
 			return true
 		}
-		if button(id+".no", x+88, y+dy, 132, 38, b, !value) {
+		if button(id+".no", x+91, y+dy, 135, 34, b, !value) {
 			return false
 		}
 		return value
 	}
-	if pair("settings.graphics", -134, Text("Graphics"), "3D", Text("Voxel"), s.Renderer == "3d") {
+	if pair("settings.graphics", -110, Text("Graphics"), "3D", Text("Voxel"), s.Renderer == "3d") {
 		s.Renderer = "3d"
 	} else {
 		s.Renderer = "voxel"
 	}
-	s.Fullscreen = pair("settings.display", -91, Text("Display"), Text("Fullscreen"), Text("Windowed"), s.Fullscreen)
-	s.Debug = pair("settings.debug", -48, Text("Performance"), Text("Show"), Text("Hide"), s.Debug)
+	m.displaySlider(saturationSlider, x, y+saturationY)
+	m.displaySlider(fpsSlider, x, y-20)
 	if uiFont.Texture.ID == 0 {
-		drawText("Cyrillic font unavailable", x-222, y+27, 18, mist)
-	} else if pair("settings.language", 20, Text("Language"), "Русский", "English", s.Language == "ru") {
+		drawText("Cyrillic font unavailable", x-222, y+30, 18, mist)
+	} else if pair("settings.language", 22, Text("Language"), "Русский", "English", s.Language == "ru") {
 		s.Language = "ru"
 	} else {
 		s.Language = "en"
 	}
-	drawText(fmt.Sprintf(Text("FPS limit   %d"), s.FPS), x-222, y+72, 18, white)
-	if rl.IsMouseButtonPressed(rl.MouseButtonLeft) && over(x-58, y+60, 286, 40) {
-		m.drag = true
-	}
-	if !rl.IsMouseButtonDown(rl.MouseButtonLeft) {
-		m.drag = false
-	}
-	if m.drag {
-		s.FPS = 30 + int(math.Round(210*min(1, max(0, (float64(rl.GetMouseX()-x+50))/270))))
-	}
-	length := int32(s.FPS-30) * 270 / 210
-	rl.DrawRectangle(x-50, y+79, 270, 4, uiBronze)
-	rl.DrawRectangle(x-50, y+79, length, 4, gold)
-	rl.DrawPoly(rl.Vector2{X: float32(x - 50 + length), Y: float32(y + 81)}, 4, 10, 0, gold)
-	s.ReducedMotion = pair("settings.motion", 101, altarText("Reduce motion", "Меньше движения"), altarText("On", "Вкл."), altarText("Off", "Выкл."), s.ReducedMotion)
+	s.Debug = pair("settings.debug", 62, Text("Performance"), Text("Show"), Text("Hide"), s.Debug)
+	s.ReducedMotion = pair("settings.motion", 102, altarText("Reduce motion", "Меньше движения"), altarText("On", "Вкл."), altarText("Off", "Выкл."), s.ReducedMotion)
 	hint := Text("Changes are saved automatically")
 	if game {
 		hint = Text("Online game  /  The world keeps moving")

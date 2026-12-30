@@ -20,6 +20,7 @@ func TestShoutGroundPhysicalClockAndTopology46e(t *testing.T) {
 	d, a, s := shoutFixture()
 	var cache shoutRippleFX
 	var mesh kingFractureFX
+	var light skillLightBatch
 	for _, mode := range []Mode{ModeStylized, ModeVoxel} {
 		plan := cache.plan(a, d, s, mode)
 		if plan.n < 70 || plan.n > shoutTileLimit {
@@ -79,7 +80,7 @@ func TestShoutGroundPhysicalClockAndTopology46e(t *testing.T) {
 					top = max(top, mesh.xyz[3*i+1])
 				}
 			}
-			plan.emit(&mesh, age, flush)
+			plan.emit(&mesh, &light, age, flush)
 			flush()
 			if (age < 0 || age >= shoutRippleLife) && total > 0 {
 				t.Fatal("floor moved before/after real cast", age, total)
@@ -102,7 +103,7 @@ func TestShoutGroundPhysicalClockAndTopology46e(t *testing.T) {
 			t.Fatal("ground wave did not propagate/raise actual slabs", mode, early, late, height)
 		}
 		mesh.storage()
-		if allocs := testing.AllocsPerRun(30, func() { mesh.count = 0; plan.emit(&mesh, .24, func() { mesh.count = 0 }) }); allocs != 0 {
+		if allocs := testing.AllocsPerRun(30, func() { mesh.count = 0; plan.emit(&mesh, &light, .24, func() { mesh.count = 0 }) }); allocs != 0 {
 			t.Fatal("floor wave per-frame allocations", mode, allocs)
 		}
 		if cache.plan(a, d, s, mode) != plan {
@@ -124,6 +125,68 @@ func TestShoutGroundPhysicalClockAndTopology46e(t *testing.T) {
 	after.FrameOffset = .018
 	if math.Abs(float64(shoutAge(after, a)-.018)) > .00001 {
 		t.Fatal("raw frame offset lost", shoutAge(after, a))
+	}
+}
+
+func TestShoutPreservesRegionalFloor(t *testing.T) {
+	d, a, s := shoutFixture()
+	room := d.Room("stomp")
+	room.Role = dungeon.RoleCombat
+	start := &dungeon.Room{ID: "start", Role: dungeon.RoleStart, Bounds: dungeon.Rect{Min: p.Vec2{X: -4, Y: -22}, Max: p.Vec2{X: 4, Y: -14}}}
+	d.Rooms = append(d.Rooms, start)
+	d.Corridors = []dungeon.Rect{{Min: p.Vec2{X: -2, Y: -14}, Max: p.Vec2{X: 2, Y: -10}}}
+	d.Transitions = []dungeon.Transition{{From: start.ID, To: room.ID}}
+	var cache shoutRippleFX
+	for _, mode := range []Mode{ModeStylized, ModeVoxel} {
+		for region := dungeon.Fortress; region <= dungeon.Chapel; region++ {
+			room.Region = region
+			a.CastTick++
+			plan := cache.plan(a, d, s, mode)
+			if plan.bounds != room.Bounds || plan.stone != roomStone(region) {
+				t.Fatal("wrong floor material", mode, region)
+			}
+			var bare, inlay, water bool
+			for _, tile := range plan.tiles[:plan.n] {
+				bare = bare || !tile.inlaid
+				inlay = inlay || tile.inlaid
+				water = water || tile.water
+				if tile.inlaid {
+					continue
+				}
+				if room.GroundAt(tile.center) != 0 {
+					t.Fatal("lifted a covered tile", mode, region, tile.center)
+				}
+				for _, pt := range tile.corners[:tile.n] {
+					if room.GroundAt(pt) != 0 {
+						t.Fatal("slab corner overlaps inlay", mode, region, pt)
+					}
+				}
+			}
+			if !bare || !inlay || water != (region == dungeon.Cistern) {
+				t.Fatal("wrong distribution of stone, inlays and water", mode, region, bare, inlay, water)
+			}
+		}
+	}
+}
+
+func TestShoutPreservesPassageBlend(t *testing.T) {
+	d, a, s := shoutFixture()
+	from := d.Room("stomp")
+	from.Region = dungeon.Cistern
+	to := *from
+	to.ID, to.Region = "exit", dungeon.Chapel
+	to.Bounds.Min.Y, to.Bounds.Max.Y = 20, 40
+	d.Rooms = append(d.Rooms, &to)
+	corridor := dungeon.Rect{Min: p.Vec2{X: -2, Y: 10}, Max: p.Vec2{X: 2, Y: 20}}
+	d.Corridors = []dungeon.Rect{corridor}
+	d.Transitions = []dungeon.Transition{{From: from.ID, To: to.ID}}
+	a.Center = corridor.Center()
+	var cache shoutRippleFX
+	for _, mode := range []Mode{ModeStylized, ModeVoxel} {
+		plan := cache.plan(a, d, s, mode)
+		if plan.n == 0 || plan.bounds != corridor || plan.stone != passageStone(d, 0) || plan.stone.from == plan.stone.to {
+			t.Fatal("lost passage gradient during shout", mode, plan.stone)
+		}
 	}
 }
 

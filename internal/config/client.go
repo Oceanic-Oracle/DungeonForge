@@ -8,6 +8,20 @@ import (
 	"strings"
 )
 
+type DisplayMode int
+
+const (
+	DisplayWindowed DisplayMode = iota
+	DisplayBorderless
+	DisplayFullscreen
+)
+
+const (
+	MinSaturation     = 50
+	DefaultSaturation = 125
+	MaxSaturation     = 150
+)
+
 type ClientSettings struct {
 	Bindings        Bindings `json:"bindings"`
 	Admin           int      `json:"admin,omitempty"`
@@ -18,6 +32,8 @@ type ClientSettings struct {
 	ReducedMotion   bool     `json:"reduced_motion"`
 	Language        string   `json:"language"`
 	Fullscreen      bool     `json:"fullscreen"`
+	Borderless      bool     `json:"borderless"`
+	Saturation      int      `json:"saturation"`
 	FPS             int      `json:"fps"`
 	Renderer        string   `json:"renderer"`
 	Debug           bool     `json:"debug"`
@@ -27,7 +43,25 @@ type ClientSettings struct {
 
 func DefaultClientSettings() ClientSettings {
 	return ClientSettings{Bindings: DefaultBindings(), EffectsVolume: 100, CombatVolume: 100, AmbienceVolume: 100, InterfaceVolume: 75,
-		Language: "ru", Fullscreen: true, FPS: 60, Renderer: "3d", Assets: "assets/stylized", Server: "127.0.0.1:7777"}
+		Language: "ru", Fullscreen: true, Borderless: true, Saturation: DefaultSaturation,
+		FPS: 60, Renderer: "3d", Assets: "assets/stylized", Server: "127.0.0.1:7777"}
+}
+
+// Older profiles only have fullscreen. They used a monitor-sized window,
+// so the default for the new borderless field preserves that behavior.
+func (s ClientSettings) DisplayMode() DisplayMode {
+	if !s.Fullscreen {
+		return DisplayWindowed
+	}
+	if s.Borderless {
+		return DisplayBorderless
+	}
+	return DisplayFullscreen
+}
+
+func (s *ClientSettings) SetDisplayMode(mode DisplayMode) {
+	s.Fullscreen = mode != DisplayWindowed
+	s.Borderless = mode == DisplayBorderless
 }
 
 func LoadClientSettings(path string) (ClientSettings, error) {
@@ -46,6 +80,7 @@ func LoadClientSettings(path string) (ClientSettings, error) {
 	settings.CombatVolume = min(100, max(0, settings.CombatVolume))
 	settings.AmbienceVolume = min(100, max(0, settings.AmbienceVolume))
 	settings.InterfaceVolume = min(100, max(0, settings.InterfaceVolume))
+	settings.Saturation = min(MaxSaturation, max(MinSaturation, settings.Saturation))
 	settings.Bindings = settings.Bindings.Normalized()
 	if settings.Admin != 1 {
 		settings.Admin = 0

@@ -354,7 +354,7 @@ func TestMazeQUIC(t *testing.T) {
 		for _, r := range append(fights, other...) {
 			visit(r)
 		}
-		if len(w.Players[host.PlayerID()].Used) != 12 {
+		if len(w.Players[host.PlayerID()].Used) != len(d.Fountains) {
 			t.Fatal("missing history")
 		}
 		if w.Victory || w.Snapshot().King != nil || w.Snapshot().Lich != nil || w.Snapshot().CryptKey != nil {
@@ -381,6 +381,7 @@ func TestMazeQUIC(t *testing.T) {
 			t.Fatal("public boss")
 		}
 	}
+	const duoKingHP = config.MazeKingHP + config.MazeKingPerAlly
 	var expected float32
 	control(func(p *party) {
 		w := p.world
@@ -388,7 +389,7 @@ func TestMazeQUIC(t *testing.T) {
 		hero.Position = w.Dungeon.Room(guardID).Bounds.Center()
 		w.Step(config.FixedDelta)
 		k := w.Snapshot().King
-		if k == nil || w.Enemies[k.ID].HP != 1485 {
+		if k == nil || w.Enemies[k.ID].HP != duoKingHP {
 			t.Fatal("activation")
 		}
 		for _, h := range w.Players {
@@ -407,13 +408,13 @@ func TestMazeQUIC(t *testing.T) {
 		snap := waitSnapshot(t, cl, func(s protocol.Snapshot) bool {
 			return s.King != nil && s.King.Phase == phase && s.King.Action == action
 		})
-		if !slices.ContainsFunc(snap.Enemies, func(e protocol.EnemyState) bool { return e.ID == snap.King.ID && e.HP == hp && e.MaxHP == 1485 }) {
+		if !slices.ContainsFunc(snap.Enemies, func(e protocol.EnemyState) bool { return e.ID == snap.King.ID && e.HP == hp && e.MaxHP == duoKingHP }) {
 			t.Fatal("king HP")
 		}
 		return snap.King
 	}
-	sweep := check(host, 1, protocol.Sweep, 1485)
-	other := check(peer, 1, protocol.Sweep, 1485)
+	sweep := check(host, 1, protocol.Sweep, duoKingHP)
+	other := check(peer, 1, protocol.Sweep, duoKingHP)
 	if sweep.SwingSide != 1 || sweep.Direction != other.Direction || sweep.End != other.End || sweep.End-sweep.Start != config.KingSweepTicks {
 		t.Fatal("different sweep lock", sweep, other)
 	}
@@ -427,7 +428,7 @@ func TestMazeQUIC(t *testing.T) {
 		}
 	})
 	for _, cl := range []*Client{host, peer} {
-		k := check(cl, 1, protocol.Recover, 1485)
+		k := check(cl, 1, protocol.Recover, duoKingHP)
 		if k.LastAction != protocol.Sweep || k.Contact != k.Start {
 			t.Fatal("missing sweep contact", k)
 		}
@@ -527,14 +528,14 @@ func TestMazeQUIC(t *testing.T) {
 		h.Position, h.RoomID, h.Input.Move = dropped.Position, guardID, protocol.Vec2{}
 		w.Step(config.FixedDelta)
 		k := w.Snapshot().CryptKey
-		if k == nil || !k.Collected || k.DropTick != dropped.DropTick || k.CollectTick < k.DropTick || !w.Dungeon.CampaignBossReady(w.Dungeon.Room(finalID)) || w.Dungeon.Doors[finalKeyDoor].Blocked() {
-			t.Fatal("party pickup did not open the already cleared final approach", k)
+		if k == nil || !k.Collected || k.DropTick != dropped.DropTick || k.CollectTick < k.DropTick || w.Dungeon.CampaignBossReady(w.Dungeon.Room(finalID)) || !w.Dungeon.Doors[finalKeyDoor].Blocked() {
+			t.Fatal("party pickup must leave final approach locked", k)
 		}
 		collected = *k
 	})
 	for _, cl := range []*Client{host, peer, third} {
 		v := waitSnapshot(t, cl, func(v protocol.Snapshot) bool { return v.CryptKey != nil && v.CryptKey.Collected })
-		if *v.CryptKey != collected || keyDoorSnapshot(t, v, finalKeyDoor).KeyLocked || keyDoorSnapshot(t, v, finalKeyDoor).Closed {
+		if *v.CryptKey != collected || !keyDoorSnapshot(t, v, finalKeyDoor).KeyLocked || !keyDoorSnapshot(t, v, finalKeyDoor).Closed {
 			t.Fatal("party pickup not replicated", v.CryptKey)
 		}
 	}
@@ -553,6 +554,11 @@ func TestMazeQUIC(t *testing.T) {
 		w.Step(config.FixedDelta)
 		if w.Snapshot().King != nil || w.Victory || w.Snapshot().CryptKey == nil || *w.Snapshot().CryptKey != collected {
 			t.Fatal("guard or key reset on backtrack")
+		}
+		gate := w.Dungeon.Doors[finalKeyDoor]
+		h.Position = gate.Position.Sub(gate.Inward.Mul(1.5))
+		if err := w.ApplyAction(h.ID, protocol.Action{Kind: protocol.ActionOpenCrypt, Sequence: h.LastActionSequence + 1}); err != nil {
+			t.Fatal(err)
 		}
 		h.Position = w.Dungeon.Room(finalID).Bounds.Center()
 		w.Step(config.FixedDelta)

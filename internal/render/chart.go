@@ -11,6 +11,10 @@ import (
 )
 
 type chartCamera struct {
+	portalFrom     int
+	active         uint8
+	pressed        int
+	pressAt        rl.Vector2
 	open, detached bool
 	center         protocol.Vec2
 	scale          float32
@@ -37,7 +41,7 @@ func (r *Renderer) MapInput(blocked bool) bool {
 		return m.open
 	}
 	captured := m.capture(blocked, BindPressed(config.BindMap, false), PausePressed())
-	if m.open {
+	if m.open && m.portalFrom == 0 {
 		delta := rl.Vector2{}
 		if rl.IsMouseButtonDown(rl.MouseButtonLeft) {
 			delta = rl.GetMouseDelta()
@@ -65,6 +69,10 @@ func (r *Renderer) MapOverlay(s protocol.Snapshot, id protocol.EntityID) func() 
 		return func() { uiWindow("training.map", func() { r.trainingMap(hero) }) }
 	}
 	c := view.Discover(r.dungeon, s, id)
+	r.chart.active = s.ActivePortals
+	if r.chart.portalFrom != 0 {
+		r.fitPortalMap(c, float32(rl.GetScreenWidth()), float32(rl.GetScreenHeight()))
+	}
 	if !r.chart.detached {
 		r.chart.center = c.Hero
 	}
@@ -90,10 +98,17 @@ func (r *Renderer) drawChart(c view.Chart) {
 		}
 		return en
 	}
-	drawText(tr("Expedition map", "Карта подземелья"), 34, 26, 26, gold)
+	picking := r.chart.portalFrom != 0
+	title := tr("Expedition map", "Карта подземелья")
+	if picking {
+		title = tr("Choose a portal", "Выберите портал")
+	}
+	drawText(title, 34, 26, 26, gold)
 	closeHint := BindLabel(config.BindMap) + " / Esc   " + tr("Close", "Закрыть")
 	drawText(closeHint, w-34-textWidth(closeHint, 18), 31, 18, mist)
-	caption(tr("Wheel   Zoom       LMB + drag   Pan       ", "Колесо   Масштаб       ЛКМ + движение   Сдвиг       ")+BindLabel(config.BindMapCenter)+"   "+tr("Follow hero", "К герою"), w/2, h-48, w-48, 19, mist)
+	if !picking {
+		caption(tr("Wheel to zoom   ·   Drag to pan   ·   ", "Колесо — масштаб   ·   ЛКМ — сдвиг   ·   ")+BindLabel(config.BindMapCenter)+" — "+tr("Follow hero", "к герою"), w/2, h-48, w-48, 19, mist)
+	}
 	rl.BeginScissorMode(26, 62, right-26, h-124)
 	rl.DrawRectangle(26, 62, right-26, h-124, dark)
 	grid := color.RGBA{23, 36, 49, 255}
@@ -110,6 +125,9 @@ func (r *Renderer) drawChart(c view.Chart) {
 	}
 	for _, r := range c.Rooms {
 		fill, edge := floor, teal
+		if r.Region != 0 {
+			fill = uiMix(floor, regionTint(r.Region), .18)
+		}
 		if r.Fighting {
 			fill, edge = color.RGBA{86, 40, 44, 255}, red
 		}
@@ -175,6 +193,9 @@ func (r *Renderer) drawChart(c view.Chart) {
 			line(rl.Vector2{X: p.X - 3, Y: p.Y + 8}, rl.Vector2{X: p.X + 1, Y: p.Y - 4}, 2, tint)
 			rl.DrawPoly(rl.Vector2{X: p.X + 2, Y: p.Y - 5}, 4, 5, 0, tint)
 			rl.DrawCircleV(rl.Vector2{X: p.X + 2, Y: p.Y - 5}, 2, dark)
+		case 13:
+			rl.DrawCircleV(p, 10, rgb(0x87e3ff))
+			rl.DrawCircleV(p, 8, rgb(0x30245d))
 		case 8:
 			rl.DrawRectangle(x-9, y-2, 18, 4, gold)
 		case 6, 7:
@@ -250,6 +271,20 @@ func (r *Renderer) drawChart(c view.Chart) {
 			mark(int32(p.X), int32(p.Y), 6)
 		}
 	}
+	for _, room := range c.Rooms {
+		if room.Portal == 0 || picking {
+			continue
+		}
+		pos := point(room.Bounds.Center())
+		x, y := int32(pos.X)+17, int32(pos.Y)+13
+		if r.chart.active&(1<<room.Portal) != 0 {
+			mark(x, y, 13)
+		} else {
+			rl.DrawCircle(x, y, 10, dark)
+			rl.DrawCircleLines(x, y, 10, mist)
+		}
+		centerText(string(rune('0'+room.Portal)), x, y-8, 16, white)
+	}
 	for _, p := range party[1:] {
 		if rl.Vector2Distance(p, hero) < 12 {
 			rl.DrawRectangleLines(int32(p.X)-10, int32(p.Y)-10, 21, 21, blue)
@@ -266,25 +301,29 @@ func (r *Renderer) drawChart(c view.Chart) {
 		mark(int32(hero.X), int32(hero.Y), 0)
 	}
 	rl.EndScissorMode()
-	labels := []string{tr("You", "Вы"), tr("Ally", "Союзник"), tr("Safe", "Безопасно"), tr("Combat", "Бой"), tr("Unexplored", "Неизвестно"), tr("Locked", "Закрыто"), tr("Path", "Путь"), tr("Fountain", "Фонтан"), tr("Claimed", "Получено"), tr("Chest", "Сундук"), tr("Altar", "Алтарь"), tr("Morgrave", "Моргрейв"), tr("Lich", "Лич")}
+	if picking {
+		r.drawPortalChoices(c, m, w, h)
+		return
+	}
+	labels := []string{tr("You", "Вы"), tr("Ally", "Союзник"), tr("Safe", "Безопасно"), tr("Combat", "Бой"), tr("Unexplored", "Неизвестно"), tr("Locked", "Закрыто"), tr("Path", "Путь"), tr("Portal", "Портал"), tr("Fountain", "Фонтан"), tr("Claimed", "Получено"), tr("Chest", "Сундук"), tr("Altar", "Алтарь"), tr("Morgrave", "Моргрейв"), tr("Lich", "Лич")}
 	drawText(tr("Legend", "Легенда"), right+20, 73, 20, gold)
-	// Keep all 13 symbols and category headings apart even at 800×540.
-	step := min(int32(31), max(int32(20), (h-204)/13))
+	// Fit every symbol and category heading at 800×540.
+	step := min(int32(31), max(int32(20), (h-204)/int32(len(labels))))
 	for i, label := range labels {
 		y := int32(108) + int32(i)*step
-		if i >= 7 {
+		if i >= 8 {
 			y += 24
 		}
-		if i >= 11 {
+		if i >= 12 {
 			y += 24
 		}
-		if i == 7 {
+		if i == 8 {
 			drawText(tr("Rewards", "Награды"), right+20, y-29, 17, gold)
 		}
-		if i == 11 {
+		if i == 12 {
 			drawText(tr("Bosses", "Боссы"), right+20, y-29, 17, gold)
 		}
-		mark(right+28, y, [...]int{0, 1, 2, 3, 4, 5, 8, 6, 7, 9, 10, 11, 12}[i])
+		mark(right+28, y, [...]int{0, 1, 2, 3, 4, 5, 8, 13, 6, 7, 9, 10, 11, 12}[i])
 		drawText(label, right+46, y-9, 17, rl.RayWhite)
 	}
 }

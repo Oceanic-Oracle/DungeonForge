@@ -30,6 +30,10 @@ func makeCryptWorld(d *dungeon.Dungeon) cryptWorld {
 	w.replaceFloors(d)
 	return w
 }
+func plainFloor(r *dungeon.Room) bool {
+	return r.Role == dungeon.RoleAltar || dungeon.BossArenaTheme(r) != "" || r.ID == "spears"
+}
+
 func (w *cryptWorld) replaceFloors(d *dungeon.Dungeon) {
 	for _, m := range w.floors {
 		releaseSculpture(m)
@@ -37,7 +41,7 @@ func (w *cryptWorld) replaceFloors(d *dungeon.Dungeon) {
 	clear(w.floors)
 	w.plainFloors = make(map[dungeon.Rect]bool)
 	for i, r := range d.AllRooms() {
-		plain := r.Role == dungeon.RoleAltar || dungeon.BossArenaTheme(r) != "" || r.ID == "spears"
+		plain := plainFloor(r)
 		w.floors[r.Bounds] = paving(r.Bounds, i, !plain)
 		w.plainFloors[r.Bounds] = plain
 	}
@@ -94,11 +98,11 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 				mask = s.depthMask
 			}
 			mask.set(segments)
-			s.hall(b, false)
+			s.hall(b, false, roomStone(r.Region))
 			mask.set(nil)
 			continue
 		}
-		s.hall(b, false)
+		s.hall(b, false, roomStone(r.Region))
 		// Keep the doorway and playable center unobstructed.
 		for _, side := range []float32{-1, 1} {
 			x := b.Center().X + ((b.Max.X-b.Min.X)/2-3.68)*side
@@ -133,7 +137,7 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 		}
 		box := c.Envelope()
 		if s.visible(c.Center(), box.Max.Sub(box.Min).Length()/2+2, target) {
-			s.hall(c, true)
+			s.hall(c, true, passageStone(s.dungeon, i))
 		}
 	}
 	for _, d := range snapshot.Doors {
@@ -173,8 +177,10 @@ func passageTransform(m rl.Matrix, s, c protocol.Vec2) rl.Matrix {
 	return rl.MatrixMultiply(m, shear)
 }
 
-func (s *StylizedScene) hall(b dungeon.Rect, corridor bool) {
+func (s *StylizedScene) hall(b dungeon.Rect, corridor bool, style masonry) {
 	if !s.shadowPass {
+		s.mask.stone(style)
+		defer s.mask.stone(masonry{})
 		stainedFloor(s.shader, s.scenes[b].stains, func() {
 			s.drawSculpture(s.world.floors[b], hallTransform(b, worldPosition(b.Center(), 0), v3(1, 1, 1), 0), rl.White)
 		})

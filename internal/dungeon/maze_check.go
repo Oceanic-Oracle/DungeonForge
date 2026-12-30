@@ -72,7 +72,7 @@ func earlyFork(d *Dungeon, start *Room) bool {
 
 func CheckMaze(l Layout) (MazeStats, error) {
 	s := MazeStats{Rooms: len(l.Rooms), Edges: len(l.Transitions), Springs: len(l.Fountains)}
-	if s.Rooms < 50 || s.Rooms > maxRooms || s.Springs < 12 || s.Springs > 15 || s.Edges < s.Rooms {
+	if s.Rooms < MinMazeRooms || s.Rooms > MaxMazeRooms || s.Springs < minSprings || s.Springs > maxSprings || s.Edges < s.Rooms {
 		return s, fmt.Errorf("maze size")
 	}
 	d, err := l.NewDungeon()
@@ -101,7 +101,7 @@ func CheckMaze(l Layout) (MazeStats, error) {
 		r := queue[i]
 		if r.Role == RoleCombat && len(r.Waves) == 0 {
 			danger, err := r.InitialDanger()
-			a, c, spears, spirits, ghouls := 0, 0, 0, 0, 0
+			a, c, spears, spirits, ghouls, necromancers := 0, 0, 0, 0, 0, 0
 			for _, spawn := range r.Spawns {
 				if (spawn.Elite || spawn.Trait != "") && spawn.Kind != W && spawn.Kind != A && spawn.Kind != C {
 					return s, fmt.Errorf("invalid maze modifier %s", r.ID)
@@ -118,6 +118,8 @@ func CheckMaze(l Layout) (MazeStats, error) {
 					spirits++
 				case protocol.Ghoul:
 					ghouls++
+				case protocol.Necromancer:
+					necromancers++
 				default:
 					return s, fmt.Errorf("invalid maze group %s", r.ID)
 				}
@@ -125,7 +127,7 @@ func CheckMaze(l Layout) (MazeStats, error) {
 			soloScout := len(r.Spawns) == 1 && (spears == 1 || a == 1 || r.Spawns[0].Kind == W)
 			pair := len(r.Spawns) == 2 && spears == 2
 			if err != nil || danger.Score == 0 || len(r.Spawns) > len(slots) || (len(r.Spawns) < 2 && !soloScout) ||
-				c > 1 || a > 2 || ghouls > 2 || (spears+spirits > 1 && !pair) {
+				c > 1 || a > 2 || ghouls > 2 || necromancers > 1 || (spears+spirits > 1 && !pair) {
 				return s, fmt.Errorf("invalid maze group %s", r.ID)
 			}
 		}
@@ -133,6 +135,9 @@ func CheckMaze(l Layout) (MazeStats, error) {
 			return s, err
 		}
 		if len(r.Waves) > 0 {
+			if len(r.Waves) < config.MazeMinWaves {
+				return s, fmt.Errorf("short campaign horde %s", r.ID)
+			}
 			hordes++
 		}
 		for _, spawn := range r.Spawns {
@@ -168,7 +173,7 @@ func CheckMaze(l Layout) (MazeStats, error) {
 			queue = append(queue, next)
 		}
 	}
-	if len(queue) != s.Rooms || rests != s.Springs || leaves == 0 || hordes == 0 || traits == 0 {
+	if len(queue) != s.Rooms || rests != s.Springs || leaves == 0 || hordes != config.MazeHordes || traits == 0 {
 		return s, fmt.Errorf("reachable=%d/%d rests=%d/%d optional leaves=%d hordes=%d traits=%d", len(queue), s.Rooms, rests, s.Springs, leaves, hordes, traits)
 	}
 	return s, nil

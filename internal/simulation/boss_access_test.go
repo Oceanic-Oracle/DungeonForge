@@ -46,7 +46,7 @@ func grantCryptKeyFixture(w *World) {
 			w.cryptKey = &p.CryptKeyState{RoomID: room.ID, Position: room.Bounds.Center(), Collected: true, CollectTick: w.Tick}
 		}
 	}
-	w.Dungeon.CollectCryptKey()
+	w.Dungeon.UnlockCrypt()
 }
 func clearedAltarGuardFixture(t *testing.T, w *World, altar *d.Room) {
 	t.Helper()

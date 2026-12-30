@@ -75,6 +75,12 @@ func TestLichArrivalFogClockAndVisibility47(t *testing.T) {
 	if lichArrivalOpacity(s) < .99 {
 		t.Fatal("burst did not immediately reveal Lich")
 	}
+	reveal := lichBaseGesture(s)
+	s.SwarmTick = float64(k.IntroStart) + .855*config.LichIntroTicks
+	peak := lichBaseGesture(s)
+	if peak.hover < reveal.hover+.3 || peak.free.X-peak.staff.X < 1.8 {
+		t.Fatal("Lich should rise and open both arms after becoming visible")
+	}
 	for _, fps := range []float64{30, 60, 120, 144} {
 		var prevAlpha float32
 		for tick := float64(k.IntroStart); tick <= float64(k.IntroEnd); tick += p.TickRate / fps {
@@ -108,9 +114,30 @@ func TestLichArrivalFogClockAndVisibility47(t *testing.T) {
 		t.Fatal("intro materialized into a different held stance")
 	}
 	cam := rl.Camera3D{Position: v3(origin.X+5, 16, origin.Y+13), Target: worldPosition(origin, 0), Up: v3(0, 1, 0), Fovy: 43}
-	for _, u := range []float32{0, .5, .66, .75, .77, .87, 1} {
+	for _, u := range []float32{0, .34, .5, .66, .75, .77, .855, .87, 1} {
+		frame := arrivalRoom{room: room, origin: origin, phase: u}
+		now := float64(k.IntroStart) + float64(u)*config.LichIntroTicks
 		g := newLichSpellMesh(&kingWakeFX{}, cam, d, room.ID, origin, false)
-		g.arrivalMist(arrivalRoom{room: room, origin: origin, phase: u}, float64(k.IntroStart)+float64(u)*config.LichIntroTicks)
+		g.arrivalSparks(frame, float32(now/p.TickRate))
+		g.flush()
+		if g.batches > 3 || (u == 1) != (g.vertices == 0) {
+			t.Fatal("unexpected spark lifetime or batch count", u, g.vertices, g.batches)
+		}
+		g = newLichSpellMesh(&kingWakeFX{}, cam, d, room.ID, origin, false)
+		seconds := float32(now / p.TickRate)
+		g.arrivalSpirits(frame, seconds)
+		g.arrivalFragments(frame, seconds)
+		g.arrivalWings(frame, seconds)
+		g.flush()
+		if g.batches > 6 || (u == 0 || u == 1 || u == .75) && g.vertices != 0 {
+			t.Fatal("unexpected apparition lifetime or batch count", u, g.vertices, g.batches)
+		}
+		if (u == .34 || u == .855) && g.vertices < 1000 {
+			t.Fatal("missing spirits or wings", u, g.vertices)
+		}
+		// A driver without the arrival shader still needs the full mesh.
+		g = newLichSpellMesh(&kingWakeFX{}, cam, d, room.ID, origin, false)
+		g.arrivalMist(frame, now)
 		g.flush()
 		if u < 1 && (g.vertices < 1000 || g.batches > 16) {
 			t.Fatal("mist should be room-filling and bounded", u, g.vertices, g.batches)
@@ -156,6 +183,9 @@ func TestLichArrivalActualFrames47(t *testing.T) {
 	start := s.Lich.IntroStart
 	r := New()
 	defer r.Close()
+	if r.lichArrival.shader.ID == 0 {
+		t.Fatal("lich arrival shader failed to compile")
+	}
 	d, err := w.Dungeon.Public().Install()
 	if err != nil {
 		t.Fatal(err)

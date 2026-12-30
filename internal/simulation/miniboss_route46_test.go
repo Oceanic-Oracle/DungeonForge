@@ -158,7 +158,7 @@ func (r *altarRoute46) finishEncounter() {
 	}
 	// Shorten ordinary combats, including multiwave rooms, using the same
 	// damage and tick path as an actual attack; handle delayed wave releases.
-	for n := 0; n < 500 && w.inCombat(); n++ {
+	for n := 0; n < config.HordeMaxWaves*(config.HordeMaxPause+config.HordeRise+2) && w.inCombat(); n++ {
 		for _, enemy := range w.Enemies {
 			if !enemy.Dead {
 				w.damageEnemy(enemy, 100000, r.hero.ID)
@@ -416,8 +416,8 @@ func TestLichRequiresMorgraveCryptKey47d(t *testing.T) {
 		}
 		r.walk(r.hero, key.Position)
 	}
-	if !w.Snapshot().CryptKey.Collected || opening.KeySealed() {
-		t.Fatal("walking to real world key did not release its seal")
+	if !w.Snapshot().CryptKey.Collected || !opening.KeySealed() {
+		t.Fatal("gate must stay locked after key pickup")
 	}
 	// No visit to the guarded altar or either other altar is required.
 	for _, room := range w.Dungeon.Rooms {
@@ -430,6 +430,11 @@ func TestLichRequiresMorgraveCryptKey47d(t *testing.T) {
 	r.walk(r.hero, exit.Position)
 	r.walk(r.hero, mid)
 	for i := 0; i < 500 && final.State != d.RoomActive; i++ {
+		if w.canOpenCrypt(r.hero) {
+			if err := w.ApplyAction(r.hero.ID, p.Action{Kind: p.ActionOpenCrypt, Sequence: r.hero.LastActionSequence + 1}); err != nil {
+				t.Fatal(err)
+			}
+		}
 		delta := target.Sub(r.hero.Position)
 		move := delta.Mul(1 / max(delta.Length(), config.PlayerSpeed*config.FixedDelta))
 		if err := w.ApplyInput(r.hero.ID, p.Input{Sequence: r.hero.Input.Sequence + 1, Move: move}); err != nil {

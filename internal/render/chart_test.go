@@ -72,7 +72,7 @@ func TestMapFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := world.Dungeon
-	if len(d.Rooms) != 70 {
+	if len(d.Rooms) < dungeon.MinMazeRooms || len(d.Rooms) > dungeon.MaxMazeRooms {
 		t.Fatal(len(d.Rooms))
 	}
 	raw, _, err := d.Public().Encode()
@@ -100,13 +100,13 @@ func TestMapFrames(t *testing.T) {
 		r.chart = chartCamera{open: true, scale: 10}
 		if stage == "route" {
 			// Connected breadth-first exploration, leaving the last branches hidden.
-			rooms := d.AllRooms()[:55]
+			rooms := d.AllRooms()[:len(d.Rooms)*4/5]
 			for _, room := range rooms {
 				room.Visited = true
 				room.State = dungeon.RoomCleared
 			}
-			world.Players[1].Position = rooms[54].Bounds.Center()
-			world.Players[2].Position = rooms[53].Bounds.Center()
+			world.Players[1].Position = rooms[len(rooms)-1].Bounds.Center()
+			world.Players[2].Position = rooms[len(rooms)-2].Bounds.Center()
 			world.Players[1].Used[d.Fountains[0].ID] = true
 			r.chart.detached = true
 			lo, hi := d.Start, d.Start

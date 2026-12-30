@@ -74,6 +74,11 @@ func eachCryptFlagstone(bounds dungeon.Rect, variant int, visit func(cryptFlagst
 
 // Irregular chamfered flagstones. The dark bed under them remains visible
 // in the joints; all the stones in a room share one GPU mesh.
+func sealRadius(bounds dungeon.Rect) float32 {
+	size := bounds.Max.Sub(bounds.Min)
+	return min(size.X, size.Y) * .222
+}
+
 func paving(bounds dungeon.Rect, variant int, seal bool) rl.Mesh {
 	var b sculpture
 	width, depth := bounds.Max.X-bounds.Min.X, bounds.Max.Y-bounds.Min.Y
@@ -87,7 +92,7 @@ func paving(bounds dungeon.Rect, variant int, seal bool) rl.Mesh {
 	})
 	if seal && width > 6 {
 		// Inlaid chapter seals, with a different number of rays in each hall.
-		radius := min(width, depth) * .222
+		radius := sealRadius(bounds)
 		for _, r := range []float32{radius, radius - .095, radius - .33, radius * .57} {
 			for i := 0; i < 96; i++ {
 				a := math.Pi * float64(i) / 48

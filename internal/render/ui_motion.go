@@ -110,7 +110,8 @@ func (m *Menu) BeginUIFrame(now time.Time, focused bool) {
 	motion.audio = m.audio
 	motion.begin(now, m.Settings.ReducedMotion, focused)
 	if !focused {
-		m.drag = false
+		m.drag = noSlider
+		m.relicDrag = 0
 		m.soundDrag = 0
 		m.seed.focus = false
 		m.seed.all = false
@@ -170,7 +171,10 @@ func uiMix(a, b color.RGBA, u float32) color.RGBA {
 	return color.RGBA{lerp(a.R, b.R), lerp(a.G, b.G), lerp(a.B, b.B), lerp(a.A, b.A)}
 }
 
-func uiKeyPressed(key int32) bool { return !motion.unfocused && rl.IsKeyPressed(key) }
+func uiKeyPressed(key int32) bool {
+	// Alt+Enter must not also select a menu entry or accept a reward.
+	return !motion.unfocused && rl.IsKeyPressed(key) && (key != rl.KeyEnter || !altDown())
+}
 
 func buttonStyle(id string, hot, active bool) controlStyle {
 	return motion.control(id, hot, hot && rl.IsMouseButtonDown(rl.MouseButtonLeft), active)

@@ -152,7 +152,7 @@ func (r *Renderer) RewardInput(p protocol.PlayerState) (protocol.AbilitySlot, in
 				break
 			}
 		}
-	} else if rl.IsKeyPressed(rl.KeyEnter) || (click && layout.overConfirm()) {
+	} else if uiKeyPressed(rl.KeyEnter) || (click && layout.overConfirm()) {
 		return s.slot, s.choice
 	}
 	return "", 0

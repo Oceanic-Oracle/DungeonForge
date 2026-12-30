@@ -73,21 +73,23 @@ func TestWarrior47AttackNeverEmergesUnderFloor(t *testing.T) {
 }
 
 func TestWarrior47OnlyEmergingHasSummonHeight(t *testing.T) {
-	for _, start := range []uint64{0, 100} {
-		e := p.EnemyState{Kind: p.SkeletonWarrior, State: p.Emerging, PhaseTick: start}
-		first, mid, last := summonHeight(e, start), summonHeight(e, start+7), summonHeight(e, start+config.HordeRise)
-		if first >= -1.6 || mid <= first || mid >= 0 || last != 0 {
-			t.Fatalf("real summon rise was lost: %.3f, %.3f, %.3f", first, mid, last)
-		}
-		for _, state := range []string{"move", "attack", "stun_attack", "lunge", "recover", "stunned", "dead"} {
-			e.State = state
-			if summonHeight(e, start) != 0 {
-				t.Fatal("non-emergence state sang below floor", state)
+	for _, kind := range []p.EnemyKind{p.SkeletonWarrior, p.SkeletonArcher} {
+		for _, start := range []uint64{0, 100} {
+			e := p.EnemyState{Kind: kind, State: p.Emerging, PhaseTick: start}
+			first, mid, last := summonHeight(e, start), summonHeight(e, start+7), summonHeight(e, start+config.HordeRise)
+			if first >= -1.6 || mid <= first || mid >= 0 || last != 0 {
+				t.Fatalf("real summon rise was lost: %.3f, %.3f, %.3f", first, mid, last)
 			}
-		}
-		e.State, e.Dead = p.Emerging, true
-		if summonHeight(e, start) != 0 {
-			t.Fatal("corpse began emerging")
+			for _, state := range []string{"move", "attack", "stun_attack", "lunge", "recover", "stunned", "dead"} {
+				e.State = state
+				if summonHeight(e, start) != 0 {
+					t.Fatal("non-emergence state sang below floor", state)
+				}
+			}
+			e.State, e.Dead = p.Emerging, true
+			if summonHeight(e, start) != 0 {
+				t.Fatal("corpse began emerging")
+			}
 		}
 	}
 }

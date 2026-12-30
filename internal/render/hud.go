@@ -99,6 +99,9 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 			label = Text("Bone rat")
 		case protocol.Spearman:
 			label = spearHUDLabel(enemy, swarmTime(snapshot))
+		case protocol.Necromancer, protocol.Mimic:
+			label = darkLabel(enemy)
+			height = 2.7
 		case protocol.Spirit:
 			height = 2.7
 			label = altarText("Spirit", "Дух")
@@ -149,6 +152,9 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 		if label != "" {
 			drawText(label, int32(point.X)-textWidth(label, 13)/2, int32(point.Y)-16, 13, white)
 		}
+		if enemy.BoneShield > 0 {
+			bar(int32(point.X)-28, int32(point.Y)+7, 56, 4, enemy.BoneShield, config.BoneShieldHP, rgb(0xbdeea1))
+		}
 		bar(int32(point.X)-28, int32(point.Y), 56, 7, enemy.HP, enemy.MaxHP, color.RGBA{R: 210, G: 60, B: 50, A: 255})
 	}
 }
@@ -176,37 +182,11 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 		}
 		return
 	}
-	resources := local.Resources
-	choicePanel(15, 15, 300, 88, uiBronze)
+	choicePanel(15, 15, 300, 34, uiBronze)
 	rewardLine(fmt.Sprintf(Text("%s  %s  Level %d"), local.Name, Text(config.Classes[local.Class].Name), local.Level), 165, 22, 276, 18, gold)
-	hpWidth := int32(270)
-	if local.TemporaryHP > 0 {
-		hpWidth = 190
-	}
-	r.hud.healthBar(local, 25, 48, hpWidth, 20, color.RGBA{R: 190, G: 50, B: 50, A: 255})
-	drawText(fmt.Sprintf(Text("HP %.0f / %.0f"), resources.HP, resources.MaxHP), 30, 50, 16, white)
-	if resources.MaxMana > 0 {
-		manaWidth := int32(270)
-		if resources.MaxOrdinary > 0 {
-			manaWidth = 132
-		}
-		bar(25, 76, manaWidth, 18, resources.Mana, resources.MaxMana, color.RGBA{R: 55, G: 105, B: 220, A: 255})
-		drawText(fmt.Sprintf(Text("Mana %.0f / %.0f"), resources.Mana, resources.MaxMana), 30, 77, 15, white)
-	}
-	if resources.MaxOrdinary > 0 {
-		mid, width := int32(160), int32(265)
-		if resources.MaxMana > 0 {
-			mid, width = 229, 134
-		}
-		rewardLine(fmt.Sprintf(altarText("Cells %d/%d   Heavy %d/%d", "Ячейки %d/%d   Тяжёлые %d/%d"), resources.Ordinary, resources.MaxOrdinary, resources.Heavy, resources.MaxHeavy), mid, 76, width, 16, white)
-	}
-	if local.TemporaryHP > 0 {
-		panel(218, 47, 78, 22, gold)
-		rewardLine(fmt.Sprintf("+%.0f HP", local.TemporaryHP), 257, 49, 72, 16, gold)
-	}
-	partyY := 112
+	partyY := 58
 	if label := runSeed(r.Run, snapshot.WaitingHost != 0 && !r.WaitingWithoutCopy); label != "" {
-		rewardLine(label, 165, 108, 296, 15, gold)
+		rewardLine(label, 165, 54, 296, 15, gold)
 		partyY += 20
 	}
 	for _, player := range snapshot.Players {
@@ -225,18 +205,27 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 	}
 	if snapshot.WaitingHost == 0 {
 		if !snapshot.Victory && !snapshot.Defeat && !local.Dead {
+			r.drawResources(local)
 			drawBadges(local, frameTime(snapshot), !r.HideInteraction && !motion.unfocused, snapshot)
 			r.drawAbilities(local, frameTime(snapshot))
 		}
 		if !snapshot.Defeat && !snapshot.Victory {
-			hint := BindLabel(config.BindMap) + " - " + altarText("Map", "Карта")
-			drawText(hint, int32(rl.GetScreenWidth())-34-textWidth(hint, 17), lichHintY(snapshot, 64), 17, mist)
+			drawNavigationHints(snapshot)
 		}
 	}
-	messageY := int32(abilityPanel().Y) - 26
 	if !local.Dead && !snapshot.Defeat && !snapshot.Victory && snapshot.WaitingHost == 0 {
-		for index := len(messages) - 1; index >= 0 && index >= len(messages)-3; index-- {
-			width := min(436, int32(rl.GetScreenWidth()/2)-165)
+		messageY := int32(abilityPanel().Y) - 26
+		width := min(436, int32(abilityPanel().X)-20)
+		if width < 200 {
+			width = min(436, int32(rl.GetScreenWidth()/2)-165)
+			messageY = effectsTop(snapshot, local) - 26
+		}
+		shown := 0
+		for index := len(messages) - 1; index >= 0 && shown < 3; index-- {
+			if combatHint(messages[index]) {
+				continue
+			}
+			shown++
 			msg := runNotice(messages[index])
 			height := int32(22)
 			if textWidth(msg, 13) > width-10 {
@@ -260,10 +249,17 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 		lichBar(snapshot)
 		r.drawLichWardMarkers(snapshot, spectator(snapshot, local))
 	} else if text != "" {
-		w := textWidth(text, 18) + 36
+		area := r.regionLabel(spectator(snapshot, local).RoomID)
+		w := max(textWidth(text, 18), textWidth(area, 14)) + 36
 		x := int32(rl.GetScreenWidth()) - w - 16
 		panel(x, 16, w, 42, uiBronze)
-		centerText(text, x+w/2, 28, 18, gold)
+		if area != "" {
+			centerText(area, x+w/2, 19, 14, mist)
+			centerText(text, x+w/2, 35, 18, gold)
+			r.drawGroundHint(snapshot, spectator(snapshot, local))
+		} else {
+			centerText(text, x+w/2, 28, 18, gold)
+		}
 	}
 	if snapshot.WaitingHost == 0 && snapshot.WaitingForReward && local.Offer.Token == 0 && !local.Dead {
 		rewardLine(Text("Waiting for a teammate to choose a reward before combat."), int32(rl.GetScreenWidth()/2)+125, 158, int32(rl.GetScreenWidth())-300, 18, gold)
@@ -275,7 +271,7 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 		return
 	}
 	if snapshot.Defeat {
-		uiWindow("defeat", func() { drawOutcome(false) })
+		uiWindow("defeat", func() { r.drawResults(snapshot) })
 	} else if local.Dead && !snapshot.Victory {
 		y := int32(rl.GetScreenHeight()) - 90
 		choicePanel(cx-340, y, 680, 76, uiBronze)
@@ -310,7 +306,7 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 				return
 			}
 		}
-		uiWindow("victory", func() { drawOutcome(true) })
+		uiWindow("victory", func() { r.drawResults(snapshot) })
 	}
 }
 func runNotice(msg string) string {
@@ -349,28 +345,45 @@ func runSeed(run protocol.Welcome, copying bool) string {
 	}
 	return label
 }
-func drawBuffs(h protocol.PlayerState, now float32, top int32) {
-	var buffs []string
-	for _, v := range []struct {
-		end    float32
-		en, ru string
-	}{
-		{h.ShieldUntil, "Shield", "Щит"}, {h.HasteUntil, "Haste", "Ускорение"},
-		{h.AvatarUntil, "Avatar", "Аватар"}, {h.InvulnerableUntil, "Invulnerable", "Неуязвимость"},
-	} {
-		if v.end > now {
-			buffs = append(buffs, fmt.Sprintf("%s %.1f", altarText(v.en, v.ru), max(.1, v.end-now)))
-		}
+func combatHint(msg string) bool {
+	switch msg {
+	case "you are stunned", "you are afraid", "cannot attack", "cannot cast", "dash blocked", "empty slot", "cannot dash while slowed, rooted or stunned", "not enough mana", "not enough mana for dash", "not enough ordinary cells", "not enough heavy cells", "target out of reach", "no injured ally in range":
+		return true
 	}
-	if len(buffs) > 0 {
-		label := strings.Join(buffs, "    ")
-		width := min(int32(rl.GetScreenWidth()/2)-165, textWidth(label, 16)+24)
-		x, y := int32(rl.GetScreenWidth())-width-14, top-28
-		tint := rgb(0x7edbff)
-		panel(x, y, width, 25, tint)
-		rewardLine(label, x+width/2, y+4, width-10, 16, tint)
+	return strings.HasSuffix(msg, " is on cooldown")
+}
+
+func (r *Renderer) drawResources(local protocol.PlayerState) {
+	p := abilityPanel()
+	x, y, w := int32(p.X), int32(p.Y)-28, int32(p.Width)/2-4
+	resources := local.Resources
+	r.hud.healthBar(local, x, y, w, 22, rgb(0xbe3232))
+	hp := fmt.Sprintf(Text("HP %.0f / %.0f"), resources.HP, resources.MaxHP)
+	if local.TemporaryHP > 0 {
+		hp += fmt.Sprintf("  +%.0f", local.TemporaryHP)
+	}
+	rewardLine(hp, x+w/2, y+3, w-10, 16, white)
+	x += w + 8
+	if resources.MaxMana > 0 {
+		mw := w
+		if resources.MaxOrdinary > 0 {
+			mw = 132
+		}
+		bar(x, y, mw, 22, resources.Mana, resources.MaxMana, rgb(0x3769dc))
+		rewardLine(fmt.Sprintf(Text("Mana %.0f / %.0f"), resources.Mana, resources.MaxMana), x+mw/2, y+3, mw-10, 16, white)
+	}
+	if resources.MaxOrdinary > 0 {
+		mid, width := x+w/2, w-8
+		if resources.MaxMana > 0 {
+			w -= 136
+			mid = x + 136 + w/2
+			width = w - 8
+		}
+		panel(mid-w/2, y, w, 22, uiBronze)
+		rewardLine(fmt.Sprintf(altarText("Cells %d/%d   Heavy %d/%d", "Ячейки %d/%d   Тяжёлые %d/%d"), resources.Ordinary, resources.MaxOrdinary, resources.Heavy, resources.MaxHeavy), mid, y+3, width, 16, white)
 	}
 }
+
 func drawOutcome(win bool) {
 	x, y := int32(rl.GetScreenWidth()/2), int32(rl.GetScreenHeight()/2)
 	title, hint, edge := Text("RUN OVER"), altarText("Esc opens the exit menu. Leave to start another run.", "Esc откроет меню выхода. Выйдите, чтобы начать новый забег."), rgb(0xf4977a)

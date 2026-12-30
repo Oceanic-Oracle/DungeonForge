@@ -49,7 +49,7 @@ func TestRelicFrames(t *testing.T) {
 	hero := w.Players[1]
 	var before, drop, shard, collection, firstChest, fullChest, duplicate, victory, claimed p.Snapshot
 	var seq uint32
-	for _, id := range []p.RoomID{"m01", "m02", "m06", "m08", "m11", "m19", "m23", "m34", "m39", "m34", "m50", "m36", "m33", "m22"} {
+	for _, id := range []p.RoomID{"m01", "m08", "m14", "m19", "m10", "m26", "m22"} {
 		room := w.Dungeon.Room(id)
 		hero.Position = room.Bounds.Center()
 		if room.Role == dungeon.RoleRest {
@@ -84,7 +84,7 @@ func TestRelicFrames(t *testing.T) {
 			if id == "m22" {
 				fullChest = snap
 			}
-			if id == "m39" {
+			if id == "m19" {
 				duplicate = snap
 			}
 			slot := -1
@@ -103,7 +103,7 @@ func TestRelicFrames(t *testing.T) {
 			claimed = w.Snapshot()
 			claimed.RunID = 1
 		}
-		if id == "m39" {
+		if id == "m19" {
 			shard = w.Snapshot()
 			shard.RunID = 1
 		}
@@ -117,7 +117,7 @@ func TestRelicFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Complete the fixture with two additional finds for reserve paging.
-	hero.Relics.Best[p.Sundial] = 3
+	hero.Relics.Best[p.StoneSeal] = 3
 	hero.Relics.Best[p.HunterTip] = 2
 	hero.Relics.Shards = 3
 	collection = w.Snapshot()

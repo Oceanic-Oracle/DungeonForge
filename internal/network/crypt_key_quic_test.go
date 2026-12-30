@@ -253,7 +253,7 @@ func TestCryptKeyMandatoryCampaignQUIC(t *testing.T) {
 		t.Fatal("real walking did not collect drop", got, q.player(1).Position, start)
 	}
 	collected := *got
-	if gate.KeySealed() || !gate.Blocked() || w.Dungeon.CampaignBossReady(final) || approach.Visited || approach.State != dungeon.RoomIdle {
+	if !gate.KeySealed() || !gate.Blocked() || w.Dungeon.CampaignBossReady(final) || approach.Visited || approach.State != dungeon.RoomIdle {
 		t.Fatal("key bypassed uncleared approach", gate.KeySealed(), gate.Blocked(), approach.Visited, approach.State)
 	}
 	q.s.broadcastEvents(q.room)
@@ -291,14 +291,17 @@ func TestCryptKeyMandatoryCampaignQUIC(t *testing.T) {
 		}
 		w.Step(config.FixedDelta)
 	}
-	if !approach.Visited || approach.State != dungeon.RoomCleared || gate.Blocked() || !w.Dungeon.CampaignBossReady(final) || *w.Snapshot().CryptKey != collected {
-		t.Fatal("real approach clear failed to release combined gate", approach.State, gate.Blocked())
+	if !approach.Visited || approach.State != dungeon.RoomCleared || !gate.Blocked() || w.Dungeon.CampaignBossReady(final) || *w.Snapshot().CryptKey != collected {
+		t.Fatal("approach clear must preserve key lock", approach.State, gate.Blocked())
 	}
-	checkKeyWire(t, q, &collected, gate, false, false)
+	checkKeyWire(t, q, &collected, gate, true, true)
 	// Actual player walking through the unlocked threshold starts the
 	// Lich, rather than a synthetic gate state or direct arena assignment.
 	h := q.player(0)
 	h.Position = gate.Position.Sub(gate.Inward.Mul(1.3))
+	q.action(0, p.Action{Kind: p.ActionOpenCrypt})
+	w.Step(config.FixedDelta)
+	checkKeyWire(t, q, &collected, gate, false, false)
 	h.Input.Move = p.Vec2{}
 	q.input(0, gate.Inward, gate.Inward)
 	for i := 0; i < 50 && w.Snapshot().Lich == nil; i++ {

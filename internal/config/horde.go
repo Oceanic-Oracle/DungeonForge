@@ -20,3 +20,23 @@ func HordeRadius() float32 {
 	return max(Monsters[protocol.BoneRat].Radius, Monsters[protocol.ExplodingSkull].Radius,
 		Monsters[protocol.Ghoul].Radius, Monsters[protocol.Spirit].Radius, Monsters[protocol.Spearman].Radius)
 }
+
+func MazeWaveRadius() float32 {
+	return max(HordeRadius(),
+		Monsters[protocol.SkeletonWarrior].Radius, Monsters[protocol.SkeletonArcher].Radius)
+}
+
+// The compact campaign has its own pacing. The short generated dungeon and
+// the practice range keep their original, fully overlapping horde.
+const (
+	MazeHordes      = 6
+	MazeMinWaves    = 7
+	MazeMaxWaves    = 9
+	MazeMinInterval = 6 * protocol.TickRate
+	MazeMaxInterval = 9 * protocol.TickRate
+	MazeMinPause    = protocol.TickRate * 2 / 3
+	MazeMaxPause    = protocol.TickRate * 4 / 3
+)
+
+// Enemy count in one wave, before any surviving enemies from earlier waves.
+func MazeWaveLimit(party int) int { return 3 + 2*(party-1) }

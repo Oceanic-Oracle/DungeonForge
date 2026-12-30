@@ -5,6 +5,8 @@ import "dungeonforge/internal/protocol"
 const (
 	KingHP                = 900
 	KingExtra             = .65
+	MazeKingHP            = 1050
+	MazeKingPerAlly       = 900
 	KingSpeed             = 3.8
 	KingStopRange         = 1.55
 	KingSlowFactor        = .5

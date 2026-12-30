@@ -19,7 +19,7 @@ func TestRelicRoute(t *testing.T) {
 	w := layoutWorld(t, 15, m.layout)
 	checkStudy(w.AddPlayer(1, "Mira", p.Ranger))
 	h := w.Players[1]
-	for _, id := range []p.RoomID{"m01", "m02", "m06", "m08", "m11", "m19", "m23", "m34", "m39", "m34", "m50", "m36", "m33", "m22"} {
+	for _, id := range []p.RoomID{"m01", "m02", "m06", "m07", "m09", "m10", "m09", "m12", "m14", "m12", "m09", "m07", "m06", "m08", "m11", "m19", "m21"} {
 		room := w.Dungeon.Room(id)
 		mazeCross(t, w, h, room)
 		collectNow(t, w, h)
@@ -32,7 +32,7 @@ func TestRelicRoute(t *testing.T) {
 		t.Fatal(h.Relics)
 	}
 	r = h.Relics
-	if r.Slots != [3]p.Relic{p.Fang, p.Feather, p.AmberVessel} || r.Best[p.WindSpurs] != 1 {
+	if r.Slots != [3]p.Relic{p.Fang, p.Feather, p.Cloak} || r.Best[p.WindSpurs] != 1 {
 		t.Fatal(r)
 	}
 	if err := w.ApplyAction(1, p.Action{Kind: p.ActionEquip, Sequence: 1, Relic: p.WindSpurs, Choice: 1, RelicRevision: r.Revision}); err != nil {

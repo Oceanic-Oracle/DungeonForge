@@ -2,7 +2,7 @@ package render
 
 import "math"
 
-// A compact, crownless skeletal archmage. Every rigid piece is sculpted
+// A crownless skeletal archmage. Every rigid piece is sculpted
 // once in its own joint frame; torn cloth panels can float independently.
 const (
 	lichBody = iota
@@ -30,18 +30,27 @@ const (
 	lichPrisonRib
 	lichPrisonRune
 	lichPrisonCageRib
+	lichPinionLeft
+	lichPinionRight
+	lichQuillsLeft
+	lichQuillsRight
+	lichPinionLightLeft
+	lichPinionLightRight
+	lichQuillLightLeft
+	lichQuillLightRight
+	lichTabard
 	lichParts
 )
 
 const (
-	lichInk      = 0x141521
-	lichLining   = 0x221f31
-	lichCloth    = 0x393143
-	lichFold     = 0x51445c
-	lichFray     = 0x736078
-	lichMetal    = 0x514c50
-	lichBronze   = 0x9b805b
-	lichBrass    = 0xc3a77c
+	lichInk      = 0x090c19
+	lichLining   = 0x17152d
+	lichCloth    = 0x292045
+	lichFold     = 0x493568
+	lichFray     = 0x796394
+	lichMetal    = 0x424158
+	lichBronze   = 0xa6723e
+	lichBrass    = 0xe7b96a
 	lichBoneDark = 0x80776b
 	lichBone     = 0xc9bca1
 	lichIvory    = 0xf0dfbb
@@ -321,8 +330,8 @@ func carveLich(voxel bool) [lichParts]sculpture {
 		trace(lichFray, .014, a, m, tip)
 	}
 
-	// Crooked obsidian shaft, antique binding and an open diamond cage
-	// around the soul crystal. The staff is held at local (0,0,0).
+	// Crooked obsidian shaft, antique binding and twin hooks around
+	// the soul crystal. The staff is held at local (0,0,0).
 	b = &parts[lichStaff]
 	trace(lichMetal, .051, v3(.03, -.91, -.015), v3(-.023, -.62, .018), v3(.017, -.29, -.02), point3{}, v3(.018, .30, .01), v3(.009, .57, -.005))
 	trace(lichInk, .032, v3(.028, -.82, .02), v3(-.024, -.46, .037), v3(.011, -.17, .025), v3(.009, .43, .038))
@@ -330,11 +339,7 @@ func carveLich(voxel bool) [lichParts]sculpture {
 		rod(lichBronze, v3(0, y-.035, 0), v3(0, y+.035, 0), .072, .071)
 		rod(lichBrass, v3(0, y+.032, 0), v3(0, y+.052, 0), .075, .072)
 	}
-	for _, side := range []float32{-1, 1} {
-		trace(lichBronze, .037, v3(0, .50, .01), v3(side*.20, .67, .015), v3(side*.235, .87, .01), v3(side*.11, 1.11, .01), v3(0, 1.18, -.015))
-		trace(lichBrass, .020, v3(side*.08, .60, .036), v3(side*.206, .79, .038), v3(side*.15, 1.02, .029))
-		trace(lichMetal, .028, v3(0, .62, -.04), v3(side*.09, .87, -.16), v3(0, 1.13, -.066))
-	}
+	carveLichRegalia(&parts, boneSides)
 	b = &parts[lichStaffGem]
 	lichGem(b, v3(0, lichStaffGemHeight, .012), .113, .227, .101, sides/2, lichViolet, lichPurple, lichIce)
 

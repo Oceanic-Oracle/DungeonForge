@@ -175,6 +175,22 @@ func TestMeleeDevice(t *testing.T) {
 		t.Fatal("audio initialization")
 	}
 	rl.SetMasterVolume(0)
+	intro, listener := lichIntroSoundScene()
+	for i, tick := range []float64{100, 142, 173} {
+		intro.SwarmTick = tick
+		r.sound.updateLichIntro(intro, listener, p.Vec2{X: 1})
+		id := lichIntroCues[i].id
+		if sound, ok := r.sound.sounds[id]; !ok || !rl.IsSoundPlaying(sound) {
+			t.Fatalf("silent Lich intro at tick %v (%s)", tick, id)
+		}
+	}
+	intro.Lich = nil
+	r.sound.updateLichIntro(intro, listener, p.Vec2{})
+	for _, cue := range lichIntroCues {
+		if rl.IsSoundPlaying(r.sound.sounds[cue.id]) {
+			t.Fatalf("lingering %s after leaving the arena", cue.id)
+		}
+	}
 	r.sound.updateScrape(kingScrape{speed: 1}, p.Vec2{}, p.Vec2{X: 1})
 	if sound, ok := r.sound.sounds[scrapeCue]; !ok || !rl.IsSoundPlaying(sound) {
 		t.Fatal("moving sword silent")

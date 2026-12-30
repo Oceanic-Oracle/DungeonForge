@@ -7,7 +7,14 @@ import (
 	"slices"
 )
 
-const MazeVersion = 15
+const MazeVersion = 18
+
+const (
+	MinMazeRooms = 36
+	MaxMazeRooms = 42
+	minSprings   = 6
+	maxSprings   = 7
+)
 
 // Keep the v11 altar/guardian selection stream exactly; v12 only changes
 // the two boss-room environments and runtime entrance seals.
@@ -52,14 +59,19 @@ func (a cell) add(b cell) cell { return cell{a.x + b.x, a.y + b.y} }
 
 // Grow a spanning tree beyond the shared spring, then braid adjacent cells.
 // Only the spring borders the extension. Rotations and reflection apply to the whole grid.
-func mazeGrid(r *rand.Rand) ([]cell, []connection, cell) {
+func mazeGrid(r *rand.Rand, classic bool) ([]cell, []connection, cell) {
 	cells := []cell{{0, 0}, {0, 1}, {0, 2}, {1, 0}, {1, 1}, {1, 2}}
 	var edges []connection
 	for _, pair := range [][2]int{{0, 1}, {1, 2}, {0, 3}, {3, 4}, {4, 5}, {5, 2}} {
 		edges = append(edges, connection{cells[pair[0]], cells[pair[1]]})
 	}
-	n := 50 + r.IntN(21)
-	cols := 6 + r.IntN(4)
+	n, cols := 0, 0
+	if classic {
+		n, cols = 50+r.IntN(21), 6+r.IntN(4)
+	} else {
+		n = MinMazeRooms - altarCount - 1 + r.IntN(MaxMazeRooms-MinMazeRooms+1)
+		cols = 5 + r.IntN(3)
+	}
 	offset := r.IntN(cols)
 	var frontier []connection
 	seen := map[cell]bool{}
@@ -148,13 +160,20 @@ var hardGroup = []protocol.EnemyKind{W, W, A, C}
 func mazeLayout(seed int64, attempt int, cosmetic int64) Layout {
 	l := patrolLayout(seed, attempt, cosmetic)
 	l.varyEncounters(seed, attempt)
+	l.assignRegions(seed)
+	l.placeNecromancers(seed, attempt)
 	l.placePartyEncounters(seed, attempt)
 	l.shapeHalls(seed, attempt)
+	l.placePortals()
+	l.placeMazeHordes(seed, attempt)
 	return l
 }
 
 func patrolLayout(seed int64, attempt int, cosmetic int64) Layout {
-	l := mazeBase(seed, attempt, cosmetic)
+	return finishPatrol(mazeBase(seed, attempt, cosmetic), seed, attempt)
+}
+
+func finishPatrol(l Layout, seed int64, attempt int) Layout {
 	l.addAltars(seed, attempt)
 	// Keep mazeBase available for the historical v1-v10 wire-layout tests.
 	// The main v11 route swaps the final encounter only after generating the
@@ -170,9 +189,13 @@ func patrolLayout(seed int64, attempt int, cosmetic int64) Layout {
 }
 
 func mazeBase(seed int64, attempt int, cosmetic int64) Layout {
+	return buildMazeBase(seed, attempt, cosmetic, false)
+}
+
+func buildMazeBase(seed int64, attempt int, cosmetic int64, classic bool) Layout {
 	rng := func(tag string) *rand.Rand { return stream(seed, attempt, mazeStreamVersion, "maze/"+tag) }
 	topology := rng("grid")
-	cells, edges, end := mazeGrid(topology)
+	cells, edges, end := mazeGrid(topology, classic)
 	axis := steps[topology.IntN(4)]
 	side := axis
 	side.x, side.y = -axis.y, axis.x
@@ -187,7 +210,12 @@ func mazeBase(seed int64, attempt int, cosmetic int64) Layout {
 	pool := slices.DeleteFunc(slices.Clone(cells[6:]), func(a cell) bool { return a == end })
 	fountains := rng("springs")
 	fountains.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
-	count := 11 + fountains.IntN(4)
+	count := 0
+	if classic {
+		count = 11 + fountains.IntN(4)
+	} else {
+		count = minSprings - 1 + fountains.IntN(maxSprings-minSprings+1)
+	}
 	// Draw the same indices as v2, skipping the horde in the trait draw.
 	hi := count + rng("waves").IntN(len(pool)-count)
 	traits := rng("traits")
@@ -222,6 +250,17 @@ func mazeBase(seed int64, attempt int, cosmetic int64) Layout {
 		rest[a] = true
 	}
 	horde, elite := pool[hi], pool[ti]
+	// Budget fights rather than suppressing loot after a hidden threshold.
+	// The opening guard, the horde and the elite already award three chests.
+	heavy := make(map[cell]bool)
+	if !classic {
+		budget := 8 + rng("treasury").IntN(2)
+		for i, a := range pool {
+			if i >= count && i != hi && i != ti && len(heavy) < budget {
+				heavy[a] = true
+			}
+		}
+	}
 	geometry, groups := rng("rooms"), rng("groups")
 	variants := rng("formations")
 	decor := stream(cosmetic, attempt, mazeStreamVersion, "maze/decor")
@@ -257,7 +296,11 @@ func mazeBase(seed int64, attempt int, cosmetic int64) Layout {
 			choice := groups.IntN([5]int{2, 3, 2, 2, 2}[tier])
 			options := mazeHeavy
 			switch {
-			case tier == 0 || tier == 1 && choice < 2:
+			case !classic && heavy[a]:
+				armored = variants.IntN(5) == 0
+			case !classic && tier >= 2:
+				options = mazeMedium
+			case !classic, tier == 0 || tier == 1 && choice < 2:
 				options = mazeLight
 			case tier == 1 || tier == 2 && choice == 0:
 				options = mazeMedium

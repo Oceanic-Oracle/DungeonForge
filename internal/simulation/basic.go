@@ -88,7 +88,7 @@ func (w *World) basicBeam(from, to protocol.Vec2, radius float32) {
 }
 
 func (w *World) basicHeal(p *Player, hp float32) {
-	p.Resources.HP = min(p.Resources.MaxHP, p.Resources.HP+hp)
+	w.restoreHP(p, p, hp, protocol.BasicAttack)
 	w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: protocol.Heal, Center: p.Position, Radius: .85, Until: w.Time + .45}})
 }
 

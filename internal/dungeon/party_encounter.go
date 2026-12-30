@@ -23,8 +23,11 @@ func (r *Room) PartySpawns(size int) []Spawn {
 // history or level. Even a shortcut to a distant room takes on its authored
 // difficulty; healing, dying and walking in circles cannot affect this ramp.
 func (l *Layout) encounterDepths() map[protocol.RoomID]int {
+	return l.walkDistances("m02")
+}
+
+func (l *Layout) walkDistances(firstSpring protocol.RoomID) map[protocol.RoomID]int {
 	d := (*Dungeon)(l)
-	const firstSpring protocol.RoomID = "m02"
 	depths := map[protocol.RoomID]int{firstSpring: 0}
 	queue := []protocol.RoomID{firstSpring}
 	for i := 0; i < len(queue); i++ {

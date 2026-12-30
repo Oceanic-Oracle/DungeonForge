@@ -87,43 +87,73 @@ func planWaves(r *Room, seed int64, attempt int, purpose string) {
 	}
 }
 
-// At two metres spacing a live enemy blocks at most one point. A hero
-// can block two. Reserve space even for converted heroes and full overlap.
 func (d *Dungeon) validateWaves(r *Room) error {
-	if len(r.Waves) < config.HordeMinWaves || len(r.Waves) > config.HordeMaxWaves || r.Role != RoleCombat || len(r.Spawns) != 0 {
+	minWaves, maxWaves := config.HordeMinWaves, config.HordeMaxWaves
+	minInterval, maxInterval := uint64(config.HordeMinInterval), uint64(config.HordeMaxInterval)
+	minPause, maxPause := uint64(config.HordeMinPause), uint64(config.HordeMaxPause)
+	// Classic hordes allow full overlap. Campaign reinforcements wait until
+	// at most one survivor per party member remains. Each body can occupy
+	// two grid points, including a warrior between adjacent positions.
+	reserve := 3 * p.MaxParty
+	for _, w := range r.Waves {
+		reserve += len(w.Kinds)
+	}
+	// The historical base layout still uses the short, classic plan.
+	// CheckMaze requires the longer schedule on every finished maze.
+	campaign := d.maze && len(r.Waves) > config.HordeMaxWaves
+	radius := config.HordeRadius()
+	if campaign {
+		radius = config.MazeWaveRadius()
+		minWaves, maxWaves = config.MazeMinWaves, config.MazeMaxWaves
+		minInterval, maxInterval = config.MazeMinInterval, config.MazeMaxInterval
+		minPause, maxPause = config.MazeMinPause, config.MazeMaxPause
+		reserve = config.MazeWaveLimit(p.MaxParty) + 4*p.MaxParty
+	}
+	if len(r.Waves) < minWaves || len(r.Waves) > maxWaves || r.Role != RoleCombat || len(r.Spawns) != 0 || len(r.partyPlan) != 0 {
 		return fmt.Errorf("invalid waves %s", r.ID)
 	}
 	var costs [p.MaxParty]int
-	control, total := 0, 0
-	for _, w := range r.Waves {
-		total += len(w.Kinds)
-	}
-	radius := config.HordeRadius()
+	control := 0
+	// Successive waves reshuffle the same grid. Validate each unique
+	// position against scenery once, and spacing separately for each wave.
+	checked := make(map[p.Vec2]bool)
 	for i, w := range r.Waves {
-		if w.Interval < config.HordeMinInterval || w.Interval > config.HordeMaxInterval || w.Pause < config.HordeMinPause || w.Pause > config.HordeMaxPause ||
-			w.Count[0] < 1 || !slices.IsSorted(w.Count[:]) || w.Count[p.MaxParty-1] != len(w.Kinds) || len(w.Points) < total+3*p.MaxParty {
+		if w.Interval < minInterval || w.Interval > maxInterval || w.Pause < minPause || w.Pause > maxPause ||
+			w.Count[0] < 1 || !slices.IsSorted(w.Count[:]) || w.Count[p.MaxParty-1] != len(w.Kinds) || len(w.Points) < reserve {
 			return fmt.Errorf("invalid wave %s/%d", r.ID, i)
 		}
-		for j, k := range w.Kinds {
-			switch k {
-			case p.Spirit, p.Spearman:
-				control++
-			case p.BoneRat, p.ExplodingSkull, p.Ghoul:
-			default:
-				return fmt.Errorf("invalid horde kind %q", k)
+		if campaign {
+			for j, count := range w.Count {
+				if count != config.MazeWaveLimit(j+1) {
+					return fmt.Errorf("invalid party roster %s/%d", r.ID, i)
+				}
 			}
-			value, _ := config.DangerBase(k)
-			for size, n := range w.Count {
-				if j < n {
-					costs[size] += value
+			if !slices.ContainsFunc(mazePacks, func(pack []p.EnemyKind) bool { return slices.Equal(pack, w.Kinds) }) {
+				return fmt.Errorf("invalid maze wave %s/%d", r.ID, i)
+			}
+		} else {
+			for j, k := range w.Kinds {
+				switch k {
+				case p.Spirit, p.Spearman:
+					control++
+				case p.BoneRat, p.ExplodingSkull, p.Ghoul:
+				default:
+					return fmt.Errorf("invalid horde kind %q", k)
+				}
+				value, _ := config.DangerBase(k)
+				for size, n := range w.Count {
+					if j < n {
+						costs[size] += value
+					}
 				}
 			}
 		}
 		for j, pos := range w.Points {
 			b := r.Bounds
-			if !b.Contains(pos) || pos.Y < b.Min.Y+4 || pos.Y > b.Max.Y-2 || pos.X < b.Min.X+radius || pos.X > b.Max.X-radius || !d.CanOccupy(pos, radius) {
+			if !b.Contains(pos) || pos.Y < b.Min.Y+4 || pos.Y > b.Max.Y-2 || pos.X < b.Min.X+radius || pos.X > b.Max.X-radius || !checked[pos] && !d.CanOccupy(pos, radius) {
 				return fmt.Errorf("unsafe wave point %s", r.ID)
 			}
+			checked[pos] = true
 			for _, q := range w.Points[:j] {
 				if pos.Distance(q) < 2 {
 					return fmt.Errorf("crowded wave points %s", r.ID)

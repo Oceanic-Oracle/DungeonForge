@@ -102,10 +102,12 @@ func (w *World) cryptKeyFloor(room *dungeon.Room, death p.Vec2) p.Vec2 {
 	return best
 }
 
-// Shared automatic pickup. Validate an actual living connected hero, its
-// true world position (or server-verified dash point), the real dungeon
-// room and the unobstructed physical ray to the key. Ghost/decoy corpses,
-// fake client positions, wall-adjacent heroes in the next room never win.
+func (w *World) canOpenCrypt(h *Player) bool {
+	return w.cryptKey != nil && w.cryptKey.Collected && w.practice == nil && !h.Dead && !w.incapacitated(h) && !w.Defeat && !w.Victory && w.Dungeon.AtCryptGate(h.Position) && !w.inCombat() && !w.waitingForReward()
+}
+
+// Automatic pickup requires a living hero and an unobstructed path to
+// the key. Opening the door is a separate action at the crypt entrance.
 func (w *World) collectCryptKeyAt(h *Player, at p.Vec2) bool {
 	k := w.cryptKey
 	if k == nil || k.Collected || w.Defeat || w.Victory || h == nil || h.Dead || w.Players[h.ID] != h || w.practice != nil {
@@ -124,7 +126,6 @@ func (w *World) collectCryptKeyAt(h *Player, at p.Vec2) bool {
 	}
 	k.Collected = true
 	k.CollectTick = w.Tick
-	w.Dungeon.CollectCryptKey()
 	w.emit(p.Event{Kind: p.EventInfo, PlayerID: h.ID, RoomID: k.RoomID, Text: "The party obtained the crypt key."})
 	return true
 }

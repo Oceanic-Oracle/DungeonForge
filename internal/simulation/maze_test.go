@@ -31,6 +31,11 @@ func mazeCross(t *testing.T, w *World, p *Player, to *dungeon.Room) {
 	dir := entry.Inward
 	walk := func(target protocol.Vec2) {
 		for i := 0; i < 350 && !w.Victory; i++ {
+			if to.Role == dungeon.RoleFinal && w.canOpenCrypt(p) {
+				if err := w.ApplyAction(p.ID, protocol.Action{Kind: protocol.ActionOpenCrypt, Sequence: p.LastActionSequence + 1}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			delta := target.Sub(p.Position)
 			if delta.Length() < .01 {
 				return
@@ -42,7 +47,7 @@ func mazeCross(t *testing.T, w *World, p *Player, to *dungeon.Room) {
 			if w.king != nil {
 				playKing(t, w)
 			}
-			for j := 0; w.inCombat() && j < 400; j++ {
+			for j := 0; w.inCombat() && j < config.HordeMaxWaves*(config.HordeMaxPause+config.HordeRise+2); j++ {
 				for _, e := range w.Enemies {
 					if !e.Dead {
 						w.damageEnemy(e, 10000, p.ID)
@@ -304,7 +309,7 @@ func mazeRoutes(t *testing.T, class protocol.ClassID) {
 					t.Fatal("missing personal reward", f.Position)
 				}
 			}
-			if len(p.Used) < 12 || len(p.Used) != len(d.Fountains) {
+			if len(p.Used) < 6 || len(p.Used) != len(d.Fountains) {
 				t.Fatal("missing choices", p.Level)
 			}
 		}

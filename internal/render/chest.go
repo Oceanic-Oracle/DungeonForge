@@ -565,6 +565,12 @@ func (c *chestArt) observe(s p.Snapshot, h p.PlayerState, voices *ratChorus) {
 		c.seen = make(map[p.RoomID]float64)
 		c.struck = true
 	}
+	// The lure and the real reward share a room ID.
+	for _, e := range s.Enemies {
+		if e.Kind == p.Mimic && !e.Dead {
+			delete(c.seen, e.RoomID)
+		}
+	}
 	for _, ch := range s.Chests {
 		if _, ok := c.seen[ch.Room]; ok {
 			continue

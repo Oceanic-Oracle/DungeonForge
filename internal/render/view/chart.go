@@ -25,8 +25,10 @@ type ChartBoss struct {
 	Kind     protocol.EnemyKind
 }
 type ChartRoom struct {
+	Portal   int
 	Bounds   dungeon.Rect
 	Fighting bool
+	Region   dungeon.Region
 }
 type ChartExit struct {
 	From, Tip protocol.Vec2
@@ -73,7 +75,7 @@ func Discover(d *dungeon.Dungeon, s protocol.Snapshot, local protocol.EntityID) 
 			if r.Boss == protocol.Morgrave || r.Boss == protocol.Lich {
 				c.Bosses = append(c.Bosses, ChartBoss{room.Bounds.Center(), r.Boss})
 			}
-			c.Rooms = append(c.Rooms, ChartRoom{room.Bounds, r.State == dungeon.RoomActive})
+			c.Rooms = append(c.Rooms, ChartRoom{room.Portal, room.Bounds, r.State == dungeon.RoomActive, room.Region})
 		}
 	}
 	for _, r := range s.Rooms {

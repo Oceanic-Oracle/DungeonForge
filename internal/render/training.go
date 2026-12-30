@@ -272,8 +272,8 @@ func (r *Renderer) trainingHints(s p.Snapshot, hero p.PlayerState) {
 
 // Group the legend by gallery, independently of graph order.
 var trainingRooms = [...]p.RoomID{
-	"hub", "spring1", "spring2", "yard",
-	"warrior", "archer", "cleric", "rat", "skull", "ghoul", "spirits", "spears",
+	"hub", "spring1", "spring2", "yard", "mimic",
+	"warrior", "archer", "cleric", "rat", "skull", "ghoul", "spirits", "spears", "necromancer",
 	"horde", "chest", "curse", "trail", "thunder", "command", "heal",
 	"king", "altar", "lich",
 }
@@ -308,7 +308,7 @@ func (r *Renderer) trainingMap(hero p.PlayerState) {
 			centerText(fmt.Sprint(n), int32(pos.X), int32(pos.Y)-8, 16, white)
 		}
 		top := 34 + int32(i)*(h-66)/int32(len(trainingRooms))
-		if i == 1 || i == 4 || i == 12 || i == 19 {
+		if id == "spring1" || id == "warrior" || id == "horde" || id == "king" {
 			rl.DrawRectangle(w-278, top-5, 246, 1, uiBronze)
 		}
 		drawText(fmt.Sprintf("%2d   %s", n, roomName(room.Name)), w-278, top, 17, tint)

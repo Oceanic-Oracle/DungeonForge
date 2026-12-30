@@ -232,8 +232,8 @@ func measureWaves(t *testing.T, seed int64, layout dungeon.Layout, party []proto
 	var b battleSample
 	heroes := w.sortedPlayers()
 	var last, peakBytes, peakPackets int
-	var damage [config.HordeMaxWaves]float32
-	var dashes, ticks [config.HordeMaxWaves]int
+	damage := make([]float32, len(r.Waves))
+	dashes, ticks := make([]int, len(r.Waves)), make([]int, len(r.Waves))
 	hp := func() float32 {
 		var total float32
 		for _, h := range heroes {

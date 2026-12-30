@@ -104,6 +104,10 @@ func (s *StylizedScene) RenderShadows(snapshot protocol.Snapshot, target rl.Vect
 			if !enemy.Dead || enemy.Kind == protocol.BoneRat {
 				drawSwarm(geometry, enemy, swarmTime(snapshot), s)
 			}
+		} else if enemy.Kind == protocol.Necromancer {
+			drawNecromancer(geometry, enemy, swarmTime(snapshot), s)
+		} else if enemy.Kind == protocol.Mimic {
+			continue
 		} else if enemy.Kind == protocol.Spirit {
 			if !enemy.Dead && enemy.State != "veil" {
 				drawSpirit(geometry, enemy, swarmTime(snapshot), s)

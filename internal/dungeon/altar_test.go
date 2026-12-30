@@ -78,7 +78,15 @@ func TestAltarBehindFinal(t *testing.T) {
 	d := (*Dungeon)(&l)
 	// Keep the side-branch geometry but force the final encounter at the only
 	// exit from the opening spring into the main grid.
-	a, b := d.Room("m06"), d.Room("m64")
+	a, b := d.Room("m06"), (*Room)(nil)
+	for _, r := range d.Rooms {
+		if r.Role == RoleFinal {
+			b = r
+		}
+	}
+	if b == nil {
+		t.Fatal("no final room")
+	}
 	a.Role, b.Role = b.Role, a.Role
 	a.Spawns, b.Spawns = b.Spawns, a.Spawns
 	for _, r := range []*Room{a, b} {

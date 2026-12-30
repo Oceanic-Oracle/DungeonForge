@@ -34,6 +34,9 @@ func (w *World) spawnProjectile(kind protocol.ProjectileKind, owner protocol.Ent
 	}
 	id := w.newID()
 	projectile := &Projectile{ID: id, Kind: kind, OwnerID: owner, Hostile: hostile, Position: position, SpawnPosition: position, Height: .65, Velocity: direction.Mul(speed), Radius: radius, Life: life, Damage: damage}
+	if g := w.Ghosts[owner]; !hostile && g != nil {
+		projectile.summoner = w.Players[g.Owner]
+	}
 	if kind == protocol.Net {
 		projectile.NetFlight = life
 		projectile.Height = config.NetReleaseHeight
@@ -102,6 +105,12 @@ func (w *World) updateProjectiles(dt float32, movement ...map[*Player]protocol.V
 			delete(w.Projectiles, id)
 			continue
 		}
+		if p.Kind == protocol.SoulSickle {
+			if w.sickleStep(p, dt, before) {
+				delete(w.Projectiles, id)
+			}
+			continue
+		}
 		if p.Kind == protocol.LichBolt {
 			if w.lichBoltStep(p, dt, before) {
 				delete(w.Projectiles, id)
@@ -158,7 +167,16 @@ func (w *World) updateProjectiles(dt float32, movement ...map[*Player]protocol.V
 					enemy.Position = contact.position
 				}
 				firstHitEffect := len(w.HitEffects)
-				w.damageEnemy(enemy, damage, p.OwnerID)
+				switch {
+				case p.summoner != nil:
+					w.dealHit(enemy, damage, p.OwnerID, protocol.Hunters, p.summoner)
+				case p.Kind == protocol.PowerArrow:
+					w.skillDamage(enemy, damage, p.OwnerID, protocol.PowerShot)
+				case p.Kind == protocol.FireBolt:
+					w.skillDamage(enemy, damage, p.OwnerID, protocol.HolyFire)
+				default:
+					w.damageEnemy(enemy, damage, p.OwnerID)
+				}
 				if contact.moving {
 					for i := firstHitEffect; i < len(w.HitEffects); i++ {
 						if w.HitEffects[i].TargetID == enemy.ID {
@@ -204,7 +222,7 @@ func (w *World) updateProjectiles(dt float32, movement ...map[*Player]protocol.V
 					if p.SplashDamage > 0 {
 						for _, other := range w.Enemies {
 							if other != enemy && other.targetable() && other.Position.Distance(center) <= p.SplashRadius && w.Dungeon.LineClear(center, other.Position) {
-								w.damageEnemy(other, p.SplashDamage, p.OwnerID)
+								w.skillDamage(other, p.SplashDamage, p.OwnerID, protocol.PowerShot)
 							}
 						}
 						// Keep the direct target for hunter AI regardless of map iteration order.

@@ -303,10 +303,10 @@ func TestGuardianCountercutSoloTimingAndPartyLock(t *testing.T) {
 			}
 			aim := p.Vec2{X: 1}
 			before := h.Resources.HP
-			raw, want := float32(20), float32(8)
+			raw, want := float32(20), float32(6)
 			switch name {
 			case "small":
-				raw, want = 8, 3.2
+				raw, want = 8, 2.4
 			case "capped":
 				raw = 35
 			case "late", "coop", "disconnected", "miss", "absorb", "healed", "fixture":
@@ -314,7 +314,7 @@ func TestGuardianCountercutSoloTimingAndPartyLock(t *testing.T) {
 			case "partial":
 				want = 2
 			case "replaced":
-				want = .8
+				want = .6
 			}
 			if name == "absorb" {
 				h.AvatarUntil, h.TemporaryHP = 20, 50
@@ -361,7 +361,7 @@ func TestGuardianCountercutSoloTimingAndPartyLock(t *testing.T) {
 				footInput(t, w, h, p.Vec2{}, aim)
 				footAction(t, w, h, p.ActionAttack)
 				swarmSteps(w, 13)
-				checkValue(t, h.Resources.HP, left+8)
+				checkValue(t, h.Resources.HP, left+6)
 			}
 		})
 	}

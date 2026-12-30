@@ -100,7 +100,7 @@ func TestCampaignBossArchitectureFrames47a(t *testing.T) {
 			// Previous isolated architecture/intro visual fixture assumes
 			// an already collected key; separate actual key capture tests
 			// exercise the full real drop and pickup.
-			w.Dungeon.CollectCryptKey()
+			w.Dungeon.UnlockCrypt()
 		}
 		if gate.Blocked() {
 			t.Fatal("cleared approach did not open true gate")

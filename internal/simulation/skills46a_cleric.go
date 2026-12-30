@@ -105,11 +105,11 @@ func cleric46Cast(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 				continue
 			}
 			before := e.HP
-			w.damageEnemy(e, a.Damage+float32(len(z.Path)-1)*a.BonusDamage, h.ID)
+			w.skillDamage(e, a.Damage+float32(len(z.Path)-1)*a.BonusDamage, h.ID, id)
 			if e.HP < before {
 				z.Path = append(z.Path, e.Position)
 				if a.Healing > 0 && !h.Dead {
-					w.healSpell(h, h, a.Healing)
+					w.healWith(h, h, a.Healing, id)
 				}
 			}
 		}
@@ -127,7 +127,7 @@ func cleric46Cast(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 		span = a.Duration
 		for _, e := range c46Enemies(w) {
 			if c46Visible(w, h.Position, e.Position, a.Radius) {
-				w.damageEnemy(e, a.Damage, h.ID)
+				w.skillDamage(e, a.Damage, h.ID, id)
 				if !e.Dead {
 					c46Push(w, e, h.Position, 1.5)
 				}
@@ -193,7 +193,7 @@ func cleric46Tick(w *World, z *zone, dt float32) bool {
 			if st.stage == 0 && (e.State == "stunned" || e.RootUntil > w.Time) {
 				dmg += a.SplashDamage
 			}
-			w.damageEnemy(e, dmg, h.ID)
+			w.skillDamage(e, dmg, h.ID, z.Skill)
 			if !e.Dead && !e.immovable() && st.stage == 0 {
 				e.interrupt(w.Tick)
 				e.State = "stunned"
@@ -225,7 +225,7 @@ func cleric46Tick(w *World, z *zone, dt float32) bool {
 		}
 		for _, e := range c46Enemies(w) {
 			if c46SegDist(e.Position, h.Position, anchor) <= e.Radius+.4 && w.Dungeon.LineClear(h.Position, e.Position) {
-				w.damageEnemy(e, damage, h.ID)
+				w.skillDamage(e, damage, h.ID, z.Skill)
 				if len(z.Path) < 6 {
 					z.Path = append(z.Path, e.Position)
 				}
@@ -238,7 +238,7 @@ func cleric46Tick(w *World, z *zone, dt float32) bool {
 					heal *= 2
 					w.cleanse(ally)
 				}
-				w.healSpell(h, ally, heal)
+				w.healWith(h, ally, heal, z.Skill)
 			}
 		}
 	case p.SeraphDescent:
@@ -273,7 +273,7 @@ func cleric46Tick(w *World, z *zone, dt float32) bool {
 				continue
 			}
 			before := e.HP
-			w.damageEnemy(e, dmg, h.ID)
+			w.skillDamage(e, dmg, h.ID, z.Skill)
 			if e.HP < before {
 				if len(z.Path) < 7 {
 					z.Path = append(z.Path, e.Position)
@@ -289,7 +289,7 @@ func cleric46Tick(w *World, z *zone, dt float32) bool {
 		if st.stage == 3 {
 			for _, ally := range w.sortedPlayers() {
 				if !ally.Dead && c46Visible(w, z.Center, ally.Position, 2.1+config.PlayerRadius) {
-					w.healSpell(h, ally, a.Healing)
+					w.healWith(h, ally, a.Healing, z.Skill)
 				}
 			}
 		}
@@ -308,7 +308,7 @@ func igniteOil46(w *World, z *zone) {
 	z.Path = nil
 	for _, e := range c46Enemies(w) {
 		if w.insideArea(z.Area, e.Position) {
-			w.damageEnemy(e, st.a.Damage, z.owner)
+			w.skillDamage(e, st.a.Damage, z.owner, z.Skill)
 		}
 	}
 }
@@ -346,7 +346,7 @@ func c46Catch(w *World, z *zone) {
 	}
 	var hits []*Projectile
 	for _, q := range w.Projectiles {
-		if q.Hostile && (q.Kind == p.Arrow || q.Kind == p.Bolt || q.Kind == p.Net) && c46Visible(w, z.Center, q.Position, a.Radius) {
+		if q.Hostile && (q.Kind == p.Arrow || q.Kind == p.Bolt || q.Kind == p.SoulSickle || q.Kind == p.Net) && c46Visible(w, z.Center, q.Position, a.Radius) {
 			hits = append(hits, q)
 		}
 	}
@@ -372,7 +372,7 @@ func c46Catch(w *World, z *zone) {
 				}
 			}
 			if best != nil {
-				w.damageEnemy(best, a.SplashDamage, st.owner.ID)
+				w.skillDamage(best, a.SplashDamage, st.owner.ID, z.Skill)
 			}
 		}
 	}

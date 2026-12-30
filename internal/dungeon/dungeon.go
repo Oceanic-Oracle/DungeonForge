@@ -62,11 +62,14 @@ type Spawn struct {
 }
 
 type Room struct {
+	Portal    int     `json:",omitempty"`
+	Mimic     bool    // Private bonus encounter, never part of the guaranteed chest roll.
 	partyPlan []Spawn // shared duo/trio roster, never sent in PublicMap
 	duoCount  int
 	Visited   bool
 	ID        protocol.RoomID
 	Name      string
+	Region    Region `json:",omitempty"`
 	Bounds    Rect
 	State     string
 	Role      RoomRole
@@ -94,19 +97,19 @@ type Fountain struct {
 }
 
 type Dungeon struct {
-	maze              bool
-	training          bool
-	bossPrepared      bool
-	cryptKeyCollected bool
-	bossAccessCount   int
-	bossAccess        [2]bossApproach
-	Transitions       []Transition
-	Props             []Prop
-	Rooms             []*Room
-	Corridors         []Rect
-	Doors             map[string]*Door
-	Fountains         []Fountain
-	Start             protocol.Vec2
+	maze            bool
+	training        bool
+	bossPrepared    bool
+	cryptUnlocked   bool
+	bossAccessCount int
+	bossAccess      [2]bossApproach
+	Transitions     []Transition
+	Props           []Prop
+	Rooms           []*Room
+	Corridors       []Rect
+	Doors           map[string]*Door
+	Fountains       []Fountain
+	Start           protocol.Vec2
 }
 
 func (d *Dungeon) IsMaze() bool { return d.maze }

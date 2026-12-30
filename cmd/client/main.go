@@ -142,13 +142,18 @@ func main() {
 	}
 	rl.SetExitKey(0)
 	rl.SetWindowMinSize(800, 540)
-	if settings.Fullscreen {
-		rl.ToggleBorderlessWindowed()
-	}
+	var display displayWindow
+	display.apply(settings.DisplayMode())
 	rl.SetTargetFPS(int32(settings.FPS))
 	progressPath := gameConfig.ProgressionPath(*configPath)
 	progress, progressErr := gameConfig.LoadProgression(progressPath)
 	ui := gameRender.Menu{Settings: settings, Progression: progress}
+	var progressHistoryErr error
+	ui.History, progressHistoryErr = gameConfig.LoadHistory(progressPath)
+	if progressHistoryErr != nil {
+		fmt.Fprintln(os.Stderr, "Statistics:", progressHistoryErr)
+	}
+	var retryHistoryAt time.Time
 	if progressErr != nil {
 		fmt.Fprintln(os.Stderr, "Progression:", progressErr)
 		ui.Warning = "Could not read progression"
@@ -301,6 +306,9 @@ func main() {
 		now := time.Now()
 		focused := rl.IsWindowFocused()
 		ui.BeginUIFrame(now, focused)
+		if renderer != nil {
+			ui.HandleDisplayShortcut()
+		}
 		if results != nil && pendingGeneration != ui.FrontGeneration() && cancelConnect != nil {
 			cancelConnect()
 		}
@@ -346,14 +354,13 @@ func main() {
 			if renderer != nil {
 				renderer.ConfigureAudio(&ui, *mute)
 			}
-			if settings.Fullscreen != ui.Settings.Fullscreen {
-				rl.ToggleBorderlessWindowed()
-			}
+			display.apply(ui.Settings.DisplayMode())
 			if settings.Renderer != ui.Settings.Renderer {
 				renderer.ToggleMode(*assetRoot)
 				assetProblem = renderer.ActorLoadError()
 			}
 			renderer.SetDebug(ui.Settings.Debug)
+			renderer.SetSaturation(ui.Settings.Saturation)
 			rl.SetTargetFPS(int32(ui.Settings.FPS))
 			settings = ui.Settings
 			gameRender.SetActiveBindings(settings.Bindings)
@@ -455,6 +462,7 @@ func main() {
 				break
 			}
 			renderer = gameRender.New(gameRender.Options{DisableShadows: *noShadows, Renderer: settings.Renderer, Debug: settings.Debug, AssetRoot: *assetRoot})
+			renderer.SetSaturation(settings.Saturation)
 			assetProblem = renderer.ActorLoadError()
 			if assetProblem != nil {
 				fmt.Fprintln(os.Stderr, "3D assets:", assetProblem)
@@ -556,6 +564,12 @@ func main() {
 			for {
 				select {
 				case snapshot := <-client.Snapshots():
+					if record, ok := gameConfig.RunRecordFromSnapshot(client.Run, snapshot); ok && !now.Before(retryHistoryAt) {
+						if err := ui.History.Save(progressPath, record); err != nil {
+							fmt.Fprintln(os.Stderr, "Statistics:", err)
+							retryHistoryAt = now.Add(10 * time.Second)
+						}
+					}
 					if c, ok := gameConfig.CompletionFromSnapshot(client.Run, snapshot); ok {
 						recordCompletion(c)
 					}
@@ -682,7 +696,7 @@ func main() {
 		altarOpen := renderer.AltarOpen(snapshot, local)
 		choiceOpen := renderer.ChestOpen(snapshot, local) || altarOpen
 		mapBlocked := practiceUI || choiceOpen || !hasLocal || menu || choosing || dealToken != 0 || snapshot.WaitingHost != 0 || snapshot.Defeat || snapshot.Victory
-		mapInput := renderer.MapInput(mapBlocked)
+		mapInput := renderer.MapInput(mapBlocked || renderer.InTransit())
 		if practiceUI {
 			dealToken = 0
 			renderer.CloseAltar()
@@ -726,7 +740,7 @@ func main() {
 		inventoryMovement := menu && ui.InventoryMovementAllowed()
 		movementOnly := inventoryMovement || mapInput
 		worldBlocked := !focused || (menu && !inventoryMovement) || practiceUI || choiceOpen || choosing || dealToken != 0 || !fountainRequested.IsZero() || local.Dead || snapshot.WaitingHost != 0 || snapshot.Defeat || snapshot.Victory
-		keys := gameplay.Sample(worldBlocked, movementOnly, mouseAllowed)
+		keys := gameplay.Sample(worldBlocked || renderer.PortalBusy(), movementOnly, mouseAllowed)
 		move := renderer.Movement(keys)
 		aimDirection := protocol.Vec2{Y: 1}
 		if keys.Blocked || keys.MovementOnly {
@@ -760,15 +774,18 @@ func main() {
 			sendAction(protocol.Action{Kind: kind, Slot: slot, Choice: choice, OfferToken: local.Offer.Token, HasAim: kind == protocol.ActionAbility, AimPoint: aim})
 		}
 		interaction := renderer.Interaction(snapshot, local)
+		if dest := renderer.PortalInput(snapshot, local, focused && !mapBlocked); dest != 0 {
+			send(protocol.ActionPortal, "", dest)
+		}
 		if interaction != protocol.ActionFountain || now.Sub(fountainRequested) > 2*time.Second {
 			fountainRequested = time.Time{}
 		}
-		controls := focused && fountainRequested.IsZero() && !practiceUI && !choiceOpen && !mapInput && !menu && snapshot.WaitingHost == 0 && !snapshot.Defeat && !snapshot.Victory && !local.Dead
+		controls := focused && !renderer.PortalBusy() && fountainRequested.IsZero() && !practiceUI && !choiceOpen && !mapInput && !menu && snapshot.WaitingHost == 0 && !snapshot.Defeat && !snapshot.Victory && !local.Dead
 		attackAllowed := attackGuard.update(!controls || choosing || dealToken != 0 || keys.MovementOnly)
 		// These two overlays do not pause locomotion. Use the same server
 		// dash action and condition checks as normal gameplay, without
 		// dispatching attacks, ability casts or world interactions.
-		if keys.MovementOnly && keys.Pressed(gameConfig.BindDash) && !local.Conditions.Active(protocol.Fear, snapshot.Tick) && !local.Conditions.Active(protocol.Stun, snapshot.Tick) {
+		if keys.MovementOnly && !renderer.PortalBusy() && keys.Pressed(gameConfig.BindDash) && !local.Conditions.Active(protocol.Fear, snapshot.Tick) && !local.Conditions.Active(protocol.Stun, snapshot.Tick) {
 			send(protocol.ActionDash, "", 0)
 		}
 		if controls {
@@ -786,9 +803,16 @@ func main() {
 			} else if keys.Pressed(gameConfig.BindInteract) && interaction != "" {
 				attackGuard.captured = true
 				switch interaction {
+				case protocol.ActionPortal:
+					renderer.OpenPortalMap(local.Portal)
+					mapInput = true
+				case protocol.ActionOpenCrypt:
+					send(protocol.ActionOpenCrypt, "", 0)
 				case protocol.ActionAwaken:
 					renderer.OpenAltar(local)
 					altarOpen, choiceOpen = true, true
+				case protocol.ActionInspect:
+					send(protocol.ActionInspect, "", 0)
 				case protocol.ActionClaim:
 					choiceOpen = renderer.OpenChest(local)
 				case protocol.ActionDeal:
@@ -829,7 +853,7 @@ func main() {
 			}
 			overlay = func() { ui.Overlay(local, sendAction) }
 		} else if mapInput {
-			renderer.UpdateCamera(snapshot, localID, rl.GetFrameTime())
+			renderer.UpdateTrainingCamera(snapshot, localID, rl.GetFrameTime())
 			overlay = renderer.MapOverlay(snapshot, localID)
 		} else {
 			renderer.UpdateCamera(snapshot, localID, rl.GetFrameTime())

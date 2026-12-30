@@ -24,6 +24,15 @@ func drawSpiritArea(e p.EnemyState, tick float64) {
 			pos := rl.Vector3Add(worldPosition(e.Position, .12), rl.Vector3Scale(d, r-.12))
 			rl.DrawCylinderEx(pos, rl.Vector3Add(pos, v3(0, (1-t)*(.25+.12*float32(i%3)), 0)), .09, .01, 4, rl.Fade(rgb(0xa6eaff), 1-t))
 		}
+	case e.State == "scream_end" && tick >= float64(e.PhaseTick):
+		u := min(1, age/config.SpiritRecovery)
+		r := config.SpiritScreamRadius * (1 - (1-u)*(1-u))
+		skullBand(e.Position, .16, r, .42, rl.Fade(rgb(0x56e5bf), .65*(1-u*u)))
+		skullBand(e.Position, .19, r, .10, rl.Fade(rgb(0xe0fff8), 1-u*u))
+		for i := range 24 {
+			p := rl.Vector3Add(worldPosition(e.Position, .18), rl.Vector3Scale(radial(float64(i)*math.Pi/12), r))
+			rl.DrawCylinderEx(p, rl.Vector3Add(p, v3(0, (1-u)*(.58+.17*float32(i%3)), 0)), .11, .01, 5, rl.Fade(rgb(0x94ffe0), .7*(1-u)))
+		}
 	case e.State == "scream":
 		t := min(1, age/config.SpiritScreamWindup)
 		// A held breath draws wisps inward around its shoulders. Nothing

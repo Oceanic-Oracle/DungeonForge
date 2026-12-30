@@ -150,7 +150,7 @@ func TestCampaignHordeAndMorgraveRecovery(t *testing.T) {
 			}
 			fraction := [3]float32{.30, .15, .10}[size-1]
 			if horde {
-				fraction = [3]float32{.19, .10, .07}[size-1]
+				fraction = [3]float32{.15, .10, .07}[size-1]
 				w.startRoom(room)
 				for i := range room.Waves {
 					if w.wave.Number != i+1 || w.Players[1].Resources.HP != 1 {
@@ -242,7 +242,7 @@ func TestCampaignSpringsAndTriage47(t *testing.T) {
 			for _, hero := range w.sortedPlayers() {
 				want := float32(1)
 				if hero.Class != p.Cleric {
-					portion := [...]float32{.19, .10, .07}[size-1]
+					portion := [...]float32{.15, .10, .07}[size-1]
 					want += hero.Resources.MaxHP * portion
 				}
 				if hero.Resources.HP != want {

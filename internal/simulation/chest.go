@@ -109,6 +109,9 @@ func (w *World) claim(hero *Player, a p.Action) error {
 	} else {
 		receiveRelic(r, drop, a.Choice)
 	}
+	if !salvage {
+		hero.stats.Relics++
+	}
 	r.LastTick = w.Tick
 	// Only the successful, authenticated claim opens the shared prop.
 	// A duplicate shard is also a claim; each other participant's pending

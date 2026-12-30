@@ -28,6 +28,7 @@ type shoutGroundTile struct {
 	base, delay, height, tilt float32
 	direction                 p.Vec2
 	tint                      uint32
+	inlaid, water             bool
 }
 type shoutRippleKey struct {
 	d      *dungeon.Dungeon
@@ -38,9 +39,11 @@ type shoutRippleKey struct {
 	mode   Mode
 }
 type shoutRipplePlan struct {
-	key   shoutRippleKey
-	tiles [shoutTileLimit]shoutGroundTile
-	n     int
+	key    shoutRippleKey
+	bounds dungeon.Rect
+	stone  masonry
+	tiles  [shoutTileLimit]shoutGroundTile
+	n      int
 }
 
 // Only four short, overlapping presentation events are retained. The
@@ -66,6 +69,7 @@ func (f *shoutRippleFX) plan(a p.Area, d *dungeon.Dungeon, s p.Snapshot, mode Mo
 func (b *shoutRipplePlan) build(key shoutRippleKey, a p.Area, s p.Snapshot) {
 	b.n = 0
 	b.key = key
+	b.bounds, b.stone = dungeon.Rect{}, masonry{}
 	d := key.d
 	if d == nil || key.radius <= 0 {
 		return
@@ -80,15 +84,17 @@ func (b *shoutRipplePlan) build(key shoutRippleKey, a p.Area, s p.Snapshot) {
 		if r.Bounds.Contains(a.Center) {
 			room = r.ID
 			bounds = r.Bounds
+			b.stone = roomStone(r.Region)
 			variant = i
 			found = true
 			break
 		}
 	}
 	if !found {
-		for _, c := range d.Corridors {
+		for i, c := range d.Corridors {
 			if c.Contains(a.Center) {
 				bounds = c
+				b.stone = passageStone(d, i)
 				found = true
 				break
 			}
@@ -96,6 +102,27 @@ func (b *shoutRipplePlan) build(key shoutRippleKey, a p.Area, s p.Snapshot) {
 	}
 	if !found {
 		return
+	}
+	b.bounds = bounds
+	hall := d.Room(room)
+	var seal float32
+	if hall != nil && hall.Region != 0 && key.mode == ModeStylized && !plainFloor(hall) {
+		seal = sealRadius(bounds)
+	}
+	// Overlays sit just above the paving. Test the footprint once per
+	// cast so a raised corner cannot cut a square hole in the water.
+	inlay := func(at p.Vec2) bool {
+		if seal > 0 && at.Distance(bounds.Center()) <= seal {
+			return true
+		}
+		if hall == nil || hall.Region == 0 || hall.Role != dungeon.RoleCombat || s.Curse.Room == room {
+			return false
+		}
+		if hall.GroundAt(at) != 0 {
+			return true
+		}
+		delta := at.Sub(bounds.Center())
+		return hall.Region == dungeon.Cistern && abs32(abs32(delta.X)-3.65) < .55 && abs32(delta.Y) < 6.73*hall.InlayScale()
 	}
 	// Actual exact radial clip, including thin furniture and shut gates.
 	// At the outer edge only the existing tile's impacted portion rises.
@@ -140,6 +167,12 @@ func (b *shoutRipplePlan) build(key shoutRippleKey, a p.Area, s p.Snapshot) {
 			}
 			tile.corners[i] = at
 		}
+		tile.inlaid = inlay(tile.center)
+		for i := 0; i < tile.n && !tile.inlaid; i++ {
+			q, next := tile.corners[i], tile.corners[(i+1)%tile.n]
+			tile.inlaid = inlay(q) || inlay(q.Add(next).Mul(.5))
+		}
+		tile.water = tile.inlaid && hall.GroundAt(tile.center) == dungeon.Cistern
 		seed := float32(b.n)*2.399963 + float32(a.CastTick%97)*.37
 		strength := .56 + .44*kingCos(seed)*kingCos(seed)
 		// Contact starts under the planted boot, then reaches the true
@@ -173,16 +206,17 @@ func (b *shoutRipplePlan) build(key shoutRippleKey, a p.Area, s p.Snapshot) {
 	// game tiles aligned to its actual world-space grid, using the same
 	// resting floor shade, not the Lich's purple broken masonry.
 	color := uint32(0x373a43)
+	base := float32(-.025)
 	if room == "" {
-		color = 0x30333b
-	}
-	if r := d.Room(room); r != nil && r.Visited && r.Role == dungeon.RoleRest {
-		color = 0x2d4146
+		base = -.03
 	}
 	for _, r := range s.Rooms {
 		if r.ID == room && r.State == dungeon.RoomActive {
 			color = 0x463234
 		}
+	}
+	if hall != nil && hall.Visited && hall.Role == dungeon.RoleRest {
+		color = 0x2d4146
 	}
 	span := a.Radius + max(abs32(bounds.ShiftX), abs32(bounds.ShiftY))*.5
 	for y := max(bounds.Min.Y, float32(math.Floor(float64(a.Center.Y-span)))); y < min(bounds.Max.Y, a.Center.Y+span); y = float32(math.Floor(float64(y))) + 1 {
@@ -192,7 +226,7 @@ func (b *shoutRipplePlan) build(key shoutRippleKey, a p.Area, s p.Snapshot) {
 			if nextX-x < .09 || nextY-y < .09 {
 				continue
 			}
-			tile := shoutGroundTile{center: p.Vec2{X: (x + nextX) * .5, Y: (y + nextY) * .5}, n: 4, base: -.025, tint: color}
+			tile := shoutGroundTile{center: p.Vec2{X: (x + nextX) * .5, Y: (y + nextY) * .5}, n: 4, base: base, tint: color}
 			tile.corners[0] = p.Vec2{X: x + .014, Y: y + .014}
 			tile.corners[1] = p.Vec2{X: nextX - .014, Y: y + .014}
 			tile.corners[2] = p.Vec2{X: nextX - .014, Y: nextY - .014}
@@ -214,11 +248,7 @@ func shoutTileWeight(age, delay float32) float32 {
 	}
 	return faultEase((t+.018)/.060) * (1 - faultEase((t-.064)/.191))
 }
-func (t shoutGroundTile) write(mesh *kingFractureFX, age float32) {
-	w := shoutTileWeight(age, t.delay)
-	if w < .012 {
-		return
-	}
+func (t *shoutGroundTile) write(mesh *kingFractureFX, w float32) {
 	var top, bottom [8]point3
 	up := w * t.height
 	center := worldPosition(t.center, t.base+up+.009)
@@ -235,20 +265,52 @@ func (t shoutGroundTile) write(mesh *kingFractureFX, age float32) {
 		mesh.quad(bottom[j], bottom[k], top[k], top[j], t.tint-0x101010)
 	}
 }
-func (b *shoutRipplePlan) emit(mesh *kingFractureFX, age float32, flush func()) {
+
+// Splashes and dust follow the displaced stones' travel time. Use the same
+// depth-tested light pass as the other skills, keeping the inlay visible.
+func (t *shoutGroundTile) spray(light *skillLightBatch, age, w float32) {
+	color := uint32(0xffc46a)
+	if t.water {
+		color = 0x84f4ff
+	}
+	light.glow(worldPosition(t.center, .105), .76, color, .34*w)
+	if motion.reduced {
+		return
+	}
+	u := max(0, (age-t.delay)/.255)
+	for i := 0; i < 3; i++ {
+		edge := t.corners[i*t.n/3].Sub(t.center)
+		origin := t.center.Add(edge.Mul(.45))
+		velocity := t.direction.Mul(.39 + t.tilt).Add(edge.Mul(.31))
+		position := func(v float32) point3 {
+			return worldPosition(origin.Add(velocity.Mul(v)), .08+v*(1-v)*t.height*(4+float32(i)))
+		}
+		tip := position(u)
+		light.strip(lightSpark, position(max(0, u-.24)), tip, .048, .16, color, w)
+		light.glow(tip, .136, color, w)
+	}
+}
+
+func (b *shoutRipplePlan) emit(mesh *kingFractureFX, light *skillLightBatch, age float32, flush func()) {
 	if age < 0 || age >= shoutRippleLife {
 		return
 	}
 	mesh.storage()
-	for _, tile := range b.tiles[:b.n] {
-		if shoutTileWeight(age, tile.delay) < .012 {
+	for i := 0; i < b.n; i++ {
+		tile := &b.tiles[i]
+		w := shoutTileWeight(age, tile.delay)
+		if w < .012 {
+			continue
+		}
+		if tile.inlaid {
+			tile.spray(light, age, w)
 			continue
 		}
 		if mesh.count+9*tile.n > fractureVerts {
 			flush()
 			mesh.count = 0
 		}
-		tile.write(mesh, age)
+		tile.write(mesh, w)
 	}
 }
 func (r *Renderer) drawShoutGround(s p.Snapshot, a p.Area) {
@@ -260,7 +322,15 @@ func (r *Renderer) drawShoutGround(s p.Snapshot, a p.Area) {
 	mesh := &r.fracture
 	mesh.count = 0
 	flush := func() { mesh.drawMesh(r) }
-	plan.emit(mesh, age, flush)
-	flush()
+	mask, stains := r.geometry.mask, r.scenes[plan.bounds].stains
+	if r.stylized != nil {
+		mask, stains = r.stylized.mask, r.stylized.scenes[plan.bounds].stains
+	}
+	mask.stone(plan.stone)
+	stainedFloor(mask.shader, stains, func() {
+		plan.emit(mesh, &r.skillLight, age, flush)
+		flush()
+	})
+	mask.stone(masonry{})
 	mesh.count = 0
 }

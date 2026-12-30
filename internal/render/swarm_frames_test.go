@@ -218,7 +218,12 @@ func TestSwarmFrames(t *testing.T) {
 							r.InstallMap(0, &d)
 							maze = true
 						}
-						r.cameraTarget = worldPosition(r.dungeon.Room("m46").Bounds.Center(), 0)
+						for _, q := range r.dungeon.Rooms {
+							if len(q.Waves) > 0 {
+								r.cameraTarget = worldPosition(q.Bounds.Center(), 0)
+								break
+							}
+						}
 						r.camera.Position = rl.Vector3Add(r.cameraTarget, v3(4, 17, 11))
 						r.camera.Target = r.cameraTarget
 						r.camera.Fovy = 50

@@ -156,6 +156,10 @@ func playKing(t *testing.T, w *World) {
 			if p.Class != protocol.Guardian {
 				rangeToKeep = 7
 			}
+			if p.Class == protocol.Cleric {
+				// Shorten projectile flight time for the slower staff.
+				rangeToKeep = 6
+			}
 			if d.Length() > rangeToKeep+.25 {
 				p.Input.Move = dir
 			} else if d.Length() < rangeToKeep-.25 && p.Class != protocol.Guardian {

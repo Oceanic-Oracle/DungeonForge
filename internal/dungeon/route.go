@@ -74,7 +74,7 @@ func (d *Dungeon) validateGraph(public bool) error {
 	if start == nil || !start.Bounds.Contains(d.Start) {
 		return fmt.Errorf("missing start room or spawn outside start")
 	}
-	if final == nil && !(public && len(d.Rooms) >= 50 && len(d.Transitions) >= len(d.Rooms)) {
+	if final == nil && !(public && len(d.Rooms) >= MinMazeRooms && len(d.Transitions) >= len(d.Rooms)) {
 		return fmt.Errorf("missing final room")
 	}
 	if len(owners) != len(d.Doors) {

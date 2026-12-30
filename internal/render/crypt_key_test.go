@@ -16,8 +16,8 @@ import (
 )
 
 type cryptKeyFixture struct {
-	layout                                   *dungeon.Dungeon
-	hidden, locked, dropped, collected, open p.Snapshot
+	layout                                          *dungeon.Dungeon
+	hidden, locked, dropped, collected, ready, open p.Snapshot
 }
 
 func cryptKeyCampaign(t *testing.T) cryptKeyFixture {
@@ -126,12 +126,22 @@ func cryptKeyCampaign(t *testing.T) cryptKeyFixture {
 		}
 	}
 	fixture.collected = get()
-	if !fixture.collected.CryptKey.Collected || lichGate.KeySealed() || lichGate.Blocked() {
-		t.Fatal("actual walking pickup didn't lift crypt seal")
+	if !fixture.collected.CryptKey.Collected || !lichGate.KeySealed() || !lichGate.Blocked() {
+		t.Fatal("pickup must keep the crypt sealed")
 	}
 	hero.Position = lichGate.Position.Sub(lichGate.Inward.Mul(2.4))
 	hero.RoomID = w.Dungeon.FindRoom(hero.Position)
+	fixture.ready = get()
+	if interactionCandidate(fixture.ready, fixture.ready.Players[0]) != p.ActionOpenCrypt {
+		t.Fatal("missing crypt interaction")
+	}
+	if err := w.ApplyAction(hero.ID, p.Action{Kind: p.ActionOpenCrypt, Sequence: hero.LastActionSequence + 1}); err != nil {
+		t.Fatal(err)
+	}
 	fixture.open = get()
+	if fixture.open.Players[0].CanOpenCrypt || lichGate.Blocked() {
+		t.Fatal("key prompt after opening")
+	}
 	layout, err := w.Dungeon.Public().Install()
 	if err != nil {
 		t.Fatal(err)

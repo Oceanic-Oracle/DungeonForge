@@ -6,6 +6,7 @@ import (
 	"dungeonforge/internal/simulation"
 	"fmt"
 	rl "github.com/gen2brain/raylib-go/raylib"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,15 +18,33 @@ import (
 func TestApproach(t *testing.T) {
 	for _, n := range []protocol.Vec2{{X: 1}, {X: -1}, {Y: 1}, {Y: -1}} {
 		g := dungeon.Door{Position: protocol.Vec2{X: -20, Y: -30}, Inward: n, Width: 4}
-		c := dungeon.Rect{Min: g.Position.Sub(protocol.Vec2{X: 2, Y: 2}), Max: g.Position.Add(protocol.Vec2{X: 2, Y: 2})}
-		for _, d := range []float32{0, 3, 6} {
-			p := g.Position.Sub(n.Mul(d))
-			c.Min.X = min(c.Min.X, p.X)
-			c.Min.Y = min(c.Min.Y, p.Y)
-			c.Max.X = max(c.Max.X, p.X)
-			c.Max.Y = max(c.Max.Y, p.Y)
-			if approach(g, c, p) != 1-d/6 || approach(g, c, p.Add(n.Perp().Mul(3))) != 0 {
-				t.Fatal(g, d)
+		for _, length := range []float32{2, 4, 6, 10} {
+			center := g.Position.Sub(n.Mul(length / 2))
+			half := protocol.Vec2{X: 2, Y: 2}
+			if n.X != 0 {
+				half.X = length / 2
+			} else {
+				half.Y = length / 2
+			}
+			c := dungeon.Rect{Min: center.Sub(half), Max: center.Add(half)}
+			mouth := g.Position.Sub(n.Mul(length))
+			center = mouth.Sub(n.Mul(7))
+			half = protocol.Vec2{X: 7, Y: 7}
+			neighbor := dungeon.Rect{Min: center.Sub(half), Max: center.Add(half)}
+			gain := func(p protocol.Vec2) float32 { return approach(g, c, neighbor, p) }
+			if gain(g.Position) != .25 || gain(mouth.Sub(n.Mul(3))) < .12 {
+				t.Fatal("unexpected near or far gain", g, length)
+			}
+			if gain(mouth.Sub(n).Add(n.Perp().Mul(4))) == 0 || gain(c.Center().Add(n.Perp().Mul(3))) != 0 {
+				t.Fatal("wrong side of corridor wall", g, length)
+			}
+			prev := gain(g.Position)
+			for d := float32(.125); d <= length+13; d += .125 {
+				now := gain(g.Position.Sub(n.Mul(d)))
+				if now > prev+.00001 || prev-now > .01 || (d >= max(12, length+6) && now != 0) {
+					t.Fatal("unexpected attenuation", g, length, d, prev, now)
+				}
+				prev = now
 			}
 		}
 	}
@@ -36,12 +55,48 @@ func TestApproach(t *testing.T) {
 	if muted[0].playing || ratPan(right, right) >= .5 || ratPan(right, right.Mul(-1)) <= .5 {
 		t.Fatal("muted or reversed")
 	}
-	var peak float32
-	for _, x := range ratLoop(1) {
-		peak = max(peak, abs32(x))
+}
+
+func TestHordeAttack(t *testing.T) {
+	if hordePeakGain > .25 || hordeAttack(1)*hordePeakGain > .06 {
+		t.Fatal("loud threshold or abrupt onset after a stalled frame")
 	}
-	if peak < .1 || peak >= 1 {
-		t.Fatal(peak)
+	for _, fps := range []int{30, 60, 144} {
+		var gain float32
+		for range fps / 2 {
+			gain += (hordePeakGain - gain) * hordeAttack(1/float32(fps))
+		}
+		if gain < .82*hordePeakGain || gain > .85*hordePeakGain {
+			t.Fatalf("unexpected gain after half a second at %d FPS: %.3f", fps, gain)
+		}
+	}
+}
+
+func TestHordeLoops(t *testing.T) {
+	bank := readRoomSamples()
+	var combinedPeak float32
+	for lane := range 3 {
+		pcm := hordeLoop(bank, lane)
+		if len(pcm) < 10*sampleRate || len(pcm)%blockSize != 0 {
+			t.Fatalf("lane %d cannot stream a full loop: %d samples", lane, len(pcm))
+		}
+		var peak, energy, high float32
+		prev := pcm[len(pcm)-1]
+		for _, x := range pcm {
+			peak = max(peak, abs32(x))
+			energy += x * x
+			high += (x - prev) * (x - prev)
+			prev = x
+		}
+		rms := math.Sqrt(float64(energy) / float64(len(pcm)))
+		t.Logf("lane %d: peak %.3f, RMS %.4f, difference energy %.4f, seam %.4f", lane, peak, rms, high/energy, abs32(pcm[0]-prev))
+		if !(rms > .004 && rms < .06) || high > .12*energy || abs32(pcm[0]-prev) > .025 {
+			t.Fatalf("lane %d: unexpected level, excessive treble or abrupt seam", lane)
+		}
+		combinedPeak += peak
+	}
+	if combinedPeak >= 1 {
+		t.Fatalf("loops can clip when their peaks align: %.3f", combinedPeak)
 	}
 }
 func TestBattlePlan(t *testing.T) {
@@ -108,7 +163,7 @@ func TestThresholdFrames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"m01", "m03", "m46", "generated-on", "generated-off", "maze-on", "maze-deal", "maze-off", "m06", "m11", "m19"} {
+	for _, name := range []string{"m01", "m03", "horde", "generated-on", "generated-off", "maze-on", "maze-deal", "maze-off", "m06", "m11", "m19"} {
 		g, err := dungeon.GenerateMaze(1)
 		maze := len(name) > 4 && name[:4] == "maze"
 		if maze || name == "m06" || name == "m11" || name == "m19" {
@@ -135,6 +190,14 @@ func TestThresholdFrames(t *testing.T) {
 		r.InstallMap(1, installed)
 		r.Run.Seed = g.Seed
 		room := d.Room(protocol.RoomID(name))
+		if name == "horde" {
+			for _, q := range d.Rooms {
+				if len(q.Waves) > 0 {
+					room = q
+					break
+				}
+			}
+		}
 		if name[0] == 'g' {
 			if name == "generated-on" {
 				w.EnableCurse(true)
@@ -162,7 +225,7 @@ func TestThresholdFrames(t *testing.T) {
 		p := w.Players[1]
 		p.RoomID = ""
 		p.Position = gate.Position.Sub(gate.Inward.Mul(2.6))
-		var original battleScene
+		var original *battleScene
 		frame := func(stage string) {
 			s := w.Snapshot()
 			s.RunID = 1
@@ -171,9 +234,9 @@ func TestThresholdFrames(t *testing.T) {
 				if h.Room == room.ID {
 					found = true
 					scene := planBattle(installed, g.Seed, h)
-					if stage == "before" {
-						original = scene
-					} else if !reflect.DeepEqual(original, scene) {
+					if original == nil {
+						original = &scene
+					} else if !reflect.DeepEqual(*original, scene) {
 						t.Fatal("moved", name, stage)
 					}
 				}
@@ -198,9 +261,27 @@ func TestThresholdFrames(t *testing.T) {
 				r.ToggleMode("")
 			}
 		}
+		if name == "horde" {
+			// Listen from the previous room, a metre beyond the side of the opening.
+			before := p.Position
+			mouth := d.Corridors[e.Corridor].Center().Mul(2).Sub(gate.Position)
+			p.Position = mouth.Sub(gate.Inward.Mul(2)).Add(gate.Inward.Perp().Mul(gate.Width/2 + 1))
+			if !d.Room(e.To).Bounds.Contains(p.Position) {
+				t.Fatal("listener outside previous room", p.Position)
+			}
+			frame("nearby")
+			for i, v := range r.rats[:3] {
+				if v.samples != nil && !v.playing {
+					t.Fatalf("horde source %d silent in previous room", i)
+				}
+			}
+			p.Position = before
+		}
 		frame("before")
-		if name == "m46" && r.rats[0].samples != nil && !r.rats[0].playing {
-			t.Fatal("silent horde")
+		for i, v := range r.rats[:3] {
+			if name == "horde" && v.samples != nil && !v.playing {
+				t.Fatalf("silent horde source %d", i)
+			}
 		}
 		p.Position = gate.Position.Add(gate.Inward.Mul(2))
 		w.Step(1.0 / 30)
@@ -219,8 +300,10 @@ func TestThresholdFrames(t *testing.T) {
 			w.Step(1.0 / 30)
 		}
 		frame("fight")
-		if r.rats[0].playing {
-			t.Fatal("chorus during combat")
+		for i, v := range r.rats[:3] {
+			if v.playing {
+				t.Fatalf("horde source %d still playing during combat", i)
+			}
 		}
 		for i := 0; i < 500 && room.State == dungeon.RoomActive; i++ {
 			for _, enemy := range w.Enemies {
@@ -255,7 +338,7 @@ func TestThresholdFrames(t *testing.T) {
 			}
 		}
 		if name == "maze-on" {
-			next := d.Room("m50")
+			next := d.Room("m01")
 			p.Position = next.Bounds.Center()
 			w.Step(1.0 / 30)
 			if next.State != dungeon.RoomActive || w.Snapshot().Curse.Open {

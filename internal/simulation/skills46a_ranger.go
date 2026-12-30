@@ -110,7 +110,7 @@ func rangerCast46(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 			e = victims[0].e
 			z.Path[0] = e.Position
 			z.VolleyCount = 1
-			w.damageEnemy(e, a.Damage, h.ID)
+			w.skillDamage(e, a.Damage, h.ID, id)
 		}
 		switch id {
 		case p.HareTurn:
@@ -144,7 +144,7 @@ func rangerCast46(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 				n := victims[1].e
 				z.Path = append(z.Path, n.Position)
 				z.VolleyCount = 2
-				w.damageEnemy(n, a.SplashDamage, h.ID)
+				w.skillDamage(n, a.SplashDamage, h.ID, id)
 			}
 			z.Path = append(z.Path, h.Position)
 		case p.Flintskip:
@@ -171,7 +171,7 @@ func rangerCast46(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 					from = n.Position
 					z.Path = append(z.Path, from)
 					z.VolleyCount++
-					w.damageEnemy(n, a.SplashDamage+float32(i)*a.BonusDamage, h.ID)
+					w.skillDamage(n, a.SplashDamage+float32(i)*a.BonusDamage, h.ID, id)
 				}
 			}
 			z.Until = w.Time + .65
@@ -181,7 +181,7 @@ func rangerCast46(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 				e.Position = w.moveEnemy(e, dir.Mul(a.Radius))
 				blocked := e.Position.Sub(at).Dot(dir) < a.Radius-.12
 				if blocked || a.Legendary && e.SlowUntil > w.Time {
-					w.damageEnemy(e, a.BonusDamage, h.ID)
+					w.skillDamage(e, a.BonusDamage, h.ID, id)
 					rangerRoot46(w, e, a.RootDuration)
 					z.StrongFinal = true
 				}
@@ -194,6 +194,7 @@ func rangerCast46(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 			return
 		}
 		target := victims[0].e
+		z.TargetID = target.ID
 		z.Center = target.Position
 		z.Until = w.Time + a.Duration
 		z.Path = []p.Vec2{src}
@@ -276,7 +277,7 @@ func rangerTick46(w *World, z *zone, dt float32) bool {
 			if len(z.Path) < 8 {
 				z.Path = append(z.Path, t.Position)
 			}
-			w.damageEnemy(t, n+bonus, v.owner.ID)
+			w.skillDamage(t, n+bonus, v.owner.ID, z.Skill)
 			rangerRoot46(w, t, v.a.RootDuration)
 		}
 	case p.FletchingWind:
@@ -287,13 +288,13 @@ func rangerTick46(w *World, z *zone, dt float32) bool {
 				continue
 			}
 			v.hit[e.ID] = true
-			w.damageEnemy(e, v.a.Damage, v.owner.ID)
+			w.skillDamage(e, v.a.Damage, v.owner.ID, z.Skill)
 			if !e.Dead && !e.immovable() {
 				e.SlowUntil = max(e.SlowUntil, w.Time+v.a.SlowDuration)
 			}
 		}
 		for id, proj := range w.Projectiles {
-			if !proj.Hostile || (proj.Kind != p.Arrow && proj.Kind != p.Net && proj.Kind != p.SpiritOrb && proj.Kind != p.Bolt) {
+			if !proj.Hostile || (proj.Kind != p.Arrow && proj.Kind != p.Net && proj.Kind != p.SpiritOrb && proj.Kind != p.Bolt && proj.Kind != p.SoulSickle) {
 				continue
 			}
 			next := proj.Position.Add(proj.Velocity.Mul(dt))
@@ -314,7 +315,7 @@ func rangerTick46(w *World, z *zone, dt float32) bool {
 			if v.a.Legendary {
 				if sender := w.Enemies[proj.OwnerID]; sender != nil && sender.targetable() && sender.Position.Distance(proj.Position) <= 14 && w.Dungeon.LineClear(proj.Position, sender.Position) {
 					z.Path = append(z.Path, sender.Position)
-					w.damageEnemy(sender, v.a.SplashDamage, v.owner.ID)
+					w.skillDamage(sender, v.a.SplashDamage, v.owner.ID, z.Skill)
 				}
 			}
 			if z.VolleyCount <= 0 {
@@ -345,7 +346,7 @@ func rangerTick46(w *World, z *zone, dt float32) bool {
 				}
 			}
 			before := e.HP
-			w.damageEnemy(e, d, v.owner.ID)
+			w.skillDamage(e, d, v.owner.ID, z.Skill)
 			if e.HP == before {
 				delete(v.hit, e.ID)
 			}

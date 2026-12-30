@@ -21,15 +21,9 @@ func TestPartyPlanKeepsV13Seeds(t *testing.T) {
 		{15, "2daecc9e95923e5a438420a7b31e5157bbbcd8ce25cab27084ca42ee880f98fe", "f228f3baa3cb24cc7912cb8de959d38b9c89aef0048b08271475e23045bc6483"},
 		{42, "7c270e2cebd1dbb84f4b07d5311e7b56bef050ebd4a2bf2b1fd922ceaa71b104", "2522421ce5e54756c307b60ad1c4fe4a0b1f40519623c22f572274add91977c6"},
 	} {
-		g, err := generateMaze(tc.seed, func(seed int64, attempt int, cosmetic int64) Layout {
-			l := patrolLayout(seed, attempt, cosmetic)
-			l.placePartyEncounters(seed, attempt)
-			return l
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		d := (*Dungeon)(&g.Layout)
+		l := finishPatrol(buildMazeBase(tc.seed, 0, tc.seed, true), tc.seed, 0)
+		l.placePartyEncounters(tc.seed, 0)
+		d := (*Dungeon)(&l)
 		_, hash, err := d.Public().Encode()
 		if err != nil || fmt.Sprintf("%x", hash) != tc.geometry {
 			t.Fatal(tc.seed, "changed geometry", hash, err)
@@ -70,19 +64,25 @@ func TestPartyEncounterBudgets(t *testing.T) {
 		}
 		for i, r := range g.Layout.Rooms {
 			if len(r.Waves) > 0 {
-				for n, budget := range []int{24, 36, 48} {
-					sum, cc := 0, 0
-					for _, wave := range r.Waves {
-						for _, k := range wave.ForParty(n + 1) {
-							points, _ := config.DangerBase(k)
+				for _, wave := range r.Waves {
+					last := 0
+					for n, count := range []int{3, 5, 7} {
+						kinds := wave.ForParty(n + 1)
+						sum, cc := 0, 0
+						for _, k := range kinds {
+							points, ok := config.DangerBase(k)
+							if !ok {
+								t.Fatal(seed, r.ID, k)
+							}
 							sum += points
 							if k == p.Spearman || k == p.Spirit {
 								cc++
 							}
 						}
-					}
-					if sum != budget || cc > 1 {
-						t.Fatal(seed, r.ID, n, sum, cc)
+						if len(kinds) != count || sum < last+5 || cc > 1 {
+							t.Fatal(seed, r.ID, n, kinds, sum, cc)
+						}
+						last = sum
 					}
 				}
 				continue

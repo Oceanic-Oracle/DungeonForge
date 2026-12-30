@@ -111,6 +111,11 @@ func captureEncounter(t *testing.T, room p.RoomID) {
 			frame("panel", s)
 			seen["fear"] = true
 		}
+		// At impact the wave still has zero radius. Capture it mid-expansion.
+		if !seen["wave"] && e.State == "scream_end" && w.Tick == e.PhaseTick+4 {
+			frame("wave", s)
+			seen["wave"] = true
+		}
 		if w.Tick == config.SpiritScreamWindup+9 {
 			if err := w.ApplyAction(1, p.Action{Kind: p.ActionTraining, Command: "cleanse", Epoch: 1, Sequence: 1}); err != nil {
 				t.Fatal(err)
@@ -128,7 +133,7 @@ func captureEncounter(t *testing.T, room p.RoomID) {
 			seen["veil"] = true
 		}
 	}
-	if len(seen) != 4 {
+	if len(seen) != 5 {
 		t.Fatal(seen)
 	}
 	// Stage close combat and the passing front at a fixed camera distance.

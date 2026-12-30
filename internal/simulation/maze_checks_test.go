@@ -52,7 +52,7 @@ func TestMazeStudyRepeat(t *testing.T) {
 				t.Fatal("not adjacent", id)
 			}
 		}
-		if i == 3 && (len(j.choices) != 12 || j.fights != len(m.edges)-17 || !slices.Contains(j.path, "altar1") || !slices.Contains(j.path, "altar2") || !slices.Contains(j.path, "altar3")) {
+		if i == 3 && (len(j.choices) != len(m.springs) || j.fights != len(m.edges)-len(m.springs)-5 || !slices.Contains(j.path, "altar1") || !slices.Contains(j.path, "altar2") || !slices.Contains(j.path, "altar3")) {
 			t.Fatal("incomplete tour", j)
 		}
 	}

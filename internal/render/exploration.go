@@ -38,10 +38,11 @@ func explored(d *dungeon.Dungeon) *exploration {
 type roomMask struct {
 	shader          rl.Shader
 	count, segments int32
+	material, ramp  int32
 }
 
 func newRoomMask(shader rl.Shader) roomMask {
-	return roomMask{shader, rl.GetShaderLocation(shader, "thresholdCount"), rl.GetShaderLocation(shader, "thresholds[0]")}
+	return roomMask{shader, rl.GetShaderLocation(shader, "thresholdCount"), rl.GetShaderLocation(shader, "thresholds[0]"), rl.GetShaderLocation(shader, "stoneRegions"), rl.GetShaderLocation(shader, "stoneRamp")}
 }
 func (m roomMask) set(segments []float32) {
 	// All supported layouts have at most four openings. Bound the upload

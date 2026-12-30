@@ -317,7 +317,7 @@ func (w *World) addTrainee(hero *Player, pos p.Vec2, dead bool) *Player {
 }
 func (w *World) trainingRoom(hero *Player, r *dungeon.Room) {
 	t := w.practice
-	if r.Combat() || r.ID == "yard" || r.ID == "spring1" || r.ID == "spring2" {
+	if r.Combat() || r.Mimic || r.ID == "yard" || r.ID == "spring1" || r.ID == "spring2" {
 		t.before = trainingCopy(hero)
 		t.before.Cooldowns = maps.Clone(hero.Cooldowns)
 		t.before.DashCooldown = hero.DashCooldown

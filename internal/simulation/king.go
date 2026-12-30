@@ -97,6 +97,9 @@ func (w *World) startKing(room *dungeon.Room, e *Enemy) {
 		}
 	}
 	e.MaxHP = config.KingHP + float32(max(0, n-1))*(config.KingHP*config.KingExtra)
+	if w.campaignProgression {
+		e.MaxHP = float32(config.MazeKingHP + max(0, n-1)*config.MazeKingPerAlly)
+	}
 	e.HP = e.MaxHP
 	// Prefer the far side of the central clear space, even with a lateral entrance.
 	best := float32(-1)

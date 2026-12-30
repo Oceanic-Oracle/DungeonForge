@@ -329,10 +329,12 @@ func lichWindup(rest lichGesture, action protocol.LichAction, t float32) lichGes
 	return blendLich(load, contact, (t-release)/(1-release))
 }
 
-// The silhouette gathers in a bowed, inward pose, opens as the room's
-// smoke takes shape, and settles at the exact same guard frame used by
-// ordinary movement and combat. No model scale or hit-root change.
+// The shell opens on a bowed figure. Unfold the arms and lift the robe
+// with the wings while the body is visible, then settle into idle.
 func lichArrivalGesture(rest lichGesture, u float32) lichGesture {
+	if u >= 1 {
+		return rest
+	}
 	gather := rest
 	gather.hover = .035
 	gather.lean, gather.twist, gather.headPitch = .29, -.06, .24
@@ -341,18 +343,16 @@ func lichArrivalGesture(rest lichGesture, u float32) lichGesture {
 	gather.freeYaw, gather.freePitch = -.65, -.24
 	gather.glow, gather.robe = rest.glow+.09, .07
 	open := rest
-	open.hover, open.lean, open.headPitch = rest.hover+.16, -.16, -.18
-	open.staff, open.free = v3(-.70, 1.87, .27), v3(.76, 1.76, .39)
-	open.staffAxis = rl.Vector3Normalize(v3(-.25, .95, .12))
+	open.hover, open.lean, open.headPitch = rest.hover+.65, -.19, -.19
+	open.staff, open.free = v3(-.97, 1.94, .30), v3(1.02, 1.96, .29)
+	open.staffAxis = rl.Vector3Normalize(v3(-.44, .91, .13))
 	open.freeYaw, open.freePitch = .48, -.48
-	open.glow, open.robe, open.force, open.jaw = rest.glow+.46, .43, .70, .14
-	if u < lichArrivalGathered {
-		return gather
+	open.glow, open.robe, open.force, open.jaw = rest.glow+.69, .65, .95, .24
+	b := (u - lichArrivalBurst) / (1 - lichArrivalBurst)
+	if b < .34 {
+		return blendLich(gather, open, b/.34)
 	}
-	if u < lichArrivalBurst {
-		return blendLich(gather, open, (u-lichArrivalGathered)/(lichArrivalBurst-lichArrivalGathered))
-	}
-	return blendLich(open, rest, (u-lichArrivalBurst)/(1-lichArrivalBurst))
+	return blendLich(open, rest, (b-.46)/.54)
 }
 
 func lichBaseGesture(s protocol.Snapshot) lichGesture {
@@ -734,6 +734,19 @@ func drawLich(g *PrimitiveGeometry, e protocol.EnemyState, s protocol.Snapshot, 
 	}
 	world := func(m rl.Matrix) rl.Matrix { return rl.MatrixMultiply(m, rig.root) }
 	body := func(part int, m rl.Matrix, glow, spec float32) { draw(part, world(m), glow, spec, white) }
+	// Both fans share the torso pivot with the mantle. The lower vanes
+	// follow the upper ones a fraction of a beat later.
+	for j, side := range []float32{-1, 1} {
+		for row := range 2 {
+			wing := rl.MatrixMultiply(lichWingMatrix(p, t, side, row), rig.body)
+			body(lichPinionLeft+j+2*row, wing, .06, .37)
+			if !shadow {
+				tint := color.RGBA{R: 255, G: uint8(mixKing(255, 87, p.fury)), B: 255, A: white.A}
+				pulse := .32 + .17*p.ward + .19*p.fury + .41*p.force + .09*kingSin(t*3.1-float32(row))
+				draw(lichPinionLightLeft+j+2*row, world(wing), pulse, .16, tint)
+			}
+		}
+	}
 	// Loose outer robe panels flare in independent rhythms. The pelvis
 	// and root never play a running gait: the hem floats above the floor.
 	for i := 0; i < 10; i++ {
@@ -768,6 +781,10 @@ func drawLich(g *PrimitiveGeometry, e protocol.EnemyState, s protocol.Snapshot, 
 	body(lichBody, rig.body, .03, .14)
 	body(lichRibs, rig.body, .035, .32)
 	body(lichMantle, rig.body, .05, .16)
+	// Match the flare of the front panel even when the torso leans back.
+	pitch := .065 + .14*p.robe + .09*p.ward + .12*p.fury + .20*p.force - .30*p.windZ
+	stole := jointAt(jointPoint(rig.body, 0, -.116, .378), .055*kingSin(t*2.7), -max(.06, pitch+.038*kingSin(t*2.4)))
+	body(lichTabard, stole, .15, .23)
 	body(lichInsignia, rig.body, p.glow+.35, .29)
 	// Skeletal jaw opens around its hinge, not an arbitrary floating head.
 	body(lichHood, rig.hood, .045, .16)

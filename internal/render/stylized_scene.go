@@ -403,7 +403,11 @@ func (s *StylizedScene) Update(snapshot protocol.Snapshot, camera rl.Camera3D, t
 				heat = kingProgress(snapshot)
 			}
 		}
-		colors = append(colors, (2.4+.68*heat)*flicker, (1.05-.43*heat)*flicker, (.32+.26*heat)*flicker)
+		glow := v3(2.4+.68*heat, 1.05-.43*heat, .32+.26*heat)
+		if torch.room != nil && heat == 0 {
+			glow = regionLight(torch.room.Region, glow)
+		}
+		colors = append(colors, glow.X*flicker, glow.Y*flicker, glow.Z*flicker)
 		count++
 	}
 	s.litTorches = count

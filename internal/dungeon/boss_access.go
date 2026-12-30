@@ -69,7 +69,7 @@ func (d *Dungeon) SetCampaignBossLocks() {
 	d.prepareBossApproaches()
 	for _, a := range d.bossAccess[:d.bossAccessCount] {
 		a.entrance.bossLocked = a.arena.State == RoomIdle && (!a.approach.Visited || a.approach.State != RoomCleared)
-		a.entrance.keyLocked = a.arena.State == RoomIdle && a.needsKey && !d.cryptKeyCollected
+		a.entrance.keyLocked = a.arena.State == RoomIdle && a.needsKey && !d.cryptUnlocked
 		if a.onward != nil {
 			a.onward.bossLocked = a.arena.State != RoomCleared
 		}
@@ -111,15 +111,29 @@ func (d *Dungeon) VisibleKeySeal(g *Door) bool {
 	return false
 }
 
-// The server calls CollectCryptKey only as a result of a living hero
-// actually collecting the world drop. Once collected, it is monotone for
-// the existing map/run and merely removes the independent key seal.
-func (d *Dungeon) CollectCryptKey() {
+// Only the outside of an accessible crypt entrance accepts the shared key.
+func (d *Dungeon) AtCryptGate(pos p.Vec2) bool {
+	for _, a := range d.bossAccess[:d.bossAccessCount] {
+		g := a.entrance
+		if !a.needsKey || !g.keyLocked || g.bossLocked || g.Closed {
+			continue
+		}
+		v := pos.Sub(g.Position)
+		side := v.Dot(g.Inward.Perp())
+		if v.Dot(g.Inward) <= 0 && v.Length() <= config.InteractionRange && side <= g.Width/2 && side >= -g.Width/2 {
+			return true
+		}
+	}
+	return false
+}
+
+// Only the server's explicit interaction after pickup removes this seal.
+func (d *Dungeon) UnlockCrypt() {
 	d.prepareBossApproaches()
 	if !d.CampaignCryptKeyRequired() {
 		return
 	}
-	d.cryptKeyCollected = true
+	d.cryptUnlocked = true
 	d.SetCampaignBossLocks()
 }
 func (d *Dungeon) CampaignCryptKeyRequired() bool {

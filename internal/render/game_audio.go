@@ -16,6 +16,7 @@ type gameAudio struct {
 	events             actionSounds
 	kingTick           uint64
 	kingVoice          cueID
+	lichIntro          lichIntroAudio
 	uiGain, combatGain float32
 	lastUI             time.Time
 	lastRun            uint64
@@ -73,6 +74,7 @@ func (a *gameAudio) load(bank roomSamples) {
 	}
 	for _, id := range []cueID{hoverCue, clickCue, anvilCue, armorCue, crushCue, scrapeCue, rainFinalCue,
 		kingRoarCue, kingRushCue, kingRushAltCue,
+		lichWindCue, lichChargeCue, lichBurstCue,
 		sanctuaryPulseCue, fireImpactCue, threadPulseCue, bellImpactCue, wingBeatCue, seraphImpactCue} {
 		load(id)
 	}
@@ -94,6 +96,7 @@ func (a *gameAudio) stop() {
 	}
 	a.events = actionSounds{}
 	a.kingTick, a.kingVoice = 0, ""
+	a.lichIntro = lichIntroAudio{}
 	clear(a.plays)
 }
 

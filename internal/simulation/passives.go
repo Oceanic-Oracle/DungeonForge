@@ -83,11 +83,14 @@ func (w *World) shotBonus(h *Player, e *Enemy) float32 {
 }
 
 func (w *World) healSpell(caster, target *Player, amount float32) float32 {
+	return w.healWith(caster, target, amount, p.Heal)
+}
+func (w *World) healWith(caster, target *Player, amount float32, skill p.SkillID) float32 {
 	r := &target.Resources
 	before := r.HP
 	if before*100 <= r.MaxHP*c.HopeHP {
 		amount *= 1 + w.passive(caster, c.Hope)
 	}
-	r.HP = min(r.MaxHP, before+amount)
-	return r.HP - before
+	return w.restoreHP(caster, target, amount, skill)
+
 }

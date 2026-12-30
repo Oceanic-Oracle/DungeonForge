@@ -96,7 +96,8 @@ func heroEmblem(x, y int32, id p.ClassID) {
 
 func (m *Menu) ResetOverlay() {
 	m.soundOptions, m.soundDrag = false, 0
-	m.inventory, m.direct, m.confirm, m.options, m.drag, m.Resume = false, false, false, false, false, false
+	m.inventory, m.direct, m.confirm, m.options, m.Resume = false, false, false, false, false
+	m.drag = noSlider
 	m.ResetSkillSelection()
 	m.CancelRelicSelection()
 	m.bindings = bindingPanel{}
@@ -112,7 +113,7 @@ func (m *Menu) Back() {
 		m.confirm = false
 	case m.options:
 		m.options = false
-		m.drag = false
+		m.drag = noSlider
 	case m.previewRelic != 0 || m.selectedRelic != 0:
 		m.CancelRelicSelection()
 	case m.skillSelection != (slotSelection{}):
@@ -154,6 +155,13 @@ func (m *Menu) Overlay(hero p.PlayerState, send func(p.Action)) {
 func (m *Menu) overlayContents(hero p.PlayerState, send func(p.Action)) {
 	w, h := int32(rl.GetScreenWidth()), int32(rl.GetScreenHeight())
 	x, y := w/2, h/2
+	if m.options && m.drag == saturationSlider {
+		// Reveal the actual dungeon during the drag, keeping the control
+		// exactly under the pointer until the button is released.
+		panel(x-242, y+saturationY-22, 484, 44, uiBronze)
+		m.displaySlider(saturationSlider, x, y+saturationY)
+		return
+	}
 	rl.DrawRectangle(0, 0, w, h, rl.Fade(ink, .88))
 	switch {
 	case m.options:
@@ -161,8 +169,14 @@ func (m *Menu) overlayContents(hero p.PlayerState, send func(p.Action)) {
 	case m.inventory:
 		width := min(960, w-40)
 		left := x - width/2
-		rl.DrawRectangle(left, y-242, width, 484, rgb(0x141c26))
+		panel(left, y-242, width, 484, uiBronze)
 		drawText(altarText("Inventory", "Инвентарь"), left+20, y-233, 28, bone)
+		shards := 0
+		if hero.Relics != nil {
+			shards = hero.Relics.Shards
+		}
+		relicIcon(shardIcon, x-70, y-217, .76)
+		centerText(fmt.Sprintf(altarText("Shards   %d", "Осколки   %d"), shards), x+10, y-227, 19, gold)
 		back := action("inventory.back", left+width-180, y-236, 168, 38, "Esc  ·  "+Text("Back"), false, true)
 		if back {
 			m.Back()
@@ -178,7 +192,7 @@ func (m *Menu) overlayContents(hero p.PlayerState, send func(p.Action)) {
 		}
 	default:
 		heading("DungeonForge", x, y-211)
-		for i, label := range []string{Text("Resume"), altarText("Inventory", "Инвентарь") + "   ·   I", Text("Settings"), Text("Leave lobby")} {
+		for i, label := range []string{Text("Resume"), altarText("Inventory", "Инвентарь") + "   ·   " + bindPrimary(config.BindInventory), Text("Settings"), Text("Leave lobby")} {
 			if i == 1 && m.InventoryBlocked {
 				reason := altarText("Inventory unavailable", "Инвентарь недоступен")
 				if hero.Dead {

@@ -139,6 +139,9 @@ func (w *World) startLich(room *dungeon.Room, e *Enemy) {
 	}
 	n = max(1, n)
 	e.MaxHP = config.LichHP * (1 + float32(n-1)*config.LichExtra)
+	if w.campaignProgression {
+		e.MaxHP = float32(config.LichHP + (n-1)*config.MazeLichPerAlly)
+	}
 	e.HP = e.MaxHP
 	l := &lichFight{boss: e, LichState: p.LichState{ID: e.ID, Phase: 1, PhaseStart: w.Tick}, party: n, healLeft: config.LichHealBudget, crystals: map[*Enemy]bool{}, servants: map[*Enemy]bool{}, wardClerics: map[*Enemy]float32{}, prisons: map[p.EntityID]lichPrison{}, controlUntil: map[*Player]uint64{}, volleys: map[uint64]map[*Player]bool{}}
 	// A co-op expedition with one survivor is still a co-op expedition.

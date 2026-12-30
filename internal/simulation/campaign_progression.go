@@ -70,7 +70,12 @@ func (w *World) campaignClear(room *d.Room) {
 		r := &hero.Resources
 		// Catch your breath, not a free reset. Only badly wounded heroes
 		// recover and even a succession of hard wins cannot top them off.
-		next := min(r.MaxHP*ceiling, r.HP+r.MaxHP*fraction)
+		portion := fraction
+		if size == 1 && hero.Class == p.Guardian && room.Role == d.RoleCombat {
+			// Countercuts already sustain the front line during long waves.
+			portion = .15
+		}
+		next := min(r.MaxHP*ceiling, r.HP+r.MaxHP*portion)
 		if next > r.HP {
 			r.HP = next
 			w.emit(p.Event{Kind: p.EventInfo, PlayerID: hero.ID, TargetID: hero.ID, RoomID: room.ID, Text: hero.Name + " recovered after a difficult battle"})

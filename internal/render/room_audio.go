@@ -178,9 +178,9 @@ type roomAudio struct {
 	mix     *roomMix
 }
 
-func (a *roomAudio) load() {
+func (a *roomAudio) load(bank roomSamples) {
 	a.volume = 1
-	a.bank = readRoomSamples()
+	a.bank = bank
 	for i := range a.streams {
 		stream := loadMonoStream()
 		if !rl.IsAudioStreamValid(stream) {

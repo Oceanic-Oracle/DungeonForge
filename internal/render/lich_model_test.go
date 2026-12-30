@@ -44,6 +44,31 @@ func TestLichModelMeshKitAndPhysicalProps(t *testing.T) {
 	}
 }
 
+func TestLichWingsOpenBehindShoulders(t *testing.T) {
+	for _, side := range []float32{-1, 1} {
+		for row := range 2 {
+			for frame := range 90 {
+				tm := float32(frame) / 30
+				var span [3]float32
+				for phase, p := range []lichGesture{{}, {ward: 1}, {ward: 1, fury: 1}} {
+					m := lichWingMatrix(p, tm, side, row)
+					for i := range 4 {
+						q := lichQuillTip(row, i)
+						tip := jointPoint(m, side*q.x, q.y, q.z)
+						if tip.Z >= -.2 || tip.X*side <= 0 {
+							t.Fatalf("feather crossed body: phase %d row %d tip %+v", phase+1, row, tip)
+						}
+						span[phase] = max(span[phase], side*tip.X)
+					}
+				}
+				if span[0] >= span[1] || span[1] >= span[2] {
+					t.Fatal("wing span did not grow between phases", span)
+				}
+			}
+		}
+	}
+}
+
 func TestLichCastPoseSocketsAndRecoverContinuity(t *testing.T) {
 	e := protocol.EnemyState{ID: 1, Kind: protocol.Lich, Position: protocol.Vec2{X: 4, Y: -2}, Aim: protocol.Vec2{X: 4, Y: -1}}
 	actions := []protocol.LichAction{protocol.LichVolley, protocol.LichCurse, protocol.LichTeleport,
@@ -140,8 +165,10 @@ func TestLichModelReview(t *testing.T) {
 		for sheet := 0; sheet < 2; sheet++ {
 			// A clear model-sheet camera, then a raised inspection
 			// angle on the actual attackable support entities.
-			r.camera = rl.Camera3D{Position: v3(0, 2.9, 10), Target: v3(0, 1.55, 0), Up: v3(0, 1, 0), Fovy: 4.65, Projection: rl.CameraOrthographic}
+			r.camera = rl.Camera3D{Position: v3(0, 2.9, 10), Target: v3(0, 1.68, 0), Up: v3(0, 1, 0), Fovy: 6.25, Projection: rl.CameraOrthographic}
+			spacing := float32(3.55)
 			if sheet == 1 {
+				spacing = 2.68
 				r.camera.Position = v3(0, 6.7, 9.0)
 				r.camera.Target.Y = .92
 				r.camera.Fovy = 4.85
@@ -156,7 +183,10 @@ func TestLichModelReview(t *testing.T) {
 			rl.DrawRectangleGradientV(0, 0, w, h, rgb(0x343e4a), rgb(0x1c2431))
 			rl.BeginMode3D(r.camera)
 			for j := 0; j < 3; j++ {
-				pos := protocol.Vec2{X: float32(j-1) * 2.68}
+				pos := protocol.Vec2{X: float32(j-1) * spacing}
+				if sheet == 0 {
+					pos.X -= .15
+				}
 				id := protocol.EntityID(j + 1)
 				e := protocol.EnemyState{ID: id, Kind: protocol.Lich, Position: pos}
 				k := protocol.LichState{ID: id, Phase: j + 1, Direction: protocol.Vec2{X: .25, Y: .968}, Start: 96, End: 120}
@@ -165,11 +195,14 @@ func TestLichModelReview(t *testing.T) {
 				if sheet == 0 {
 					k.Action = []protocol.LichAction{protocol.LichIdle, protocol.LichRaise, protocol.LichReap}[j]
 					if j == 2 {
-						k.Direction = protocol.Vec2{X: -.75, Y: .66}
+						k.Direction = protocol.Vec2{X: -.45, Y: .89}
 						e.Aim = pos.Add(k.Direction)
 					}
 					s.Lich = &k
 					drawLich(r.geometry, e, s, r.stylized)
+					fx := newLichSpellMesh(&r.kingWake, r.camera, nil, "", pos, true)
+					fx.lichPlumes(buildLichPose(e, s), float32(lichTime(s)/protocol.TickRate))
+					fx.flush()
 				} else {
 					switch j {
 					case 0:
@@ -456,8 +489,8 @@ func TestLichPhasePresentationReview(t *testing.T) {
 	r.InstallMap(0, dungeon.Standard())
 	for mode := 0; mode < 2; mode++ {
 		for sheet := 0; sheet < 2; sheet++ {
-			camera := rl.Camera3D{Position: v3(0, 4.0, 10), Target: v3(0, 1.58, 0), Up: v3(0, 1, 0), Fovy: 5.0, Projection: rl.CameraOrthographic}
-			spacing := float32(2.85)
+			camera := rl.Camera3D{Position: v3(0, 4.0, 10), Target: v3(0, 1.58, 0), Up: v3(0, 1, 0), Fovy: 6.1, Projection: rl.CameraOrthographic}
+			spacing := float32(3.42)
 			if sheet == 1 {
 				fov, dist := float32(43), float32(15)
 				if r.mode != ModeStylized {

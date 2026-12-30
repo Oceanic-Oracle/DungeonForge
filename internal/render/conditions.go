@@ -13,7 +13,7 @@ type conditionBadge struct {
 	left       float32
 	name, hint string
 	title      string // a longer tooltip title when the compact badge label differs
-	cage       bool
+	cage, buff bool
 	tint       color.RGBA
 }
 
@@ -39,6 +39,17 @@ func badges(h p.PlayerState, now float32, context ...p.Snapshot) []conditionBadg
 	add(p.Weakness, c.Until(p.Weakness), 0xffc587, "Weakness", "Ослабление", "You deal 25% less damage.", "Вы наносите на 25% меньше урона.")
 	add(p.Infection, c.Until(p.Infection), 0xb8ed86, "Infection", "Заражение", "Clear the room in time or turn into a zombie. Bites do not reset the timer.", "Зачистите зал в срок, иначе станете зомби. Укусы не продлевают срок.")
 	add(p.ControlImmunity, h.ControlImmuneUntil, 0x7edbff, "Immunity", "Иммунитет", "Blocks new control effects. Does not stop infection or weakness.", "Защищает от нового контроля. Не мешает заражению и ослаблению.")
+
+	for _, v := range []struct {
+		end    float32
+		en, ru string
+	}{
+		{h.ShieldUntil, "Shield", "Щит"}, {h.HasteUntil, "Haste", "Ускорение"}, {h.AvatarUntil, "Avatar", "Аватар"}, {h.InvulnerableUntil, "Invulnerable", "Неуязвимость"},
+	} {
+		if v.end > now {
+			list = append(list, conditionBadge{buff: true, left: v.end - now, name: altarText(v.en, v.ru), tint: rgb(0x7edbff)})
+		}
+	}
 	return list
 }
 
@@ -109,14 +120,47 @@ func cageBadgeIcon(x, y int32, c color.RGBA) {
 	rl.DrawRectangleLines(x-3, y-1, 7, 6, c)
 }
 
-func badgeRect(i int) rl.Rectangle {
-	return rl.NewRectangle(float32(rl.GetScreenWidth()-94-i%3*82), abilityPanel().Y-54-float32(i/3)*52, 78, 48)
+func effectRect(p rl.Rectangle, i int, positive bool) rl.Rectangle {
+	const width = 102
+	cols := max(1, int((p.Width/2)/106))
+	offset := float32(i % cols * 106)
+	x := p.X + offset
+	if !positive {
+		x = p.X + p.Width - width - offset
+	}
+	return rl.NewRectangle(x, p.Y-82-float32(i/cols)*52, width, 48)
+}
+
+func badgeRect(i int) rl.Rectangle { return effectRect(abilityPanel(), i, false) }
+
+func effectsTop(s p.Snapshot, h p.PlayerState) int32 {
+	top := abilityPanel().Y - 28
+	for _, box := range effectBoxes(badges(h, frameTime(s), s)) {
+		top = min(top, box.Y)
+	}
+	return int32(top)
+}
+
+func effectBoxes(list []conditionBadge) []rl.Rectangle {
+	boxes := make([]rl.Rectangle, len(list))
+	pos, neg := 0, 0
+	pnl := abilityPanel()
+	for i, b := range list {
+		if b.buff || b.kind == p.ControlImmunity {
+			boxes[i] = effectRect(pnl, pos, true)
+			pos++
+		} else {
+			boxes[i] = effectRect(pnl, neg, false)
+			neg++
+		}
+	}
+	return boxes
 }
 
 func OverConditions(h p.PlayerState, s p.Snapshot) bool {
 	now := frameTime(s)
-	for i := range badges(h, now, s) {
-		if rl.CheckCollisionPointRec(rl.GetMousePosition(), badgeRect(i)) {
+	for _, box := range effectBoxes(badges(h, now, s)) {
+		if rl.CheckCollisionPointRec(rl.GetMousePosition(), box) {
 			return true
 		}
 	}
@@ -127,27 +171,28 @@ func drawBadges(h p.PlayerState, now float32, hover bool, context ...p.Snapshot)
 	list := badges(h, now, context...)
 	top := int32(abilityPanel().Y) - 4
 	var hot *conditionBadge
+	boxes := effectBoxes(list)
 	for i, b := range list {
-		box := badgeRect(i)
+		box := boxes[i]
 		x, y := int32(box.X), int32(box.Y)
-		top = y
+		top = min(top, y)
 		tint := b.tint
 		if hover && rl.CheckCollisionPointRec(rl.GetMousePosition(), box) {
 			hot = &list[i]
 			tint = white
 		}
-		panel(x, y, 78, 48, tint)
-		if b.cage {
+		panel(x, y, 102, 48, tint)
+		if b.buff {
+			centerText("+", x+19, y+5, 22, b.tint)
+		} else if b.cage {
 			cageBadgeIcon(x+17, y+16, b.tint)
 		} else {
 			badgeIcon(b.kind, x+17, y+16, b.tint)
 		}
-		centerText(fmt.Sprintf("%.1f", max(.1, b.left)), x+51, y+7, 17, white)
-		rewardLine(b.name, x+39, y+29, 74, 14, b.tint)
+		centerText(fmt.Sprintf("%.1f", max(.1, b.left)), x+63, y+7, 17, white)
+		rewardLine(b.name, x+51, y+29, 98, 14, b.tint)
 	}
-	if hot == nil {
-		drawBuffs(h, now, top)
-	} else {
+	if hot != nil && !hot.buff {
 		drawConditionHint(*hot, top)
 	}
 }

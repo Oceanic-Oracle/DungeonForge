@@ -24,6 +24,9 @@ func interactionCandidate(s p.Snapshot, h p.PlayerState) p.ActionKind {
 	if h.Relics != nil && h.Relics.OfferToken != 0 {
 		return p.ActionClaim
 	}
+	if s.Lure != nil && h.RoomID == s.Lure.Room && h.Position.Distance(s.Lure.Position) <= config.InteractionRange {
+		return p.ActionInspect
+	}
 	if NearCurse(s, h) {
 		if h.Deal.Token != 0 {
 			return p.ActionDeal
@@ -38,6 +41,12 @@ func interactionCandidate(s p.Snapshot, h p.PlayerState) p.ActionKind {
 	if h.Awakening != nil && h.Awakening.Offer.Room != "" {
 		return p.ActionAwaken
 	}
+	if h.CanOpenCrypt {
+		return p.ActionOpenCrypt
+	}
+	if h.Portal > 0 {
+		return p.ActionPortal
+	}
 	for _, f := range s.Fountains {
 		if h.Position.Distance(f.Position) <= config.InteractionRange && !h.Used[f.ID] && f.Active {
 			return p.ActionFountain
@@ -51,21 +60,25 @@ func (r *Renderer) interactionHint(s p.Snapshot, h p.PlayerState) {
 		return
 	}
 	if kind == p.ActionFountain && h.SpringExhausted {
-		x, y := int32(rl.GetScreenWidth()/2), int32(abilityPanel().Y)-49
+		x, y := int32(rl.GetScreenWidth()/2), effectsTop(s, h)-49
 		panel(x-186, y, 372, 38, uiBronze)
 		caption(altarText("Win a battle to awaken this fountain", "Выиграйте бой, чтобы пробудить фонтан"), x, y+9, 352, 17, white)
 		return
 	}
 	a := motion.control("interaction."+string(kind), true, false, false).hover
-	hudFade(a, func() { drawInteractionHint(kind) })
+	hudFade(a, func() { drawInteractionHint(kind, effectsTop(s, h)) })
 }
 
-func drawInteractionHint(kind p.ActionKind) {
-	x, y := int32(rl.GetScreenWidth()/2), int32(abilityPanel().Y)-49
+func drawInteractionHint(kind p.ActionKind, top int32) {
+	x, y := int32(rl.GetScreenWidth()/2), top-49
 	label, accent := "Choose reward", rgb(0x7edbff)
-	if kind == p.ActionAwaken {
+	if kind == p.ActionPortal {
+		label, accent = altarText("Choose destination", "Выбрать портал"), rgb(0x9fe5ff)
+	} else if kind == p.ActionOpenCrypt {
+		label, accent = altarText("Open crypt", "Открыть крипту"), gold
+	} else if kind == p.ActionAwaken {
 		label, accent = altarText("Awaken", "Пробуждение"), gold
-	} else if kind == p.ActionClaim {
+	} else if kind == p.ActionClaim || kind == p.ActionInspect {
 		label, accent = "Open chest", gold
 	} else if kind == p.ActionDeal {
 		label, accent = "Inspect deal", rgb(0xdcacf9)
@@ -80,7 +93,12 @@ func drawInteractionHint(kind p.ActionKind) {
 	x += 119
 	y += 19
 	switch kind {
-	case p.ActionClaim:
+	case p.ActionOpenCrypt:
+		cryptKeyIcon(x, y, gold)
+	case p.ActionPortal:
+		rl.DrawCircleLines(x, y, 10, accent)
+		rl.DrawCircleLines(x, y, 6, accent)
+	case p.ActionClaim, p.ActionInspect:
 		rl.DrawRectangle(x-10, y-7, 20, 15, accent)
 		rl.DrawRectangle(x-10, y-2, 20, 2, ink)
 		rl.DrawRectangle(x-2, y-2, 4, 6, ink)

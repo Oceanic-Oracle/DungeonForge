@@ -59,6 +59,25 @@ func (w *World) warriorPackDirection(e *Enemy, p *Player) protocol.Vec2 {
 }
 
 func (w *World) advanceMelee(e *Enemy, dir protocol.Vec2, speed, dt float32) {
+	if (e.Kind == protocol.SkeletonArcher || e.Kind == protocol.SkeletonCleric) && !w.Dungeon.LineClear(e.Position, e.Aim) {
+		// Looking straight at a concealed target causes a ranged unit to
+		// alternate sides after each short step. Prefer a clear firing lane.
+		best := float32(-100)
+		choice := dir
+		for _, a := range []float32{0, .56, -.56, 1, -1, 1.42, -1.42, 1.8, -1.8} {
+			heading := combat.Rotate(dir, a)
+			at := w.Dungeon.Move(e.Position, heading.Mul(2), e.Radius)
+			delta := at.Sub(e.Position)
+			score := delta.Dot(heading) + .37*delta.Dot(dir) + .25*e.Velocity.Normalize().Dot(heading)
+			if w.Dungeon.LineClear(at, e.Aim) {
+				score += 4
+			}
+			if score > best {
+				best, choice = score, heading
+			}
+		}
+		dir = choice
+	}
 	// Look ahead before committing to a route past a cage or brazier.
 	if w.Dungeon.Move(e.Position, dir.Mul(1.15), e.Radius).Sub(e.Position).Dot(dir) < .85 {
 		best := float32(-1)

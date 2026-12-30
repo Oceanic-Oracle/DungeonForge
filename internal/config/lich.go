@@ -7,6 +7,7 @@ import "dungeonforge/internal/protocol"
 const (
 	LichHP                    = 1400
 	LichExtra                 = .65
+	MazeLichPerAlly           = 1300
 	LichSecond                = .66
 	LichThird                 = .40
 	LichRadius                = .66

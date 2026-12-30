@@ -20,6 +20,27 @@ func prepareBossTestArena(t *testing.T, w *simulation.World, arena *dungeon.Room
 		collectKeyForIsolatedLich(t, w)
 	}
 	markBossApproachFixture(t, w, arena)
+	if arena.Role == dungeon.RoleFinal && !w.Dungeon.CampaignBossReady(arena) {
+		for _, edge := range w.Dungeon.Neighbors(arena.ID) {
+			g := w.Dungeon.Doors[edge.Exit]
+			if g == nil || !g.KeySealed() {
+				continue
+			}
+			for _, h := range w.Players {
+				if h.Dead {
+					continue
+				}
+				pos, seq := h.Position, h.LastActionSequence
+				h.Position = g.Position.Sub(g.Inward.Mul(1.3))
+				err := w.ApplyAction(h.ID, p.Action{Kind: p.ActionOpenCrypt, Sequence: seq + 1})
+				h.Position, h.LastActionSequence = pos, seq
+				if err != nil {
+					t.Fatal(err)
+				}
+				break
+			}
+		}
+	}
 	if !w.Dungeon.CampaignBossReady(arena) {
 		t.Fatal("boss approach fixture did not satisfy campaign seal", arena.ID)
 	}

@@ -170,11 +170,21 @@ func TestCryptKeyRealDropSharedPickupAndGate47d(t *testing.T) {
 	ally.RoomID = key.RoomID
 	w.Step(config.FixedDelta)
 	after := w.Snapshot()
-	if after.CryptKey == nil || !after.CryptKey.Collected || after.CryptKey.CollectTick != w.Tick || before.CryptKey.Collected || f.gate.KeySealed() || !f.gate.Blocked() {
+	if after.CryptKey == nil || !after.CryptKey.Collected || after.CryptKey.CollectTick != w.Tick || before.CryptKey.Collected || !f.gate.KeySealed() || !f.gate.Blocked() {
 		t.Fatal("shared pickup lost independent approach seal", after.CryptKey, before.CryptKey)
 	}
 	f.approach.Visited = true
 	w.Dungeon.SetCampaignBossLocks()
+	open := func() error {
+		return w.ApplyAction(ally.ID, p.Action{Kind: p.ActionOpenCrypt, Sequence: ally.LastActionSequence + 1})
+	}
+	if !f.gate.Blocked() || open() == nil {
+		t.Fatal("remote gate opening")
+	}
+	ally.Position = f.gate.Position.Sub(f.gate.Inward.Mul(1.35))
+	if !w.canOpenCrypt(ally) || open() != nil || open() == nil {
+		t.Fatal("manual crypt interaction")
+	}
 	if f.gate.Blocked() || w.awakeningFor(ally) != nil || f.altar.Visited {
 		t.Fatal("key did not independently release Lich, or forced altar choice")
 	}

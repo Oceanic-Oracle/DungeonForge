@@ -52,6 +52,7 @@ const (
 )
 
 func (m *Menu) ResetRewardHistory() {
+	m.showLedger = false
 	m.historyPage = 0
 	m.upgrades = false
 	m.showRelics = false
@@ -84,13 +85,23 @@ func historyHover(first, end int, x, y, width int32, mouse rl.Vector2) int {
 
 func (m *Menu) drawSkillPanel(p protocol.PlayerState, x, y, width int32, send func(protocol.Action)) {
 	cx := x + width/2
-	if action("inventory.hero", x+10, y+6, (width-24)/2, 36, altarText("Hero & skills", "Герой и навыки"), !m.showRelics, true) {
-		m.showRelics = false
+	tab := (width - 32) / 3
+	if action("inventory.hero", x+10, y+6, tab, 36, altarText("Hero & skills", "Герой и навыки"), !m.showRelics && !m.showLedger, true) {
+		m.showRelics, m.showLedger = false, false
 		m.CancelRelicSelection()
 	}
-	if action("inventory.relics", cx+2, y+6, (width-24)/2, 36, Text("Relics"), m.showRelics, true) {
-		m.showRelics = true
+	if action("inventory.relics", x+16+tab, y+6, tab, 36, Text("Relics"), m.showRelics, true) {
+		m.showRelics, m.showLedger = true, false
 		m.ResetSkillSelection()
+	}
+	if action("inventory.ledger", x+22+2*tab, y+6, tab, 36, altarText("Relic history", "История реликвий"), m.showLedger, true) {
+		m.showLedger, m.showRelics = true, false
+		m.CancelRelicSelection()
+		m.ResetSkillSelection()
+	}
+	if m.showLedger {
+		m.relicLedger(p.Relics, x, y, width)
+		return
 	}
 	if m.showRelics {
 		m.drawRelics(p, x, y, width, send)

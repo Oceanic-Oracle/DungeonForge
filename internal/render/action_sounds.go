@@ -79,9 +79,32 @@ func (a *actionSounds) observe(s p.Snapshot, emit func(actionCue)) {
 		}
 	}
 	for _, e := range s.Enemies {
+		if !e.Dead && a.fresh(e.PhaseTick, s.Tick) {
+			switch e.State {
+			case p.LifeDrain, p.RaiseDead:
+				emit(actionCue{threadPulseCue, e.Position, .39})
+			case p.SickleCast:
+				emit(actionCue{scrapeCue, e.Position, .42})
+			case p.SickleCast + "_end":
+				emit(actionCue{"swing", e.Position, .51})
+			case p.MimicLeap:
+				emit(actionCue{hostileCue, e.Position, .4})
+			case p.CorpseBlast:
+				emit(actionCue{hostileCue, e.SwarmPoint, .44})
+			case p.CorpseBlast + "_end":
+				emit(actionCue{stoneImpactCue, e.SwarmPoint, .62})
+			case p.MimicBite, p.MimicSwallow:
+				emit(actionCue{crushCue, e.Position, .48})
+			case p.MimicPull:
+				emit(actionCue{scrapeCue, e.Position, .28})
+			}
+		}
 		if impact := weaponImpact(e); !e.Dead && impact > 3 && impact-3 > a.tick && impact-3 <= s.Tick && s.Tick <= impact {
 			emit(actionCue{"swing", e.Position, .26})
 		}
+	}
+	if s.Lure != nil && a.tick/(6*p.TickRate) != s.Tick/(6*p.TickRate) {
+		emit(actionCue{scrapeCue, s.Lure.Position, .115})
 	}
 	for _, shot := range s.Projectiles {
 		if !shot.Hostile {
@@ -210,6 +233,10 @@ func weaponImpact(e p.EnemyState) uint64 {
 	case p.Spearman:
 		if wind, active := config.SpearTiming(e.State); active > 0 {
 			return e.PhaseTick + uint64(wind)
+		}
+	case p.Mimic:
+		if e.State == p.MimicBite || e.State == p.MimicLeap {
+			return e.ImpactTick
 		}
 	case p.Ghoul, p.Zombie:
 		if e.State == "claw" || e.State == "claw_return" || e.State == "maul" || e.State == "leap" {

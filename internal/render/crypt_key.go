@@ -233,7 +233,7 @@ func (r *Renderer) drawCryptKeyHUD(s p.Snapshot, hero p.PlayerState) {
 	if twoLines {
 		height = 48
 	}
-	x, y := w/2, int32(abilityPanel().Y)-height-13
+	x, y := w/2, effectsTop(s, hero)-height-13
 	if r.Interaction(s, hero) != "" {
 		y -= 42
 	}

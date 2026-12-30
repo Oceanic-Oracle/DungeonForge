@@ -50,6 +50,15 @@ func (w *World) ApplyAction(id protocol.EntityID, action protocol.Action) error 
 		return err
 	}
 	switch action.Kind {
+	case protocol.ActionOpenCrypt:
+		if !w.canOpenCrypt(p) {
+			return fmt.Errorf("crypt gate unavailable")
+		}
+		w.Dungeon.UnlockCrypt()
+	case protocol.ActionPortal:
+		err = w.usePortal(p, action.Choice)
+	case protocol.ActionInspect:
+		err = w.awakenMimic(p, false)
 	case protocol.ActionAwaken:
 		err = w.awaken(p, action.Awakening)
 	case protocol.ActionClaim:
@@ -95,6 +104,9 @@ func (w *World) attack(p *Player) error {
 		return fmt.Errorf("basic attack is on cooldown")
 	}
 	definition := config.Classes[p.Class]
+	if w.campaignProgression && w.expeditionSize() == 1 {
+		definition = config.SoloClass(p.Class)
+	}
 	direction := p.Aim.Normalize()
 	if p.Class == protocol.Guardian && p.Input.Sequence > 0 && p.InputAge <= config.InputTimeout && p.Input.Aim != (protocol.Vec2{}) {
 		direction = p.Input.Aim.Normalize()
@@ -126,6 +138,10 @@ func (w *World) attack(p *Player) error {
 	p.AttackStateLeft = p.AttackDuration
 	p.AttackDamage = damage
 	p.AttackAim = direction
+	p.credit(protocol.BasicAttack, protocol.SkillStats{Casts: 1})
+	if w.lure != nil && w.lure.Room == p.RoomID {
+		_ = w.awakenMimic(p, true)
+	}
 	return nil
 }
 
@@ -169,11 +185,16 @@ func (w *World) dash(p *Player) error {
 	p.Resources.Mana -= mana
 	// A blocked or heavily deflected escape does not earn the refund.
 	if threat != nil && p.Position.Sub(path[0]).Dot(direction) > config.DashDistance && p.Position.Distance(threat.Position) > path[0].Distance(threat.Position) {
-		p.Resources.Mana = min(p.Resources.MaxMana, p.Resources.Mana+config.RangerWithdrawRefund)
+		refund := config.RangerWithdrawRefund
+		if w.campaignProgression && w.expeditionSize() == 1 && w.wave.Phase == protocol.WaveActive {
+			refund = config.SoloHordeWithdrawRefund
+		}
+		p.Resources.Mana = min(p.Resources.MaxMana, p.Resources.Mana+refund)
 	}
 	if w.participants[p] && p.bonus(protocol.WindSpurs) > 0 {
 		p.spursUntil = w.Time + config.SpursDuration
 	}
+	p.credit(protocol.Dash, protocol.SkillStats{Casts: 1})
 	p.DashCooldown = cd * (1 - p.bonus(protocol.Sundial))
 	p.InvulnerableUntil = w.Time + config.DashInvulnerability
 	return nil
@@ -251,6 +272,7 @@ func (w *World) cast(p *Player, a protocol.Action) error {
 	p.Resources.Mana -= ability.Mana
 	p.Resources.Ordinary -= ability.Ordinary
 	p.Resources.Heavy -= ability.Heavy
+	p.credit(skill, protocol.SkillStats{Casts: 1})
 	p.Cooldowns[skill] = ability.Cooldown
 	w.applySkillStats(p, skill, dir, point, ability)
 	return nil

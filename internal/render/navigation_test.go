@@ -49,8 +49,28 @@ func TestInventoryReturnAndPriority(t *testing.T) {
 		}
 	}
 }
+func TestDisplaySlider(t *testing.T) {
+	for offset, want := range map[int32]int{-10: 50, 0: 50, sliderWidth / 2: 100, 3 * sliderWidth / 4: 125, sliderWidth + 1: 150} {
+		if value := sliderValue(offset, config.MinSaturation, config.MaxSaturation); value != want {
+			t.Errorf("offset %d: %d, want %d", offset, value, want)
+		}
+	}
+	// All integer FPS limits must still be reachable with the mouse.
+	previous := 30
+	for offset := int32(0); offset <= sliderWidth; offset++ {
+		next := sliderValue(offset, 30, 240)
+		if next < previous || next > previous+1 {
+			t.Fatalf("offset %d: %d -> %d", offset, previous, next)
+		}
+		previous = next
+	}
+	if previous != 240 {
+		t.Fatal(previous)
+	}
+}
+
 func TestMenuSettingsReturn(t *testing.T) {
-	m := Menu{options: true, Settings: config.DefaultClientSettings(), showRelics: true, historyPage: 2, drag: true}
+	m := Menu{options: true, Settings: config.DefaultClientSettings(), showRelics: true, historyPage: 2, drag: fpsSlider}
 	m.Settings.Language = "en"
 	m.Settings.Renderer = "voxel"
 	m.Settings.Fullscreen = false
@@ -60,7 +80,7 @@ func TestMenuSettingsReturn(t *testing.T) {
 		t.Fatal("settings lost focus")
 	}
 	m.Back()
-	if m.Resume || m.options || m.drag || !m.showRelics || m.historyPage != 2 {
+	if m.Resume || m.options || m.drag != noSlider || !m.showRelics || m.historyPage != 2 {
 		t.Fatal("navigation changed")
 	}
 	path := filepath.Join(t.TempDir(), "client.json")

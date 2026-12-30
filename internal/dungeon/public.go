@@ -34,10 +34,12 @@ type PublicMap struct {
 	Props       []Prop
 }
 type PublicRoom struct {
+	Portal int `json:",omitempty"`
 	ID     protocol.RoomID
 	Name   string
 	Role   RoomRole
 	Bounds Rect
+	Region Region `json:",omitempty"`
 }
 type PublicDoor struct {
 	ID       string
@@ -56,7 +58,7 @@ func (d *Dungeon) Public() PublicMap {
 		if d.maze && (role == RoleFinal || role == RoleMiniboss) {
 			role = RoleCombat
 		}
-		m.Rooms = append(m.Rooms, PublicRoom{r.ID, r.Name, role, r.Bounds})
+		m.Rooms = append(m.Rooms, PublicRoom{ID: r.ID, Name: r.Name, Role: role, Bounds: r.Bounds, Region: r.Region, Portal: r.Portal})
 	}
 	for i, e := range d.Transitions {
 		m.Corridors = append(m.Corridors, d.Corridors[e.Corridor])
@@ -109,11 +111,18 @@ func (m PublicMap) Install() (*Dungeon, error) {
 		return point(b.Min) && point(b.Max) && v.X >= 2 && v.X <= 64 && v.Y >= 2 && v.Y <= 64
 	}
 	d := &Dungeon{Start: m.Start, Doors: make(map[string]*Door), Props: slices.Clone(m.Props), Transitions: slices.Clone(m.Transitions), Corridors: slices.Clone(m.Corridors)}
+	var portals [4]bool
 	for _, r := range m.Rooms {
-		if !valid(string(r.ID)) || len(r.Name) > 256 || !utf8.ValidString(r.Name) || !bounds(r.Bounds) {
+		if r.Portal != 0 {
+			if r.Portal < 1 || r.Portal > 3 || portals[r.Portal] || r.Role != RoleRest {
+				return nil, fmt.Errorf("invalid portal in %q", r.ID)
+			}
+			portals[r.Portal] = true
+		}
+		if r.Region > Chapel || !valid(string(r.ID)) || len(r.Name) > 256 || !utf8.ValidString(r.Name) || !bounds(r.Bounds) {
 			return nil, fmt.Errorf("invalid room %q", r.ID)
 		}
-		room := &Room{ID: r.ID, Name: r.Name, Role: r.Role, Bounds: r.Bounds}
+		room := &Room{ID: r.ID, Name: r.Name, Role: r.Role, Bounds: r.Bounds, Region: r.Region, Portal: r.Portal}
 		for _, e := range m.Transitions {
 			if e.To == r.ID && e.Entry != "" {
 				room.DoorIDs = append(room.DoorIDs, e.Entry)

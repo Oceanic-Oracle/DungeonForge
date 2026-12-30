@@ -41,7 +41,7 @@ func TestMazeVariety(t *testing.T) {
 		before := patrolLayout(seed, g.Attempt, seed)
 		count := [3]int{}
 		for i, r := range g.Layout.Rooms {
-			if i < 6 || r.Role != RoleCombat || len(r.Waves) != 0 {
+			if i < 6 || r.Role != RoleCombat {
 				continue
 			}
 			total++
@@ -71,14 +71,21 @@ func TestMazeVariety(t *testing.T) {
 				return slices.ContainsFunc(spawns, func(s Spawn) bool { return s.Kind == k })
 			}
 			for j, k := range []p.EnemyKind{p.Spirit, p.Ghoul, spear} {
+				// Count a room at most once per specialist, even if several
+				// waves in that room field the same kind.
+				present := func(size int) bool {
+					return has(r.PartySpawns(size), k) || slices.ContainsFunc(r.Waves, func(w Wave) bool {
+						return slices.Contains(w.ForParty(size), k)
+					})
+				}
 				if has(before.Rooms[i].Spawns, k) {
 					old[j]++
 				}
-				if has(r.Spawns, k) {
+				if present(1) {
 					count[j]++
 				}
 				for n := 1; n <= 3; n++ {
-					if has(r.PartySpawns(n), k) {
+					if present(n) {
 						current[n-1][j]++
 					}
 				}

@@ -18,25 +18,28 @@ type Geometry interface {
 	Draw(shape Shape, position, scale rl.Vector3, yaw float32, tint color.RGBA)
 }
 type PrimitiveGeometry struct {
-	walks                map[protocol.EntityID]*groundWalk
-	ghoul, spirit, spear [2][]rl.Mesh
-	spearStances         map[protocol.EntityID]spearPose
-	spearActions         map[protocol.EntityID]spearAction
-	spearGaits           map[protocol.EntityID]spearGait
-	cursedBasin          [2]rl.Mesh
-	outline              *wardOutline
-	king                 [2][kingParts]rl.Mesh
-	lich                 [2][lichParts]rl.Mesh
-	lichAnchor           [2][2]rl.Mesh
-	swarm                [2]swarmKit
-	poses                map[protocol.EntityID]swarmPose
-	meshes               map[Shape]rl.Mesh
-	material             rl.Material
-	shader               rl.Shader
-	water                rl.Shader
-	mask                 roomMask
-	waterTime            int32
-	skullGlow            int32
+	tides                                      tideShader
+	dark                                       map[protocol.EntityID]darkMotion
+	walks                                      map[protocol.EntityID]*groundWalk
+	ghoul, spirit, spear, necromancer, regions [2][]rl.Mesh
+	mimic                                      [2][]rl.Mesh
+	spearStances                               map[protocol.EntityID]spearPose
+	spearActions                               map[protocol.EntityID]spearAction
+	spearGaits                                 map[protocol.EntityID]spearGait
+	cursedBasin                                [2]rl.Mesh
+	outline                                    *wardOutline
+	king                                       [2][kingParts]rl.Mesh
+	lich                                       [2][lichParts]rl.Mesh
+	lichAnchor                                 [2][2]rl.Mesh
+	swarm                                      [2]swarmKit
+	poses                                      map[protocol.EntityID]swarmPose
+	meshes                                     map[Shape]rl.Mesh
+	material                                   rl.Material
+	shader                                     rl.Shader
+	water                                      rl.Shader
+	mask                                       roomMask
+	waterTime                                  int32
+	skullGlow                                  int32
 }
 
 func NewPrimitiveGeometry() *PrimitiveGeometry {
@@ -78,7 +81,10 @@ func unloadMaterialPreservingShader(material rl.Material) {
 }
 
 func (g *PrimitiveGeometry) Close() {
-	for _, modes := range [][2][]rl.Mesh{g.ghoul, g.spirit, g.spear} {
+	if g.tides.shader.ID != 0 {
+		rl.UnloadShader(g.tides.shader)
+	}
+	for _, modes := range [][2][]rl.Mesh{g.ghoul, g.spirit, g.spear, g.necromancer, g.regions, g.mimic} {
 		for _, parts := range modes {
 			for _, m := range parts {
 				releaseSculpture(m)
@@ -146,7 +152,14 @@ void main(){fragWorldPosition=vec3(matModel*vec4(vertexPosition,1.0));fragNormal
 const roomDarknessGLSL = `
 uniform float thresholdCount;
 uniform vec4 thresholds[4];
+uniform float saturationOffset;
 vec3 roomLight(vec3 rgb) {
+    // Boost stone, fabric and torchlight while easing off on vivid emissives.
+    // Grade before the distance fade so its outer edge still matches the sky.
+    float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+    float chroma = max(max(rgb.r, rgb.g), rgb.b) - min(min(rgb.r, rgb.g), rgb.b);
+    float amount = saturationOffset - max(saturationOffset, 0.0) * smoothstep(0.4, 1.0, chroma);
+    rgb += amount * (rgb - vec3(luma));
     if (thresholdCount == 0.0) return rgb;
     float distanceIn = 2.6;
     for (int i=0; i<int(thresholdCount); i++) {
@@ -168,8 +181,8 @@ uniform float skullGlow;
 uniform vec3 thunderLight[3];
 out vec4 finalColor;
 in vec3 fragWorldPosition;
-` + roomDarknessGLSL + stainGLSL + localLightGLSL + `
-void main(){float diffuse=max(dot(normalize(fragNormal),normalize(-lightDirection)),0.0);float light=0.42+0.58*diffuse;vec3 base=stained(colDiffuse.rgb*fragColor.rgb);
+` + roomDarknessGLSL + masonryGLSL + stainGLSL + localLightGLSL + `
+void main(){float diffuse=max(dot(normalize(fragNormal),normalize(-lightDirection)),0.0);float light=0.42+0.58*diffuse;vec3 base=stained(regionalStone(colDiffuse.rgb*fragColor.rgb,fragNormal));
 float flash=0.;
 for(int i=0;i<3;i++){
  vec3 bolt=thunderLight[i];

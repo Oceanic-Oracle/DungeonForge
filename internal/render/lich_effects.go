@@ -605,6 +605,7 @@ func (r *Renderer) drawLichEffects(s p.Snapshot) {
 		}
 	}
 	if alive {
+		g.lichPlumes(buildLichPose(boss, s), float32(now/p.TickRate))
 		r.drawLichCollapseStone(&g, s, now)
 		for _, z := range s.Lich.Zones {
 			g.zone(z, now, s.Lich.PrisonLock)

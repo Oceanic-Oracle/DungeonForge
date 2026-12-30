@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	p "dungeonforge/internal/protocol"
 )
@@ -157,7 +158,12 @@ func LoadProgression(dir string) (Progression, error) {
 // Persist an accepted completion atomically. Distinct filenames remove the
 // need for a cross-process read/modify/write lock or background goroutine.
 // Repeated events/snapshots and reconnects are idempotent.
+var completionMu sync.Mutex
+
 func RecordCompletion(dir string, c Completion) (Progression, error) {
+	// Keep concurrent marker readers out of another writer's rename window on Windows.
+	completionMu.Lock()
+	defer completionMu.Unlock()
 	if dir == "" || !validCompletion(c) {
 		return Progression{}, errors.New("invalid class completion")
 	}

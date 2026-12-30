@@ -95,15 +95,40 @@ func (i *Interpolator) Sample(localID protocol.EntityID, now time.Time) protocol
 	result.Projectiles = interpolateProjectiles(i.previous.Projectiles, i.latest.Projectiles, alpha, i.previous.Players, i.previous.Enemies)
 	sampleLichBolts(i.previous, i.latest, &result)
 	sampleShoutAreas(i.previous, &result)
+	anchorBells(&result)
 	return result
 }
 func lerp(a, b protocol.Vec2, t float32) protocol.Vec2 { return a.Add(b.Sub(a).Mul(t)) }
+func anchorBells(s *protocol.Snapshot) {
+	copied := false
+	for i, a := range s.Areas {
+		if a.Skill != protocol.QuarryBell || a.StrongFinal || a.TargetID == 0 {
+			continue
+		}
+		for _, e := range s.Enemies {
+			if e.ID != a.TargetID || e.Dead {
+				continue
+			}
+			if !copied {
+				s.Areas = append([]protocol.Area(nil), s.Areas...)
+				copied = true
+			}
+			s.Areas[i].Center = e.Position
+			break
+		}
+	}
+}
+
 func interpolateEnemies(old, current []protocol.EnemyState, alpha float32, start, end uint64) []protocol.EnemyState {
 	result := append([]protocol.EnemyState(nil), current...)
 	for index := range result {
 		for _, before := range old {
 			if before.ID == result[index].ID {
 				e := &result[index]
+				if (e.Kind == protocol.Mimic || e.Kind == protocol.Necromancer) && before.Kind == e.Kind && end > start && !before.Dead {
+					sampleDarkCast(before, e, alpha, start, end)
+					break
+				}
 				if e.Kind == protocol.Spearman && before.Kind == e.Kind && end > start && !before.Dead {
 					sampleSpearman(before, e, alpha, start, end)
 					break
@@ -144,6 +169,26 @@ func interpolateEnemies(old, current []protocol.EnemyState, alpha float32, start
 		}
 	}
 	return result
+}
+
+// Sample jaws, channel targets and airborne motion on the same clock as
+// the heroes. Keep a locked strike point fixed until its actual impact.
+func sampleDarkCast(old protocol.EnemyState, e *protocol.EnemyState, a float32, start, end uint64) {
+	now := float64(start) + float64(a)*float64(end-start)
+	t := a
+	if old.State == protocol.MimicLeap && old.ImpactTick >= config.MimicAirTicks {
+		from, to := max(start, old.ImpactTick-config.MimicAirTicks), min(end, old.ImpactTick)
+		if to > from {
+			t = float32(max(0, min(1, (now-float64(from))/float64(to-from))))
+		}
+	}
+	e.Position = lerp(old.Position, e.Position, t)
+	e.Velocity = lerp(old.Velocity, e.Velocity, a)
+	if e.State != old.State && now < float64(e.PhaseTick) && !e.Dead {
+		e.State, e.PhaseTick, e.ImpactTick, e.SwarmPoint, e.Aim = old.State, old.PhaseTick, old.ImpactTick, old.SwarmPoint, old.Aim
+	} else if e.State == old.State && (e.ImpactTick == 0 || e.State == protocol.LifeDrain || e.State == protocol.MimicReel) {
+		e.Aim = lerp(old.Aim, e.Aim, a)
+	}
 }
 
 // A snapshot can span a claw impact or the last tick of a leap. Sample
@@ -247,7 +292,9 @@ func interpolatePlayers(old, current []protocol.PlayerState, alpha float32) []pr
 		p := &result[i]
 		for _, before := range old {
 			if before.ID == p.ID {
-				p.Position = lerp(before.Position, p.Position, alpha)
+				if before.Position.Distance(p.Position) < 18 {
+					p.Position = lerp(before.Position, p.Position, alpha)
+				}
 				p.Velocity = lerp(before.Velocity, p.Velocity, alpha)
 				p.Aim = lerp(before.Aim, p.Aim, alpha).Normalize()
 				break

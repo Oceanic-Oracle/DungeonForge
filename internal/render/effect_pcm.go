@@ -47,6 +47,14 @@ const (
 // These are the same embedded recordings used by the Guardian. Pitch,
 // attack, resonances and reflections are baked once when audio is enabled.
 func effectPCM(id cueID, bank roomSamples) []float32 {
+	switch id {
+	case lichWindCue:
+		id = cueID(p.Wave)
+	case lichChargeCue:
+		id = cueID(p.SeraphDescent)
+	case lichBurstCue:
+		id = seraphImpactCue
+	}
 	if id == kingRoarCue {
 		return kingRoarPCM(bank)
 	}

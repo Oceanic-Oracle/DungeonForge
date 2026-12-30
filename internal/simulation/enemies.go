@@ -9,6 +9,17 @@ import (
 	"sort"
 )
 
+func (e *Enemy) groundStep() bool {
+	if e.AttackPending || e.ImpactTick != 0 || e.State == "leap" || e.State == "pounce" || e.State == "dive" {
+		return false
+	}
+	if e.Kind == protocol.Spearman {
+		_, strike := config.SpearTiming(e.State)
+		return strike == 0
+	}
+	return true
+}
+
 func (w *World) updateEnemies(dt float32) {
 	// Stable priority for simultaneous swarm attack requests.
 	enemies := make([]*Enemy, 0, len(w.Enemies))
@@ -63,7 +74,12 @@ func (w *World) updateEnemies(dt float32) {
 			continue
 		}
 		old := e.Position
+		stepping := e.groundStep()
 		switch e.Kind {
+		case protocol.Necromancer:
+			w.updateNecromancer(e, target, dt)
+		case protocol.Mimic:
+			w.updateMimic(e, target, dt)
 		case protocol.Spirit:
 			w.updateSpirit(e, target, dt)
 		case protocol.Ghoul, protocol.Zombie:
@@ -79,6 +95,21 @@ func (w *World) updateEnemies(dt float32) {
 		case protocol.SkeletonWarrior:
 			w.updateWarrior(e, target, dt)
 		}
+		// Floor penalties apply to ordinary steps only. Do not prolong windups,
+		// shorten leaps or change the displacement of crowd control.
+		if stepping && e.Position != old && room.ID != w.curse.Room && e.groundStep() {
+			multiplier := float32(1)
+			switch room.GroundAt(old) {
+			case dungeon.Catacombs:
+				multiplier = .60
+			case dungeon.Cistern:
+				multiplier = .70
+			}
+			if multiplier < 1 {
+				e.Position = old.Add(e.Position.Sub(old).Mul(multiplier))
+				e.Velocity = e.Velocity.Mul(multiplier)
+			}
+		}
 		if e.RootUntil > w.Time {
 			e.Position = old
 			e.Velocity = protocol.Vec2{}
@@ -92,7 +123,7 @@ func (w *World) selectTarget(e *Enemy) *Player {
 	// An active Morgrave encounter owns one arena. Apply that bound at
 	// every selection path, including a cached target, taunt, and decoys.
 	eligible := func(h *Player) bool {
-		return h != nil && !h.Dead && ((e.Kind != protocol.Morgrave && e.Kind != protocol.Lich && !w.lichOwns(e)) || h.RoomID == e.RoomID)
+		return h != nil && !h.Dead && ((e.Kind != protocol.Morgrave && e.Kind != protocol.Lich && e.Kind != protocol.Mimic && e.Kind != protocol.Necromancer && !w.lichOwns(e)) || h.RoomID == e.RoomID)
 	}
 	if e.TauntUntil > w.Time {
 		if p := w.Players[e.Taunter]; eligible(p) {

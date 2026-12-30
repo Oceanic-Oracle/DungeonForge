@@ -58,7 +58,9 @@ func TestMazeEncounterAudit(t *testing.T) {
 				if w >= 2 && a > 0 {
 					packs++
 				}
-				if w+a+c > 0 && (w < 2 || a == 0 || danger.Band != d.High) {
+				// Patrols can be a single warrior or archer. Priests still
+				// require an escort, and two warriors plus an archer are High.
+				if c > 0 && len(r.Spawns) == 1 || w >= 2 && a > 0 && danger.Band != d.High {
 					bad++
 				}
 			}
@@ -77,7 +79,7 @@ func TestMazeEncounterAudit(t *testing.T) {
 		if bought {
 			canBuy++
 		}
-		if bad != 0 || single != 0 || hordes != int(seed) || packs != bands[d.High] {
+		if bad != 0 || hordes != config.MazeHordes*int(seed) || packs > bands[d.High] {
 			t.Fatal(seed, bad, single, hordes, packs)
 		}
 		shards += bag.Shards

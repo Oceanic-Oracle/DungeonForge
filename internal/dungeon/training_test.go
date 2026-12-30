@@ -36,7 +36,7 @@ func TestTrainingLayout(t *testing.T) {
 			}
 		}
 	}
-	if fights != 17 || d.Room("lich").Role != RoleFinal || d.Neighbors("lich")[0].To != "spring1" {
+	if fights != 18 || d.Room("lich").Role != RoleFinal || d.Neighbors("lich")[0].To != "spring1" {
 		t.Fatal(fights)
 	}
 }

@@ -54,6 +54,7 @@ func relicResult(d p.RelicDrop) string {
 }
 
 func (m *Menu) CancelRelicSelection() {
+	m.relicDrag = 0
 	m.selectedRelic, m.previewRelic, m.relicSlot, m.dismantlingRelic = 0, 0, 0, false
 }
 
@@ -134,124 +135,139 @@ func (m *Menu) drawRelics(hero p.PlayerState, x, y, width int32, send func(p.Act
 	if m.focusRelic == 0 && len(spares) > 0 {
 		m.focusRelic = spares[0]
 	}
-	left := width * 54 / 100
-	cx := x + left/2
-	rewardLine(Text("Equipped"), cx, y+48, left-24, 16, gold)
+	left := width * 52 / 100
+	available := !m.RunEnded && !hero.Dead && !r.Locked && !m.relicPending
+	if !available || motion.unfocused {
+		m.relicDrag = 0
+	}
+	if rl.IsMouseButtonPressed(rl.MouseButtonRight) {
+		m.CancelRelicSelection()
+	}
 	swapping := m.selectedRelic != 0
 	fromSlot := swapping && slices.Contains(r.Slots[:], m.selectedRelic)
+	dragSlot := slices.Contains(r.Slots[:], m.relicDrag)
+	short := func(k p.Relic) string {
+		if k == 0 {
+			return Text("Empty")
+		}
+		if k == chainsIcon {
+			return altarText("Chains", "Цепи")
+		}
+		return altarText([...]string{"", "Feather", "Cloak", "Sundial", "Fang", "Seal", "Vessel", "Spurs", "Tip"}[k], [...]string{"", "Перо", "Плащ", "Часы", "Клык", "Печать", "Сосуд", "Шпоры", "Наконечник"}[k])
+	}
 	card := func(k p.Relic, slot int, bx, by, w, h int32) {
-		target := swapping && k != chainsIcon && (slot > 0) != fromSlot
-		enabled := !m.relicPending && (target || !swapping && k != 0)
-		id := fmt.Sprint("relic.", slot, ".", k)
-		lift := motion.lift(id)
-		by -= lift
-		h += lift
-		hot := enabled && over(bx, by, w, h)
-		style := buttonStyle(id, hot, false)
-		active := k != 0 && k == m.focusRelic || slot > 0 && slot == m.relicSlot
+		target := k != chainsIcon && (swapping && (slot > 0) != fromSlot || m.relicDrag != 0 && (slot > 0) != dragSlot)
+		hot := over(bx, by, w, h) && !m.relicPending && (target || !swapping && k != 0)
+		active := k != 0 && k == m.focusRelic || m.relicSlot > 0 && slot == m.relicSlot
+		style := buttonStyle(fmt.Sprint("relic.", slot, ".", k), hot, active)
 		edge := uiBronze
 		if target {
-			edge = rgb(0x82c9bf)
+			edge = rgb(0x74d9cb)
 		}
-		edge = uiMix(edge, gold, style.hover)
-		if active {
+		if active || hot {
 			edge = gold
 		}
 		panel(bx, by, w, h, edge)
-		style.gleam(bx, by, w, h)
 		if active {
-			rl.DrawRectangle(bx+2, by+2, w-4, h-4, rl.Fade(gold, .14))
+			rl.DrawRectangle(bx+1, by+1, w-2, h-2, rl.Fade(gold, .11))
+			rl.DrawRectangle(bx, by+h-3, w, 3, gold)
 		}
-		if hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft) {
-			m.pickRelic(r, k, slot)
-		}
+		style.gleam(bx, by, w, h)
 		if slot > 0 {
-			centerText(fmt.Sprint(slot), bx+12, by+4, 15, mist)
-		}
-		name := Text("Empty")
-		if k == chainsIcon {
-			name = altarText("Chains", "Цепи")
-		} else if k != 0 {
-			name = altarText([...]string{"", "Feather", "Cloak", "Sundial", "Fang", "Seal", "Vessel", "Spurs", "Tip"}[k], [...]string{"", "Перо", "Плащ", "Часы", "Клык", "Печать", "Сосуд", "Шпоры", "Наконечник"}[k])
-			centerText(relicRank(r.Best[k]), bx+w-15, by+4, 14, gold)
+			drawText(fmt.Sprint(slot), bx+7, by+5, 16, mist)
 		}
 		if k != 0 {
-			relicIcon(k, bx+w/2, by+h/2-5, float32(h-36)/44)
+			relicIcon(k, bx+w/2, by+h/2-7, float32(h-41)/44)
+			if k != chainsIcon {
+				rank := relicRank(r.Best[k])
+				drawText(rank, bx+w-7-textWidth(rank, 15), by+5, 15, gold)
+			}
+		} else {
+			centerText("+", bx+w/2, by+13, 29, uiBronze)
 		}
-		rewardLine(name, bx+w/2, by+h-21, w-6, 15, white)
+		caption(short(k), bx+w/2, by+h-24, w-6, 17, white)
+		if hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft) {
+			if available && !swapping && k != 0 && k != chainsIcon {
+				m.relicDrag = k
+			}
+			m.pickRelic(r, k, slot)
+		}
+		if hot && target && available && m.relicDrag != 0 && rl.IsMouseButtonReleased(rl.MouseButtonLeft) {
+			m.focusRelic = m.relicDrag
+			m.startSwap(r)
+			m.pickRelic(r, k, slot)
+		}
 	}
-	step := (left - 16) / 4
+	count := int32(3)
+	if hero.Deal.Chains {
+		count++
+	}
+	drawText(Text("Equipped"), x+14, y+55, 19, gold)
+	step := (left - 18) / count
 	for i, k := range r.Slots {
-		card(k, i+1, x+10+int32(i)*step, y+69, step-4, 90)
+		card(k, i+1, x+12+int32(i)*step, y+82, step-6, 96)
 	}
 	if hero.Deal.Chains {
-		card(chainsIcon, 0, x+10+3*step, y+69, step-4, 90)
-	} else {
-		panel(x+10+3*step, y+69, step-4, 90, uiBronze)
-		rewardLine(altarText("Chains", "Цепи"), x+8+3*step+step/2, y+106, step-8, 16, mist)
+		card(chainsIcon, 0, x+12+3*step, y+82, step-6, 96)
 	}
-	reserve := Text("Reserve")
-	if hero.Deal.Chains {
-		reserve += "   ·   " + altarText("Chains cannot be removed", "Цепи нельзя снять")
-	}
-	rewardLine(reserve, cx, y+164, left-20, 16, gold)
-	step = (left - 16) / max(5, int32(len(spares)))
+	drawText(fmt.Sprintf("%s   %d", Text("Reserve"), len(spares)), x+14, y+191, 19, gold)
+	step = (left - 18) / 4
 	for i, k := range spares {
-		card(k, 0, x+10+int32(i)*step, y+186, step-4, 76)
+		card(k, 0, x+12+int32(i%4)*step, y+217+int32(i/4)*87, step-6, 81)
 	}
 	if len(spares) == 0 {
-		rewardLine(altarText("Reserve is empty", "Запас пуст"), cx, y+216, left, 17, mist)
+		caption(altarText("Reserve is empty", "Запас пуст"), x+left/2, y+264, left-30, 18, mist)
 	}
-	last := max(0, (len(r.History)-1)/3)
-	m.relicPage = min(m.relicPage, last)
-	if m.relicPage > 0 && button("relic.prev", x+10, y+271, 36, 26, "<", false) {
-		m.relicPage--
+	if !rl.IsMouseButtonDown(rl.MouseButtonLeft) {
+		m.relicDrag = 0
 	}
-	if m.relicPage < last && button("relic.next", x+left-46, y+271, 36, 26, ">", false) {
-		m.relicPage++
+	if m.relicDrag != 0 {
+		k := m.relicDrag
+		defer func() { relicIcon(k, rl.GetMouseX()+16, rl.GetMouseY()+14, .73) }()
 	}
-	rewardLine(fmt.Sprintf("%s   %d/%d", Text("Reward history"), m.relicPage+1, last+1), cx, y+275, left-100, 16, gold)
-	for i := 0; i < 3; i++ {
-		idx := len(r.History) - 1 - m.relicPage*3 - i
-		if idx < 0 {
-			break
-		}
-		d := r.History[idx]
-		top := y + 305 + int32(i)*31
-		relicIcon(d.Kind, x+28, top+8, .62)
-		if d.ShardDelta != 0 {
-			relicIcon(shardIcon, x+left-27, top+8, .5)
-		}
-		rewardLine(relicResult(d), cx, top, left-90, 16, white)
+	hint := altarText("Drag to swap   ·   Right click to cancel", "Перетащите для замены   ·   ПКМ для отмены")
+	if !available {
+		hint = altarText("Select a relic to inspect", "Выберите реликвию для осмотра")
 	}
+	caption(hint, x+left/2, y+396, left-18, 16, mist)
 	x += left
-	width -= left + 10
-	cx = x + width/2
-	panel(x, y+51, width, 366, uiBronze)
-	line := func(t string, top int32) { rewardLine(t, cx, y+top, width-18, 17, white) }
-	relicIcon(shardIcon, x+28, y+76, .82)
-	line(fmt.Sprintf(altarText("Shards   %d", "Осколки   %d"), r.Shards), 65)
-	hint := altarText("Dismantle: +1 shard. Upgrade: 3 shards", "Разбор: +1 осколок. Улучшение: 3 осколка")
-	if m.relicError != "" {
-		hint = m.relicError
-	}
-	rewardLine(hint, cx, y+94, width-14, 16, mist)
+	width -= left + 12
+	cx := x + width/2
+	panel(x, y+54, width, 363, uiBronze)
 	k := m.focusRelic
+	if k != 0 {
+		relicIcon(k, x+29, y+79, .8)
+		drawText(short(k), x+54, y+68, 19, gold)
+	}
+	state := Text("Reserve")
+	if slices.Contains(r.Slots[:], k) {
+		state = Text("Equipped")
+	}
+	if k == chainsIcon {
+		state = Text("Until run end")
+	}
+	if k != 0 {
+		drawText(state, x+width-17-textWidth(state, 16), y+70, 16, mist)
+	}
+	rl.DrawRectangle(x+13, y+101, width-26, 1, uiBronze)
+	line := func(t string, top int32) { caption(t, cx, y+top, width-26, 17, white) }
+	label := func(t string, top int32) { caption(t, cx, y+top, width-26, 21, gold) }
 	if k == 0 {
-		line(altarText("No relics yet", "Пока нет реликвий"), 197)
+		label(altarText("No relics yet", "Пока нет реликвий"), 181)
+		line(altarText("Clear a dangerous room for a chest.", "Зачистите опасный зал, чтобы найти сундук."), 223)
+		line(altarText("Duplicates give a shard.", "За повторную находку вы получите осколок."), 255)
 		return
 	}
 	if k == chainsIcon {
-		relicIcon(k, cx, y+162, 1.5)
-		line(Text("Martyr's Chains")+" · "+Text("Until run end"), 215)
-		line(Text("Combat: -15% damage taken, -10% walk speed"), 250)
-		line(Text("Dash unchanged. No HP cost."), 283)
+		relicIcon(k, cx, y+159, 1.55)
+		label(Text("Martyr's Chains"), 213)
+		line(Text("Combat: -15% damage taken, -10% walk speed"), 249)
+		line(Text("Dash unchanged. No HP cost."), 282)
 		return
 	}
 	rank := r.Best[k]
-	label := func(t string, top int32) { rewardLine(t, cx, y+top, width-18, 19, gold) }
-	label(relicName(k, rank), 125)
-	line(relicEffect(k, rank), 155)
+	label(relicName(k, rank), 116)
+	fitDescription(relicEffect(k, rank), cx, y+149, width-32, 18, 44)
 	reason := ""
 	switch {
 	case m.RunEnded:
@@ -263,24 +279,16 @@ func (m *Menu) drawRelics(hero p.PlayerState, x, y, width int32, send func(p.Act
 	case m.relicPending:
 		reason = waitRelic()
 	}
-	if reason != "" {
-		label(reason, 309)
-		return
+	if m.relicError != "" {
+		line(m.relicError, 286)
 	}
-	half := (width - 30) / 2
-	btn := func(right bool, name string) bool {
-		bx := x + 10
-		if right {
-			bx += half + 10
-		}
-		return action("relic."+name, bx, y+360, half, 42, Text(name), !right, true)
-	}
+	half := (width - 34) / 2
 	confirm := func(a p.Action) {
-		if btn(true, "Cancel") {
+		if button("relic.cancel", x+22+half, y+354, half, 44, Text("Cancel"), false) {
 			m.CancelRelicSelection()
 			return
 		}
-		if a.Kind != "" && btn(false, altarText("Confirm", "Подтвердить")) {
+		if a.Kind != "" && action("relic.confirm", x+12, y+354, half, 44, altarText("Confirm", "Применить"), true, true) {
 			a.RelicRevision = r.Revision
 			m.relicPending = true
 			m.relicError = ""
@@ -288,80 +296,113 @@ func (m *Menu) drawRelics(hero p.PlayerState, x, y, width int32, send func(p.Act
 			send(a)
 		}
 	}
-	if swapping {
-		ready := m.relicSlot > 0 && !slices.Contains(r.Slots[:], k)
-		if !ready {
+	if available && m.selectedRelic != 0 {
+		if m.relicSlot == 0 || slices.Contains(r.Slots[:], k) {
 			prompt := Text("Select a slot to replace")
 			if fromSlot {
 				prompt = altarText("Choose from reserve", "Выберите предмет из запаса")
 			}
-			label(prompt, 233)
+			label(prompt, 224)
 			confirm(p.Action{})
 			return
 		}
 		old := r.Slots[m.relicSlot-1]
-		label(fmt.Sprintf("%s   ·   %d", Text("Now"), m.relicSlot), 190)
+		label(fmt.Sprintf(altarText("Replace slot %d", "Замена в ячейке %d"), m.relicSlot), 195)
 		if old == 0 {
-			line(Text("Empty"), 220)
+			line(Text("Empty"), 239)
 		} else {
-			line(relicName(old, r.Best[old]), 215)
-			line(relicEffect(old, r.Best[old]), 239)
-			line(Text("Removed item goes to reserve"), 323)
+			line(relicName(old, r.Best[old]), 230)
+			fitDescription(relicEffect(old, r.Best[old]), cx, y+257, width-26, 17, 44)
+			line(Text("Removed item goes to reserve"), 314)
 		}
-		label(Text("After replacement")+"   ·   "+relicName(k, rank), 267)
-		line(relicEffect(k, rank), 293)
 		confirm(p.Action{Kind: p.ActionEquip, Relic: k, Choice: m.relicSlot - 1})
 		return
 	}
-	if m.previewRelic == k && m.dismantlingRelic {
-		label(altarText("Dismantle this relic?", "Разобрать эту реликвию?"), 193)
-		line(fmt.Sprintf(altarText("Shards   %d → %d", "Осколки   %d → %d"), r.Shards, r.Shards+1), 231)
-		line(altarText("You will lose this item and its rank.", "Предмет и его ранг будут потеряны."), 267)
+	if available && m.previewRelic == k && m.dismantlingRelic {
+		label(altarText("Dismantle this relic?", "Разобрать эту реликвию?"), 202)
+		line(fmt.Sprintf(altarText("Shards   %d → %d", "Осколки   %d → %d"), r.Shards, r.Shards+1), 244)
+		line(altarText("The item and its rank will be lost.", "Предмет и его ранг будут потеряны."), 290)
 		confirm(p.Action{Kind: p.ActionDismantleRelic, Relic: k})
 		return
 	}
 	cost := config.RelicUpgradeCost
-	if rank == 3 {
-		label(altarText("Maximum rank", "Максимальный ранг"), 215)
-	} else {
-		label(relicRank(rank)+" → "+relicRank(rank+1), 193)
-		line(relicEffect(k, rank+1), 219)
-		if r.Shards < cost {
-			line(fmt.Sprintf(altarText("Cost %d   ·   Need %d more", "Цена %d   ·   Не хватает %d"), cost, cost-r.Shards), 255)
-		} else {
-			line(fmt.Sprintf(altarText("Cost %d   ·   Shards %d → %d", "Цена %d   ·   Осколки %d → %d"), cost, r.Shards, r.Shards-cost), 255)
-			if m.previewRelic == k {
-				confirm(p.Action{Kind: p.ActionImproveRelic, Relic: k})
-				return
-			}
-			if btn(true, "Improve") {
-				m.previewRelic = k
-				m.relicError = ""
+	if rank < 3 {
+		rl.DrawRectangle(x+13, y+190, width-26, 1, uiBronze)
+		label(fmt.Sprintf(altarText("Next rank   %s", "Следующий ранг   %s"), relicRank(rank+1)), 201)
+		fitDescription(relicEffect(k, rank+1), cx, y+231, width-26, 17, 45)
+		if m.relicError == "" {
+			if r.Shards < cost {
+				line(fmt.Sprintf(altarText("Need %d more shards", "Не хватает осколков   %d"), cost-r.Shards), 281)
+			} else {
+				line(fmt.Sprintf(altarText("Shards   %d → %d", "Осколки   %d → %d"), r.Shards, r.Shards-cost), 281)
 			}
 		}
-	}
-	if len(r.History) > 0 {
-		d := r.History[len(r.History)-1]
-		if d.Kind == k && d.ShardDelta < 0 && d.Rank == rank {
-			line(fmt.Sprintf(altarText("Upgrade %d   ·   %d%% → %d%%", "Улучшение %d   ·   %d%% → %d%%"), d.ShardDelta, config.RelicPercent[k][d.Previous], config.RelicPercent[k][rank]), 282)
-		}
-	}
-	if button("relic.dismantle", x+10, y+314, width-20, 34, altarText("Dismantle   +1 shard", "Разобрать   +1 осколок"), false) {
-		m.previewRelic, m.dismantlingRelic, m.relicError = k, true, ""
-		return
-	}
-	swap := "Equip"
-	if slices.Contains(r.Slots[:], k) {
-		if len(spares) == 0 {
-			if len(r.History) == 0 || r.History[len(r.History)-1].Kind != k || r.History[len(r.History)-1].ShardDelta >= 0 {
-				line(altarText("No replacement in reserve", "В запасе нет замены"), 282)
-			}
+		if available && m.previewRelic == k {
+			confirm(p.Action{Kind: p.ActionImproveRelic, Relic: k})
 			return
 		}
-		swap = "Replace"
+	} else {
+		label(altarText("Maximum rank", "Максимальный ранг"), 211)
 	}
-	if btn(false, swap) {
+	if !available {
+		label(reason, 348)
+		return
+	}
+	equipped := slices.Contains(r.Slots[:], k)
+	swap := Text("Equip")
+	if equipped {
+		swap = Text("Replace")
+	}
+	swapWidth := half
+	if rank >= 3 {
+		swapWidth = width - 24
+	}
+	if action("relic.swap", x+12, y+313, swapWidth, 43, swap, true, !equipped || len(spares) > 0) {
 		m.startSwap(r)
 		m.relicError = ""
+	}
+	if rank < 3 && action("relic.improve", x+22+half, y+313, half, 43, fmt.Sprintf("%s  -%d", Text("Improve"), cost), false, r.Shards >= cost) {
+		m.previewRelic = k
+		m.relicError = ""
+	}
+	if button("relic.dismantle", x+12, y+366, width-24, 36, altarText("Dismantle   +1 shard", "Разобрать   +1 осколок"), false) {
+		m.previewRelic, m.dismantlingRelic, m.relicError = k, true, ""
+	}
+}
+
+func (m *Menu) relicLedger(r *p.Relics, x, y, width int32) {
+	var history []p.RelicDrop
+	if r != nil {
+		history = r.History
+	}
+	if len(history) == 0 {
+		centerText(Text("No rewards yet"), x+width/2, y+209, 20, mist)
+		return
+	}
+	const pageSize = 7
+	last := (len(history) - 1) / pageSize
+	m.relicPage = min(m.relicPage, last)
+	if m.relicPage > 0 && button("relic.prev", x+14, y+373, 110, 36, Text("Back"), false) {
+		m.relicPage--
+	}
+	if m.relicPage < last && button("relic.next", x+width-124, y+373, 110, 36, Text("Next"), false) {
+		m.relicPage++
+	}
+	centerText(fmt.Sprintf("%d / %d", m.relicPage+1, last+1), x+width/2, y+382, 18, gold)
+	for i := range pageSize {
+		idx := len(history) - 1 - m.relicPage*pageSize - i
+		if idx < 0 {
+			break
+		}
+		d := history[idx]
+		top := y + 54 + int32(i)*44
+		if i%2 == 0 {
+			rl.DrawRectangle(x+12, top, width-24, 42, ink)
+		}
+		relicIcon(d.Kind, x+43, top+21, .78)
+		drawText(relicResult(d), x+80, top+11, 18, white)
+		if d.ShardDelta != 0 {
+			relicIcon(shardIcon, x+width-46, top+21, .69)
+		}
 	}
 }

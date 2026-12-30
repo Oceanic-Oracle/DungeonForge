@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 53 // v15 map geometry: sheared passages and solid columns
+	Version       = 58 // Maze v18 campaign balance and solo class previews
 	TickRate      = 30
 	SnapshotEvery = 2
 )
@@ -92,6 +92,7 @@ type Offer struct {
 	Choices  [3]Reward
 }
 type Area struct {
+	TargetID    EntityID `json:",omitempty"`
 	Owner       EntityID `json:",omitempty"`
 	CastTick    uint64   `json:",omitempty"`
 	VolleyCount int      `json:",omitempty"`
@@ -131,6 +132,8 @@ const (
 	ActionDash           ActionKind = "dash"
 	ActionAbility        ActionKind = "ability"
 	ActionFountain       ActionKind = "fountain"
+	ActionPortal         ActionKind = "portal"
+	ActionOpenCrypt      ActionKind = "open_crypt"
 	ActionDeal           ActionKind = "deal"
 	ActionUpgrade        ActionKind = "upgrade"
 	ActionSwapSkills     ActionKind = "swap_skills"
@@ -216,6 +219,9 @@ const StartingLoadout = "starting_loadout"
 
 type PlayerState struct {
 	SpringExhausted                       bool        `json:",omitempty"`
+	Portal                                int         `json:",omitempty"`
+	CanOpenCrypt                          bool        `json:",omitempty"`
+	PortalTick                            uint64      `json:",omitempty"`
 	Conditions                            *Conditions `json:",omitempty"`
 	Awakening                             *Awakening
 	IgnitedUntil                          uint64 `json:",omitempty"`
@@ -269,6 +275,8 @@ const (
 	SkeletonWarrior EnemyKind = "warrior"
 	SkeletonArcher  EnemyKind = "archer"
 	SkeletonCleric  EnemyKind = "cleric"
+	Necromancer     EnemyKind = "necromancer"
+	Mimic           EnemyKind = "mimic"
 )
 
 type Trait string
@@ -299,6 +307,8 @@ type TraitArea struct {
 }
 
 type EnemyState struct {
+	BoneShield                       float32  `json:",omitempty"`
+	RaisedBy                         EntityID `json:",omitempty"`
 	FormerID                         EntityID `json:",omitempty"`
 	FormerClass                      ClassID  `json:",omitempty"`
 	FormerName                       string   `json:",omitempty"`
@@ -329,6 +339,7 @@ const (
 	FireBolt   ProjectileKind = "fire_bolt"
 	SpiritOrb  ProjectileKind = "spirit_orb"
 	LichBolt   ProjectileKind = "lich_bolt"
+	SoulSickle ProjectileKind = "soul_sickle"
 	PowerArrow ProjectileKind = "power_arrow"
 	Net        ProjectileKind = "net"
 )
@@ -362,12 +373,13 @@ type DoorState struct {
 }
 
 type RoomState struct {
-	Boss        EnemyKind `json:",omitempty"`
-	Visited     bool
-	ID          RoomID
-	Name        string
-	State       string
-	EnemiesLeft int
+	PortalReadyTick uint64    `json:",omitempty"`
+	Boss            EnemyKind `json:",omitempty"`
+	Visited         bool
+	ID              RoomID
+	Name            string
+	State           string
+	EnemiesLeft     int
 }
 
 type FountainState struct {
@@ -540,6 +552,8 @@ type CryptKeyState struct {
 }
 
 type Snapshot struct {
+	ActivePortals    uint8 `json:",omitempty"`
+	Stats            *RunStats
 	CryptKey         *CryptKeyState `json:",omitempty"`
 	LightPulses      []LightPulse   `json:",omitempty"`
 	SwarmTick        float64        `json:"-"` // Client-only clock shared with interpolated actor positions.
@@ -550,6 +564,7 @@ type Snapshot struct {
 	Thresholds       []Threshold
 	Scenery          []Threshold
 	Chests           []Chest
+	Lure             *Chest
 	Curse            Curse
 	TraitAreas       []TraitArea
 	Wave             WaveState

@@ -61,6 +61,7 @@ type Server struct {
 	membership                       map[protocol.EntityID]*party
 	nextLobby                        protocol.EntityID
 	listener                         *quic.Listener
+	packetConn                       net.PacketConn
 	discoveryIdentity                discoveryID
 	discovery                        *discoveryResponder
 	commands                         chan command
@@ -138,7 +139,24 @@ func (s *Server) Listen() error {
 	if err != nil {
 		return err
 	}
-	listener, err := quic.ListenAddr(s.addr, tlsConfig, &quic.Config{MaxIdleTimeout: 15 * time.Second, KeepAlivePeriod: 5 * time.Second, EnableDatagrams: true})
+	cfg := &quic.Config{MaxIdleTimeout: 15 * time.Second, KeepAlivePeriod: 5 * time.Second, EnableDatagrams: true}
+	var listener *quic.Listener
+	if host, _, _ := net.SplitHostPort(s.addr); host == "0.0.0.0" {
+		// Honour an explicit IPv4 bind. A dual-stack socket on Windows can
+		// otherwise claim an occupied UDP4 port and miss loopback clients.
+		conn, bindErr := net.ListenPacket("udp4", s.addr)
+		if bindErr != nil {
+			return bindErr
+		}
+		listener, err = quic.Listen(conn, tlsConfig, cfg)
+		if err != nil {
+			_ = conn.Close()
+			return err
+		}
+		s.packetConn = conn
+	} else {
+		listener, err = quic.ListenAddr(s.addr, tlsConfig, cfg)
+	}
 	if err != nil {
 		return err
 	}
@@ -225,6 +243,9 @@ func (s *Server) Close() {
 	}
 	if s.listener != nil {
 		_ = s.listener.Close()
+		if s.packetConn != nil {
+			_ = s.packetConn.Close()
+		}
 	}
 	s.discovery.Close()
 	s.closeAll()
@@ -444,6 +465,7 @@ func (s *Server) processCommands(ctx context.Context) {
 				if command.action.Kind == protocol.ActionStart {
 					if command.id == p.host && !p.started && len(p.pending) == 0 {
 						p.started = true
+						p.world.StartRunStats()
 						p.world.LockExpeditionParty()
 						p.world.Dungeon.SetStartLocked(false)
 					}
