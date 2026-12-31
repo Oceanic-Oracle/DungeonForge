@@ -11,13 +11,14 @@ const (
 	helm
 	skullFace
 	diadem
-	crownPoint
+	kingSoulFlame
 	parade
 	vambrace
 	gauntlet
 	bootPlate
 	mantle
 	sword
+	kingRunes
 	fissure
 	reliquary
 	soul
@@ -29,16 +30,16 @@ func forgeKing(voxel bool) [kingParts]sculpture {
 	const (
 		void  = 0x121827 // unlit joint, cloth turned away from the light
 		iron  = 0x263346 // broken, blue-black outer shell
-		edge  = 0x475870 // planes must still separate at game-camera scale
-		cold  = 0x687d96 // worn steel, not another emissive stripe
+		edge  = 0x536985 // planes must still separate at game-camera scale
+		cold  = 0x94adc7 // worn steel, not another emissive stripe
 		coal  = 0x1c2332
 		blue  = 0x1e80c6 // blue bed underneath the white-cyan core
 		ice   = 0x8feaff
 		fire  = 0xb62443 // crimson mane
 		blood = 0x741d39
 		red   = 0xe94453
-		cloth = 0x343d50
-		fold  = 0x242c3e
+		cloth = 0x87213c
+		fold  = 0x521632
 	)
 	n, ring := 10, 6
 	if voxel {
@@ -95,6 +96,13 @@ func forgeKing(voxel bool) [kingParts]sculpture {
 		trace(blue, .027, p(.48*x, .30, -.31), p(.34*x, .20, -.408), p(.17*x, .25, -.415), p(.05*x, .10, -.393))
 	}
 	b.loft(iron, point3{}, n, section{-.48, .45, .32, 0}, section{-.42, .48, .35, 0}, section{-.35, .42, .33, 0})
+	// Tall gorget behind the jaw and a split tabard below the belt.
+	b.loft(coal, point3{}, n, section{.39, .46, .32, 0}, section{.61, .38, .29, -.055}, section{.67, .47, .34, -.08})
+	for _, x := range []float32{-1, 1} {
+		shard(iron, cold, p(.23*x, .44, .23), p(.51*x, .48, .12), p(.62*x, .83, -.28), p(.27*x, .61, -.25), p(.49*x, .62, -.02))
+		shard(fold, cloth, p(0, -.43, .36), p(.20*x, -.43, .34), p(.21*x, -1.21, .35), p(0, -.93, .41), p(.08*x, -.77, .44))
+	}
+	shard(edge, cold, p(0, -.28, .36), p(-.17, -.41, .36), p(0, -.60, .40), p(.17, -.41, .36), p(0, -.41, .47))
 	shard(blue, ice, p(0, .35, .418), p(-.099, .19, .47), p(.012, -.11, .451), p(.09, .15, .46), p(0, .15, .512))
 	// Closed bird-of-prey helmet. A sunken face is bounded by the knife
 	// edges of a lowered brow. No exposed skull or gold crown.
@@ -103,9 +111,11 @@ func forgeKing(voxel bool) [kingParts]sculpture {
 	for _, x := range []float32{-1, 1} {
 		shard(iron, edge, p(.016*x, .10, .342), p(.30*x, .22, .21), p(.43*x, .36, -.09), p(.29*x, .06, .19), p(.21*x, .14, .32))
 		shard(iron, edge, p(.02*x, -.034, .353), p(.31*x, .06, .22), p(.20*x, -.42, .09), p(.015*x, -.31, .31), p(.16*x, -.145, .332))
-		// Upper horns sweep back, never across the eye slits.
-		rod(coal, p(.22*x, .19, -.055), p(.39*x, .45, -.20), .13, .089)
-		rod(edge, p(.39*x, .45, -.20), p(.46*x, .72, -.39), .092, .009)
+		// Swept horns frame the red crest and hook back in at the tips.
+		rod(iron, p(.22*x, .16, -.055), p(.49*x, .37, -.19), .15, .108)
+		rod(edge, p(.49*x, .37, -.19), p(.56*x, .61, -.27), .115, .072)
+		rod(cold, p(.56*x, .61, -.27), p(.48*x, .87, -.28), .074, .005)
+		shard(iron, cold, p(.19*x, .08, .31), p(.32*x, .15, .20), p(.48*x, -.28, -.02), p(.25*x, -.34, .18), p(.31*x, -.11, .26))
 	}
 	shard(edge, cold, p(0, .31, .267), p(-.071, .11, .343), p(0, -.26, .396), p(.071, .11, .343), p(0, .09, .396))
 	// Swept mane made from overlapping pointed ribbons, not a cape-coloured
@@ -129,27 +139,35 @@ func forgeKing(voxel bool) [kingParts]sculpture {
 	for _, x := range []float32{-1, 1} {
 		a, l, d, r := p(.035*x, .022, .365), p(.177*x, .073, .337), p(.302*x, .10, .257), p(.109*x, -.006, .359)
 		b.sheet(blue, a, l, d, r)
-		trace(ice, .021, p(.058*x, .025, .375), p(.175*x, .065, .35), p(.27*x, .09, .287))
+		trace(ice, .032, p(.058*x, .025, .375), p(.175*x, .065, .35), p(.30*x, .10, .267))
 	}
 	b = &parts[diadem]
 	for _, x := range []float32{-1, 1} {
 		trace(edge, .042, p(0, .27, .273), p(.27*x, .28, .155), p(.31*x, .26, -.09), p(.13*x, .31, -.25))
+		shard(iron, cold, p(.05*x, .16, .34), p(.28*x, .21, .23), p(.35*x, .55, .08), p(.17*x, .31, .24), p(.20*x, .28, .31))
 	}
-	b = &parts[crownPoint]
-	// Three broken fins in the original tine sockets, more crest than coronet.
-	shard(coal, edge, p(0, 0, .065), p(-.081, .11, 0), p(.025, .35, -.21), p(.071, .12, -.06), p(0, .14, .035))
+	shard(edge, cold, p(0, .12, .37), p(-.13, .31, .28), p(0, .63, .19), p(.13, .31, .28), p(0, .32, .36))
+	shard(blue, ice, p(0, .20, .38), p(-.052, .32, .36), p(0, .46, .31), p(.052, .32, .36), p(0, .32, .40))
 	// A high protective collar turns into hooked vanes on the outer side.
-	// The two shoulder attachments have unequal scales and opposite yaw.
+	// Keep the centre of the sword shoulder flat for the phase II carry.
 	b = &parts[parade]
 	b.loft(iron, point3{}, n, section{-.18, .35, .34, 0}, section{-.01, .49, .44, 0}, section{.18, .43, .39, -.02}, section{.31, .27, .24, -.05})
-	for j := 0; j < 3; j++ {
+	for j, h := range [...]float32{.53, .78, .43} {
 		z := (float32(j) - 1) * .23
-		dy := float32(j) * .048
-		shard(iron, edge, p(.04, .28, z), p(.25, .36, z-.10), p(.54-dy*.60, .40+dy*.70, z-.24), p(.42, .09, z+.12), p(.43, .30, z))
+		// Bevel both faces since the two pads have opposite yaw.
+		for _, sign := range []float32{-1, 1} {
+			shard(edge, cold, p(.15, .24, z), p(.39, .38, z), p(.83, h, z), p(.52, .08, z), p(.49, .30, z+.105*sign))
+		}
+	}
+	for _, z := range []float32{-1, 1} {
+		shard(iron, edge, p(.11, .03, .37*z), p(.51, .12, .26*z), p(.71, -.32, .15*z), p(.16, -.24, .33*z), p(.43, -.10, .40*z))
+		trace(cold, .029, p(.11, .04, .39*z), p(.44, .14, .31*z), p(.68, -.26, .18*z))
 	}
 	shard(coal, edge, p(-.31, .08, .23), p(.17, .18, .39), p(.48, -.31, .27), p(-.19, -.17, .32), p(.12, -.012, .46))
-	trace(blue, .032, p(-.27, .12, .32), p(-.02, .026, .434), p(.11, .06, .452), p(.29, -.116, .38))
-	trace(ice, .014, p(-.24, .111, .34), p(-.02, .032, .451), p(.11, .065, .469), p(.28, -.107, .4))
+	for _, z := range []float32{-1, 1} {
+		trace(blue, .032, p(-.27, .12, .32*z), p(-.02, .026, .434*z), p(.11, .06, .452*z), p(.29, -.116, .38*z))
+		trace(ice, .014, p(-.24, .111, .34*z), p(-.02, .032, .451*z), p(.11, .065, .469*z), p(.28, -.107, .4*z))
+	}
 	b = &parts[vambrace]
 	b.loft(void, point3{}, n, section{-.50, .13, .13, 0}, section{-.32, .145, .145, 0}, section{.19, .18, .18, 0}, section{.50, .14, .14, 0})
 	for _, x := range []float32{-1, 1} {
@@ -191,9 +209,16 @@ func forgeKing(voxel bool) [kingParts]sculpture {
 		b.sheet(c, l, k, tip, tip)
 		b.sheet(fold, k, r, p(tip.X+.055, tip.Y+.17, tip.Z), tip)
 		if j == 0 || j == 7 {
-			trace(edge, .016, a, l, tip)
+			trace(fire, .037, a, l, tip)
+			trace(edge, .028, d, r, tip)
 		}
 	}
+	// A broken, downward-pointing crown on the outer folds.
+	for _, x := range []float32{-1, 1} {
+		trace(cold, .041, p(0, -.92, -.41), p(.37*x, -.60, -.275), p(.52*x, -.29, -.125))
+		trace(edge, .037, p(.29*x, -.68, -.30), p(.65*x, -.57, -.24), p(.83*x, -.41, -.16))
+	}
+	shard(iron, cold, p(0, -.32, -.16), p(.16, -.64, -.30), p(0, -1.17, -.49), p(-.16, -.64, -.30), p(0, -.67, -.34))
 	b = &parts[sword]
 	rod(void, p(0, -.48, 0), p(0, .33, 0), .078, .083)
 	for i := 0; i < 6; i++ {
@@ -204,6 +229,7 @@ func forgeKing(voxel bool) [kingParts]sculpture {
 	rod(iron, p(0, -.46, 0), p(0, -.38, 0), .119, .072)
 	for _, x := range []float32{-1, 1} {
 		shard(iron, cold, p(0, .22, .015), p(x*.22, .24, 0), p(x*.55, .57, -.045), p(x*.32, .44, 0), p(x*.23, .37, .11))
+		shard(edge, cold, p(x*.21, .28, 0), p(x*.40, .37, 0), p(x*.55, .77, 0), p(x*.31, .48, 0), p(x*.37, .42, -.085))
 		rod(edge, p(x*.20, .33, 0), p(x*.43, .24, 0), .065, .017)
 	}
 	var prev [4]point3
@@ -222,9 +248,26 @@ func forgeKing(voxel bool) [kingParts]sculpture {
 		}
 		prev = rg
 	}
+	b = &parts[kingRunes]
 	for _, z := range []float32{-1, 1} {
-		trace(blue, .038, p(0, .51, .077*z), p(-.075, .85, .063*z), p(.031, .99, .078*z), p(-.023, 1.39, .075*z), p(.027, 1.54, .075*z), p(0, 2.14, .074*z))
-		trace(ice, .013, p(0, .58, .094*z), p(-.075, .85, .079*z), p(.031, .99, .094*z), p(-.023, 1.39, .091*z), p(.024, 1.54, .091*z), p(0, 2.13, .082*z))
+		shard(blue, ice, p(0, .26, .09*z), p(-.145, .54, .08*z), p(0, .82, .09*z), p(.145, .54, .08*z), p(0, .54, .16*z))
+		rod(blue, p(0, .69, .078*z), p(0, 2.39, .042*z), .052, .009)
+		for i := 0; i < 3; i++ {
+			y := .93 + .41*float32(i)
+			for _, x := range []float32{-1, 1} {
+				trace(ice, .024, p(0, y-.16, .12*z), p(.106*x, y, .084*z), p(0, y+.17, .11*z))
+			}
+		}
+	}
+	// A fan of cold fire, attached to the outer rim of each pauldron.
+	// The ridges are double-sided so one mesh can serve both shoulders.
+	b = &parts[kingSoulFlame]
+	for j, h := range []float32{.83, 1.16, .68} {
+		x := float32(j) * .18
+		z := -.18 * float32(j)
+		shard(0x144384, blue, p(.04, 0, 0), p(x-.11, .36, z), p(x+.21, h, z-.32), p(x+.19, .35, z), p(x+.05, .43, z+.09))
+		shard(blue, ice, p(0, 0, .03), p(x-.05, .27, z+.08), p(x+.12, h*.72, z-.10), p(x+.12, .27, z+.08), p(x+.04, .32, z+.15))
+		shard(blue, ice, p(0, 0, -.03), p(x-.05, .30, z-.04), p(x+.16, h*.78, z-.27), p(x+.12, .32, z-.04), p(x+.06, .36, z-.13))
 	}
 	b = &parts[fissure]
 	for _, z := range []float32{-1, 1} {

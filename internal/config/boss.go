@@ -46,6 +46,8 @@ const (
 	KingLeapRecovery      = 18
 	KingLeapReach         = 12.0
 	KingLeapMinReach      = 2.5
+	KingLeapLeadSeconds   = .30  // sample lateral motion once, before the crouch
+	KingLeapMaxLead       = 1.15 // keep the original position inside the landing footprint
 	KingLeapRadius        = 1.6
 	KingLeapHeightMax     = 1.8
 	KingLeapDamage        = 19

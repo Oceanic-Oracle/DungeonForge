@@ -372,6 +372,21 @@ func (w *World) kingTryLeap(toward p.Vec2, gap float32) bool {
 	if length < config.KingLeapMinReach || gap-length > config.KingLeapRadius {
 		return false
 	}
+	// Cut across a strafing target, but only when both the sidestep and
+	// the entire new lane are open. Never adjust aim once the crouch begins.
+	if h := w.undeadTarget(e.TargetID); h != nil && length == gap {
+		side := toward.Perp()
+		lead := h.Velocity.Dot(side) * config.KingLeapLeadSeconds
+		lead = min(config.KingLeapMaxLead, max(-config.KingLeapMaxLead, lead))
+		if math.Abs(float64(lead)) > .01 {
+			goal := h.Position.Add(side.Mul(lead))
+			delta := goal.Sub(e.Position)
+			dir, reach := delta.Normalize(), delta.Length()
+			if reach <= config.KingLeapReach && w.kingBladeClear(h.Position, goal) && w.kingClearRun(dir, reach) == reach {
+				toward, length = dir, reach
+			}
+		}
+	}
 	k.Direction, k.RunOrigin, k.RunLength, k.Length = toward, e.Position, length, length
 	k.Pass++
 	k.struck = nil

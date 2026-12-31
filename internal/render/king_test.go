@@ -71,6 +71,19 @@ func TestKingFrames(t *testing.T) {
 		if final == nil {
 			t.Fatal("no Morgrave side arena")
 		}
+		// The campaign gate only opens after clearing the preceding room.
+		for _, edge := range w.Dungeon.Neighbors(final.ID) {
+			approach := w.Dungeon.Room(edge.To)
+			if approach.Role != dungeon.RoleAltar {
+				approach.Visited, approach.State = true, dungeon.RoomCleared
+				w.Dungeon.SetRoomDoors(approach, false)
+				break
+			}
+		}
+		w.Dungeon.SetCampaignBossLocks()
+		if !w.Dungeon.CampaignBossReady(final) {
+			t.Fatal("Morgrave arena is locked")
+		}
 		h := w.Players[1]
 		h.Position = final.Bounds.Center().Add(protocol.Vec2{Y: 6})
 		out := map[string]bool{}
@@ -179,14 +192,14 @@ func TestKingArmour(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	rl.SetConfigFlags(rl.FlagWindowHidden | rl.FlagMsaa4xHint)
-	rl.InitWindow(1100, 480, "Morgrave armour")
+	rl.InitWindow(1650, 720, "Morgrave armour")
 	defer rl.CloseWindow()
 	r := New()
 	defer r.Close()
 	r.InstallMap(0, dungeon.Standard())
-	r.camera = rl.Camera3D{Position: v3(0, 4.35, 11), Target: v3(0, 2.05, 0), Up: v3(0, 1, 0), Fovy: 34}
+	r.camera = rl.Camera3D{Position: v3(0, 3.1, 11), Target: v3(0, 1.28, 0), Up: v3(0, 1, 0), Fovy: 4.4, Projection: rl.CameraOrthographic}
 	for range 2 {
-		for i, dir := range []protocol.Vec2{{Y: 1}, {X: 1}, {Y: -1}} {
+		for i, dir := range []protocol.Vec2{{Y: 1}, {X: 1}, {Y: -1}, {X: .6, Y: .8}} {
 			clear(r.geometry.poses)
 			s := protocol.Snapshot{Tick: 120}
 			if r.stylized != nil {
@@ -197,8 +210,14 @@ func TestKingArmour(t *testing.T) {
 			rl.ClearBackground(rgb(0x161a28))
 			rl.BeginMode3D(r.camera)
 			for column := 0; column < 3; column++ {
-				e := protocol.EnemyState{ID: protocol.EntityID(column + 1), Kind: protocol.Morgrave, Position: protocol.Vec2{X: float32(column-1) * 3.65}}
-				k := &protocol.KingState{ID: e.ID, Direction: dir, Action: protocol.Approach, Start: 110, End: 134, Phase: 1}
+				e := protocol.EnemyState{ID: protocol.EntityID(column + 1), Kind: protocol.Morgrave, Position: protocol.Vec2{X: float32(column-1) * 3.1}}
+				facing := dir
+				if dir.X != 0 && dir.Y != 0 {
+					// Three-quarter views with the blade facing the camera.
+					facing.X *= float32(1 - column)
+					facing = facing.Normalize()
+				}
+				k := &protocol.KingState{ID: e.ID, Direction: facing, Action: protocol.Approach, Start: 110, End: 134, Phase: 1}
 				switch column {
 				case 1:
 					k.Phase = 2

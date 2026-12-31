@@ -36,7 +36,7 @@ func lichBlade(b *sculpture, side float32, dark, lit, edge uint32, profile ...li
 
 func carveLichRegalia(parts *[lichParts]sculpture, sides int) {
 	const steel, bevel, gold = 0x191b32, 0x414469, 0xffda86
-	for j, side := range []float32{-1, 1} {
+	for _, side := range []float32{-1, 1} {
 		at := func(x, y, z float32) point3 { return v3(side*x, y, z) }
 		// A gold-edged cowl and a deep, angular brow over the eye sockets.
 		hood := &parts[lichHood]
@@ -103,72 +103,74 @@ func carveLichRegalia(parts *[lichParts]sculpture, sides int) {
 		staff.rod(lichBronze, at(.01, .562, -.02), at(.079, .804, -.157), .039, .028, sides)
 		staff.rod(lichBrass, at(.079, .804, -.157), at(.014, 1.146, -.061), .028, .002, sides)
 		lichGem(&parts[lichStaffGem], at(.245, .805, .052), .037, .076, .032, 4, lichViolet, lichPurple, lichIce)
-		carveLichWing(parts, j, side)
+		// Chains drape from the clasp to the edges of the collar.
+		link := func(f float32) point3 { return at(.11+.33*f, -.098+.36*f-.098*kingSin(math.Pi*f), .46-.18*f*f) }
+		for i := range 7 {
+			u := float32(i) / 7
+			mantle.rod(lichBrass, link(u), link(u+1./7), .010, .007, 4)
+			if i%2 == 1 {
+				lichGem(mantle, link(u), .015, .021, .014, 4, lichBronze, lichBrass, gold)
+			}
+		}
 	}
 	lichGem(&parts[lichHood], v3(0, .419, .253), .063, .115, .041, 4, lichBronze, lichBrass, gold)
 	lichGem(&parts[lichEyes], v3(0, .419, .288), .034, .071, .023, 4, lichViolet, lichPurple, lichIce)
 	lichGem(&parts[lichTabard], v3(0, -.385, .062), .055, .122, .026, 4, lichDeepTeal, lichTeal, lichIce)
+	carveLichTablet(&parts[lichTablet], &parts[lichTabletRune])
 	parts[lichStaff].rod(lichBrass, v3(.03, -.87, -.015), v3(.025, -1.13, -.018), .078, 0, sides)
 }
 
-// The lights and the outer blades use exactly the same tip coordinates.
-func lichQuillTip(row, i int) lichBevel {
-	f := float32(i) / 3
-	if row == 0 {
-		return lichBevel{.50 + .78*f, 1.07 - .86*f*f, -.38 - .16*f, 0}
-	}
-	return lichBevel{1.22 - .57*f, -.12 - 1.11*f, -.61 - .20*f, 0}
-}
-
-// The leading vanes arch over a second, trailing fan. Each half is built
-// in its own shoulder frame so it can fold back without mirroring normals.
-func carveLichWing(parts *[lichParts]sculpture, j int, side float32) {
-	for row := range 2 {
-		b := &parts[lichPinionLeft+j+2*row]
-		light := &parts[lichPinionLightLeft+j+2*row]
-		for i := range 4 {
-			f := float32(i) / 3
-			tip := lichQuillTip(row, i)
-			x, y, z := tip.x, tip.y, tip.z
-			root := lichBevel{0, 0, 0, 0}
-			knee := lichBevel{.39*x + .066, .39*y + .16, z * .29, .137}
-			fold := lichBevel{.72*x + .094, .63*y + .145, z * .60, .139 - .022*f}
-			hook := lichBevel{.88*x + .068, .82*y + .094, z * .84, .069}
-			lichBlade(b, side, 0x141329, 0x3c315d, 0x826b9b, root, knee, fold, hook, tip)
-			// A channel on each face keeps the vane visible when viewed from behind.
-			for _, face := range []float32{-1, 1} {
-				point := func(p lichBevel) point3 { return v3(side*p.x, p.y, p.z+face*(p.width*.54+.006)) }
-				a, m, h, d := point(knee), point(fold), point(hook), point(tip)
-				light.rod(0x235c75, a, m, .006, .018, 4)
-				light.rod(0x57c6cb, m, h, .023, .017, 4)
-				light.rod(0x9ffff0, h, d, .017, .001, 4)
-				// Split chevron across the bevel.
-				n := rl.Vector3Normalize(v3(m.Y-a.Y, a.X-m.X, 0))
-				for _, sign := range []float32{-1, 1} {
-					q := rl.Vector3Add(lichMix3(m, a, .24), rl.Vector3Scale(n, .074*sign))
-					q.Z -= .038 * face
-					light.rod(lichDeepTeal, m, q, .014, .006, 4)
-				}
+// A chipped stone tablet with a seal cut into both faces.
+func carveLichTablet(b, light *sculpture) {
+	type edge struct{ x, y float32 }
+	border := [...]edge{{-.119, .24}, {.026, .344}, {.128, .221}, {.116, -.152}, {.03, -.21}, {-.105, -.145}, {-.132, .022}}
+	for _, sign := range []float32{-1, 1} {
+		for i, a := range border {
+			d := border[(i+1)%len(border)]
+			x, y := v3(a.x, a.y, 0), v3(d.x, d.y, 0)
+			u, v := v3(a.x*.83, a.y*.86, .062*sign), v3(d.x*.83, d.y*.86, .062*sign)
+			c := uint32(0x47405c)
+			if i == 0 || i == 1 || i == 4 {
+				c = lichBronze
 			}
+			b.sheet(c, x, y, v, u)
+			b.face(0x211c33, u, v, v3(0, .039, .068*sign))
+			b.face(0x211c33, v, u, v3(0, .039, .068*sign))
 		}
+		glyph := func(x, y float32) point3 { return v3(x, y, .072*sign) }
+		path := [...]point3{glyph(0, -.116), glyph(0, .182), glyph(-.065, .093), glyph(0, .015), glyph(.067, .093), glyph(0, .182)}
+		for j := 1; j < len(path); j++ {
+			light.rod(lichTeal, path[j-1], path[j], .014, .011, 4)
+		}
+		b.rod(lichBrass, glyph(-.084, -.116), glyph(.089, -.116), .011, .010, 4)
 	}
+	lichGem(b, v3(.013, -.27, 0), .074, .054, .041, 4, lichMetal, lichBronze, lichBrass)
+	light.rod(lichTeal, v3(.013, -.267, 0), v3(.01, -.14, 0), .008, .013, 4)
 }
 
-func lichWingMatrix(p lichGesture, t, side float32, row int) rl.Matrix {
-	lag := float32(row)
-	beat := kingSin(t*2.35 - .76*lag + .18*side)
-	open := .34*p.ward + .37*p.fury + .29*p.force
-	width := .81 + .37*open + .035*beat
-	height := .89 + .19*open + .035*beat
-	yaw := side * (.29 - .30*open + .075*beat + .04*lag)
-	lift := side * (.076*beat + .28*open - .065 - .075*lag + .07*p.windX*side)
-	m := rl.MatrixMultiply(rl.MatrixScale(width, height, 1), rl.MatrixRotateZ(-lift))
-	return rl.MatrixMultiply(m, jointAt(v3(side*.245, .19, -.205), yaw, 0))
+// Each pair rises independently as its phase begins. Keep the stones
+// behind the caster's hands and clear of the overhead health bar.
+func lichTabletPose(rig lichRigPose, t float32, index int) (rl.Matrix, float32) {
+	g := rig.gesture
+	side := float32(2*(index%2) - 1)
+	row := float32(index / 2)
+	strength := g.ward
+	if index >= 2 {
+		strength = g.fury
+	}
+	wave := t*2.35 + float32(index)*1.84
+	width := 1.00 + .26*row + .10*kingSin(wave*.63) + .25*g.force
+	y := 1.97 - .80*row + .14*kingSin(wave) + .08*side + .17*g.force
+	z := -.39 - .16*kingCos(wave*.63) - .15*row
+	at := v3(side*width*strength, y*strength, z)
+	scale := (1.03 - .17*row) * strength
+	m := rl.MatrixMultiply(rl.MatrixScale(scale, scale, scale), rl.MatrixRotateZ(.16*kingSin(wave)))
+	m = rl.MatrixMultiply(m, jointAt(at, .49*kingSin(wave*.7), .14*kingCos(wave)))
+	return rl.MatrixMultiply(m, rig.root), strength
 }
 
-// Short trails stay attached to the sockets and feathers. All positions are
-// reconstructed from the same interpolated pose, including after a teleport.
-func (g *lichSpellMesh) lichPlumes(rig lichRigPose, t float32) {
+// Only the eyes, staff, pendant and actual seals emit light.
+func (g *lichSpellMesh) lichSoulFire(rig lichRigPose, t float32) {
 	p := rig.gesture
 	tint := arrivalTint(0x66ecf5, 0xd780ff, p.fury)
 	hood := rl.MatrixMultiply(rig.hood, rig.root)
@@ -185,27 +187,20 @@ func (g *lichSpellMesh) lichPlumes(rig lichRigPose, t float32) {
 		}
 		g.glow(flame[0], .094, .061, .69, lichFXMint)
 		g.stroke(flame[:], .029, .59, lichFXMint, true)
-		for row := range 2 {
-			wing := rl.MatrixMultiply(lichWingMatrix(p, t, side, row), back)
-			for j := range 4 {
-				tip := lichQuillTip(row, j)
-				clock := t*3.6 - float32(4*row+j)*.89 + side*.31
-				pulse := .5 + .5*kingSin(clock)
-				heat := (.36 + .18*p.ward + .19*p.fury + .24*p.force) * (.44 + .56*pulse)
-				at := jointPoint(wing, side*tip.x, tip.y, tip.z)
-				g.glow(at, .15, .20, .79*heat, tint)
-				// Soft wisps curl away from the back, leaving the space
-				// between the hands and the player clear for spell cues.
-				for i := range flame {
-					u := float32(i) / 8
-					bend := kingSin(6*u - 1.6*clock)
-					x := side*(.074*u+.048*bend*u) - .18*u*p.windX
-					y := u*(.145+.28*heat) + .07*u*kingSin(clock-4*u)
-					z := -u * (.20 + .14*heat + .12*p.windZ)
-					flame[i] = jointPoint(wing, side*tip.x+x, tip.y+y, tip.z+z)
-				}
-				g.stroke(flame[:], .03+.042*heat, .8*heat, tint, true)
-			}
+	}
+	for i := range 4 {
+		m, power := lichTabletPose(rig, t, i)
+		if power <= .01 {
+			continue
 		}
+		at := jointPoint(m, 0, .03, .075)
+		g.glow(at, .21, .38, .48*power, tint)
+		var thread [9]point3
+		for j := range thread {
+			u := float32(j) / 8
+			a := t*4 + float32(i)*2.71 - u*6
+			thread[j] = jointPoint(m, .1*u*kingSin(a), -.26-u*.55, .08*u*kingCos(a))
+		}
+		g.stroke(thread[:], .053, .64*power, tint, true)
 	}
 }

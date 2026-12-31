@@ -24,6 +24,7 @@ const (
 	LichVolleySpeed           = 19
 	LichVolleyRadius          = .22
 	LichVolleySpread          = .22
+	LichVolleySpacing         = .78
 	LichVolleyCount           = 5
 	LichVolleyFollowTicks     = 15
 	LichVolleyLeadMax         = 2.1
@@ -31,6 +32,8 @@ const (
 	LichCurseTicks            = 27
 	LichCurseRecover          = 14
 	LichCurseRadius           = 2.6
+	LichCurseSideRadius       = 1.32
+	LichCurseSideOffset       = 4.65
 	LichCurseDamage           = 21
 	LichCurseFear             = 18
 	LichCurseSilence          = 30

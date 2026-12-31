@@ -30,14 +30,8 @@ const (
 	lichPrisonRib
 	lichPrisonRune
 	lichPrisonCageRib
-	lichPinionLeft
-	lichPinionRight
-	lichQuillsLeft
-	lichQuillsRight
-	lichPinionLightLeft
-	lichPinionLightRight
-	lichQuillLightLeft
-	lichQuillLightRight
+	lichTablet
+	lichTabletRune
 	lichTabard
 	lichParts
 )

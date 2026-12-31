@@ -28,18 +28,20 @@ func (r *Renderer) drawVoxelProps() {
 		}
 		switch p.Kind {
 		case dungeon.Column:
-			diameter := p.Radius * 2
-			height := columnHeight(p.Position, r.cameraTarget, ModeVoxel)
-			for _, band := range [...]struct {
-				y, h, scale float32
-				color       uint32
-			}{
-				{0, .32, 1, granite}, {.32, .16, .86, limestone}, {.48, 1.82, .74, slate},
-				{2.30, .16, .86, limestone}, {2.46, .36, 1, granite}, {2.82, .12, .92, limestone},
-			} {
-				w := diameter * band.scale
-				r.geometry.Draw(ShapeCylinder, worldPosition(p.Position, band.y*height), v3(w, band.h*height, w), 0, rgb(band.color))
-			}
+			r.geometry.mask.withRoomStone(r.dungeon, p.Position, func() {
+				diameter := p.Radius * 2
+				height := columnHeight(p.Position, r.cameraTarget, ModeVoxel)
+				for _, band := range [...]struct {
+					y, h, scale float32
+					color       uint32
+				}{
+					{0, .32, 1, granite}, {.32, .16, .86, limestone}, {.48, 1.82, .74, slate},
+					{2.30, .16, .86, limestone}, {2.46, .36, 1, granite}, {2.82, .12, .92, limestone},
+				} {
+					w := diameter * band.scale
+					r.geometry.Draw(ShapeCylinder, worldPosition(p.Position, band.y*height), v3(w, band.h*height, w), 0, rgb(band.color))
+				}
+			})
 		case dungeon.Brazier:
 			r.drawBrazier(p.Position)
 		case dungeon.SoulObelisk, dungeon.KnightMemorial:

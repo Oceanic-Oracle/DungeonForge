@@ -83,6 +83,10 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 		s.setInt("useNormalMap", 0)
 		s.setFloat("specularStrength", .26)
 	}
+	mask := s.mask
+	if s.shadowPass {
+		mask = s.depthMask
+	}
 	for _, r := range s.dungeon.AllRooms() {
 		b := r.Bounds
 		if !s.visible(b.Center(), b.Max.Sub(b.Min).Length()/2+2, target) {
@@ -92,10 +96,6 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 			segments := s.exploration.thresholds[r.ID]
 			if len(segments) == 0 {
 				continue
-			}
-			mask := s.mask
-			if s.shadowPass {
-				mask = s.depthMask
 			}
 			mask.set(segments)
 			s.hall(b, false, roomStone(r.Region))
@@ -120,7 +120,10 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 		switch p.Kind {
 		case dungeon.Column:
 			base := p.Radius / .424
-			s.drawSculpture(s.world.column, modelTransform(worldPosition(p.Position, 0), v3(base, columnHeight(p.Position, target, ModeStylized), base), 0), rl.White)
+			mask.withRoomStone(s.dungeon, p.Position, func() {
+				scale := v3(base, columnHeight(p.Position, target, ModeStylized), base)
+				s.drawSculpture(s.world.column, modelTransform(worldPosition(p.Position, 0), scale, 0), rl.White)
+			})
 		case dungeon.Cage:
 			s.prop(s.world.cage, worldPosition(p.Position, 0), p.Yaw)
 		case dungeon.Sarcophagus:
@@ -145,7 +148,9 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 			continue
 		}
 		transform := gateArchTransform(s.dungeon, d)
-		s.drawSculpture(s.gates.arch, transform, rl.White)
+		mask.withRoomStone(s.dungeon, d.Position, func() {
+			s.drawSculpture(s.gates.arch, transform, rl.White)
+		})
 		theme := s.dungeon.DoorTheme(d.ID)
 		if theme != "" {
 			s.drawSculpture(s.gates.themeArch(theme), transform, rl.White)

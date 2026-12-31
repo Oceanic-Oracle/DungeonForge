@@ -127,13 +127,13 @@ func TestLichArrivalFogClockAndVisibility47(t *testing.T) {
 		seconds := float32(now / p.TickRate)
 		g.arrivalSpirits(frame, seconds)
 		g.arrivalFragments(frame, seconds)
-		g.arrivalWings(frame, seconds)
+		g.arrivalSoulPillars(frame, seconds)
 		g.flush()
 		if g.batches > 6 || (u == 0 || u == 1 || u == .75) && g.vertices != 0 {
 			t.Fatal("unexpected apparition lifetime or batch count", u, g.vertices, g.batches)
 		}
 		if (u == .34 || u == .855) && g.vertices < 1000 {
-			t.Fatal("missing spirits or wings", u, g.vertices)
+			t.Fatal("missing spirits or soul pillars", u, g.vertices)
 		}
 		// A driver without the arrival shader still needs the full mesh.
 		g = newLichSpellMesh(&kingWakeFX{}, cam, d, room.ID, origin, false)

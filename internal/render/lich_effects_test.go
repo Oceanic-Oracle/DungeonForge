@@ -159,7 +159,7 @@ func TestLichBoltAndBatchBudget(t *testing.T) {
 			t.Fatal("bright dart core extended beyond physical head", i)
 		}
 	}
-	// Four live collapse zones, active curse, all 15 third-phase fan
+	// Four live collapse zones, all three seals, all 15 third-phase fan
 	// darts, a real travelling Reap, two crystals and a cast/tether.
 	// Geometry remains in a bounded handful of retained-buffer draws.
 	k := p.LichState{ID: e.ID, Action: p.LichDrain, Phase: 3, Start: 70, End: 130, TargetID: 1, Immune: true, Direction: p.Vec2{Y: 1}}
@@ -167,6 +167,9 @@ func TestLichBoltAndBatchBudget(t *testing.T) {
 		k.Zones = append(k.Zones, p.LichZone{Kind: p.LichCollapse, Position: at, Start: 10 + uint64(i), Impact: 40 + uint64(i), Radius: config.LichCollapseRadius})
 	}
 	k.Zones = append(k.Zones, p.LichZone{Kind: p.LichCurse, Position: p.Vec2{X: 2}, Start: 60, Impact: 95, End: 185, Radius: config.LichCurseRadius}, p.LichZone{Kind: p.LichReap, Position: e.Position, Radius: config.LichReapRadius, Start: 60, Impact: 90, End: 90 + config.LichReapWaveTicks + config.LichReapWaveFade})
+	for _, sign := range [...]float32{-1, 1} {
+		k.Zones = append(k.Zones, p.LichZone{Kind: p.LichCurse, Position: p.Vec2{X: 2, Y: sign * config.LichCurseSideOffset}, Radius: config.LichCurseSideRadius, Start: 60, Impact: 95, End: 95 + config.LichCastEcho})
+	}
 	s := p.Snapshot{Tick: 100, Lich: &k, Players: []p.PlayerState{{ID: 1, Class: p.Guardian, RoomID: e.RoomID, Position: p.Vec2{Y: 5}}}, Enemies: []p.EnemyState{e, {ID: 105, Kind: p.LichCrystal, RoomID: e.RoomID, Position: p.Vec2{X: -4}, HP: 40}, {ID: 106, Kind: p.LichCrystal, RoomID: e.RoomID, Position: p.Vec2{X: 4}, HP: 40}}}
 	emit := func() lichSpellMesh {
 		g := newLichSpellMesh(&b, camera, d, e.RoomID, e.Position, false)

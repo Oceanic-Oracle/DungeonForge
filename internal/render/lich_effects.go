@@ -3,6 +3,7 @@ package render
 import (
 	"math"
 
+	"dungeonforge/internal/combat"
 	"dungeonforge/internal/config"
 	"dungeonforge/internal/dungeon"
 	p "dungeonforge/internal/protocol"
@@ -342,7 +343,9 @@ func (g *lichSpellMesh) bolt(q p.ProjectileState, time float32) {
 	// near-white solid dart. The sharp head stays at the true projectile;
 	// only the feathered light may extend softly outside its collider.
 	radius := max(float32(.18), q.Radius)
-	g.glow(at, radius*2.35, radius*1.93, .66, 0x45dcd4)
+	lag := (config.LichVolleySpeed - q.Velocity.Length()) / 4
+	hue := arrivalTint(0x45dcd4, 0xde78ff, lag)
+	g.glow(at, radius*2.35, radius*1.93, .66, hue)
 	g.shard(at, axis, radius*.89, radius*2.74, 1, lichFXWhite)
 	travel := max(float32(0), q.Position.Sub(q.SpawnPosition).Dot(dir))
 	reach := min(float32(3.1), q.Velocity.Length()*.145, travel)
@@ -362,7 +365,7 @@ func (g *lichSpellMesh) bolt(q p.ProjectileState, time float32) {
 			p := q.Position.Sub(dir.Mul(reach * u)).Add(side)
 			path[i] = worldPosition(p, h+w*.15*kingCos(seed+float32(n)*2.09+u*3.4))
 		}
-		tint := uint32(0x46dfd9)
+		tint := hue
 		if n == 1 {
 			tint = 0x9faaf5
 		}
@@ -447,6 +450,46 @@ func lichTargetSocket(s p.Snapshot, k *p.LichState, room p.RoomID) (point3, bool
 	return worldPosition(k.Target, 1.05), false
 }
 
+// The threads end at the actual launch points. They do not predict flight.
+func (g *lichSpellMesh) chargeVolley(s p.Snapshot, boss p.EnemyState, staff point3, progress, time float32) {
+	k := s.Lich
+	cross := combat.LichCrossfire(k)
+	rig := buildLichPose(boss, s)
+	for i := range config.LichVolleyCount {
+		lane := i - config.LichVolleyCount/2
+		from := staff
+		if cross && lane != 0 {
+			index := 0
+			if lane > 0 {
+				index++
+			}
+			if k.Phase == 3 && (lane == 1 || lane == -1) {
+				index += 2
+			}
+			m, strength := lichTabletPose(rig, time, index)
+			from = lichMix3(staff, jointPoint(m, 0, .03, .075), strength)
+		}
+		origin, dir, speed := combat.LichVolleyRay(k, g.dungeon, boss.RoomID, i)
+		to := worldPosition(origin, 1.38)
+		hue := arrivalTint(lichFXMint, 0xf092ff, (config.LichVolleySpeed-speed)/4)
+		if !cross {
+			width := float32(lane) * .44 * (1 - swingEase((progress-.7)/.3))
+			to = rl.Vector3Add(to, worldPosition(k.Direction.Perp().Mul(width), abs32(width)*.57))
+		}
+		var path [9]point3
+		for j := range path {
+			u := float32(j) / 8 * swingEase(progress/.55)
+			q := lichMix3(from, to, u)
+			q.Y += kingSin(math.Pi*u) * (.29 + .13*kingSin(time*6+float32(i)))
+			path[j] = q
+		}
+		head := path[len(path)-1]
+		g.stroke(path[:], .076, .69*progress, hue, true)
+		g.shard(head, worldPosition(dir, 0), .075+.09*progress, .21+.52*progress, .55+.45*progress, hue)
+		g.glow(head, .26, .30, .68*progress, hue)
+	}
+}
+
 func (g *lichSpellMesh) casts(s p.Snapshot, boss p.EnemyState, now float64) {
 	k := s.Lich
 	staff, hand, core := lichCastSockets(s, boss)
@@ -461,15 +504,7 @@ func (g *lichSpellMesh) casts(s p.Snapshot, boss p.EnemyState, now float64) {
 		}
 		switch k.Action {
 		case p.LichVolley:
-			// Five actual fan bolts gather close around the staff.
-			// Never draw the future projectile trajectories.
-			aim := k.Direction.Normalize()
-			side := aim.Perp()
-			for i := -2; i <= 2; i++ {
-				d := aim.Mul(kingCos(float32(i) * config.LichVolleySpread)).Add(side.Mul(kingSin(float32(i) * config.LichVolleySpread)))
-				q := rl.Vector3Add(staff, worldPosition(aim.Mul(.18+.36*t).Add(side.Mul(float32(i)*.23*t)), .08*kingSin(time*6+float32(i))))
-				g.shard(q, worldPosition(d, 0), .065+.08*t, .16+.42*t, .62+.36*t, lichFXMint)
-			}
+			g.chargeVolley(s, boss, staff, t, time)
 		case p.LichTeleport:
 			g.teleportVeil(k.Origin, time, .30+.50*t, false)
 			g.teleportVeil(k.Target, time+.7, .15+.64*t, true)
@@ -511,11 +546,7 @@ func (g *lichSpellMesh) casts(s p.Snapshot, boss p.EnemyState, now float64) {
 							height = 1.38
 						}
 						origin := worldPosition(q.SpawnPosition, height)
-						if rl.Vector3Distance(staff, origin) > 2.7 {
-							continue
-						}
-						path := [4]point3{staff, lichMix3(staff, origin, .43), lichMix3(staff, origin, .76), origin}
-						g.stroke(path[:], .12, .95*(1-age/4), lichFXWhite, true)
+						g.glow(origin, .28, .34, .78*(1-age/4), lichFXWhite)
 					}
 				}
 				for i := 0; i < 5; i++ {
@@ -605,7 +636,7 @@ func (r *Renderer) drawLichEffects(s p.Snapshot) {
 		}
 	}
 	if alive {
-		g.lichPlumes(buildLichPose(boss, s), float32(now/p.TickRate))
+		g.lichSoulFire(buildLichPose(boss, s), float32(now/p.TickRate))
 		r.drawLichCollapseStone(&g, s, now)
 		for _, z := range s.Lich.Zones {
 			g.zone(z, now, s.Lich.PrisonLock)

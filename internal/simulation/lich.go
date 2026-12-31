@@ -370,11 +370,10 @@ func (w *World) lichNextCast() {
 	patterns := [][]p.LichAction{
 		{p.LichGlide, p.LichVolley, p.LichGrasp, p.LichCurse, p.LichGlide, p.LichVolley, p.LichTeleport},
 		{p.LichGlide, p.LichThread, p.LichCurse, p.LichGrasp, p.LichSummon, p.LichVolley, p.LichTeleport, p.LichDrain, p.LichPrisonCast, p.LichRaise},
-		// The final collapse entry is followed immediately by relocation,
-		// not a whole stationary combo. Two displacement/reap sequences
-		// per rotation prevent geared melee heroes from face-tanking a
-		// static anchor through the entire short last stand.
-		{p.LichTeleport, p.LichReap, p.LichVolley, p.LichGlide, p.LichGrasp, p.LichTeleport, p.LichThread, p.LichCollapse, p.LichReap, p.LichPrisonCast, p.LichCurse, p.LichDrain, p.LichVolley, p.LichRaise},
+		// Leave time between the seals and prison for silence immunity
+		// to expire. Follow prison with a possible raise and a teleport
+		// while heroes break the lock.
+		{p.LichTeleport, p.LichReap, p.LichVolley, p.LichGlide, p.LichGrasp, p.LichTeleport, p.LichCurse, p.LichThread, p.LichCollapse, p.LichReap, p.LichDrain, p.LichVolley, p.LichPrisonCast, p.LichRaise},
 	}
 	list := patterns[l.Phase-1]
 	// Let the crystal/ward stage keep one visually distinct objective.

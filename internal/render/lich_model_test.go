@@ -44,25 +44,21 @@ func TestLichModelMeshKitAndPhysicalProps(t *testing.T) {
 	}
 }
 
-func TestLichWingsOpenBehindShoulders(t *testing.T) {
-	for _, side := range []float32{-1, 1} {
-		for row := range 2 {
-			for frame := range 90 {
-				tm := float32(frame) / 30
-				var span [3]float32
-				for phase, p := range []lichGesture{{}, {ward: 1}, {ward: 1, fury: 1}} {
-					m := lichWingMatrix(p, tm, side, row)
-					for i := range 4 {
-						q := lichQuillTip(row, i)
-						tip := jointPoint(m, side*q.x, q.y, q.z)
-						if tip.Z >= -.2 || tip.X*side <= 0 {
-							t.Fatalf("feather crossed body: phase %d row %d tip %+v", phase+1, row, tip)
-						}
-						span[phase] = max(span[phase], side*tip.X)
-					}
-				}
-				if span[0] >= span[1] || span[1] >= span[2] {
-					t.Fatal("wing span did not grow between phases", span)
+func TestLichTabletsByPhase(t *testing.T) {
+	_, _, boss := lichFXFixture()
+	for phase := 1; phase <= 3; phase++ {
+		k := protocol.LichState{ID: boss.ID, Phase: phase, Action: protocol.LichIdle, Direction: protocol.Vec2{Y: 1}}
+		rig := buildLichPose(boss, protocol.Snapshot{Tick: 120, Lich: &k})
+		for i := range 4 {
+			m, strength := lichTabletPose(rig, 4, i)
+			if (strength > .99) != (i < (phase-1)*2) {
+				t.Fatal("unexpected active tablet", phase, i, strength)
+			}
+			if strength > 0 {
+				next, _ := lichTabletPose(rig, 4+1.0/60, i)
+				from, to := jointPoint(m, 0, 0, 0), jointPoint(next, 0, 0, 0)
+				if d := rl.Vector3Distance(from, to); !(d > 0 && d < .04) {
+					t.Fatal("discontinuous tablet motion", phase, i, d)
 				}
 			}
 		}
@@ -201,7 +197,7 @@ func TestLichModelReview(t *testing.T) {
 					s.Lich = &k
 					drawLich(r.geometry, e, s, r.stylized)
 					fx := newLichSpellMesh(&r.kingWake, r.camera, nil, "", pos, true)
-					fx.lichPlumes(buildLichPose(e, s), float32(lichTime(s)/protocol.TickRate))
+					fx.lichSoulFire(buildLichPose(e, s), float32(lichTime(s)/protocol.TickRate))
 					fx.flush()
 				} else {
 					switch j {
@@ -288,6 +284,9 @@ func TestLichFastCastTimingAndRecovery(t *testing.T) {
 	for _, tc := range cases {
 		for phase := 1; phase <= 3; phase++ {
 			cue, recover := config.LichTempo(phase, tc.cue), config.LichTempo(phase, tc.recover)
+			if tc.action == protocol.LichCurse {
+				cue = config.LichCurseTicks
+			}
 			k := protocol.LichState{ID: 1, Phase: phase, Action: tc.action, Start: start, End: start + cue, Direction: protocol.Vec2{Y: 1}}
 			pose := func(tick float64) lichRigPose {
 				return buildLichPose(e, protocol.Snapshot{Tick: k.End + 1, SwarmTick: tick, Lich: &k})

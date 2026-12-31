@@ -20,7 +20,7 @@ func (g *lichSpellMesh) reapZone(z p.LichZone, t lichZoneTime) {
 		// around the caster, not a pre-drawn outline of the 9.5 m range.
 		alpha := .45 + .52*swingEase(t.progress)
 		for i := 0; i < 6; i++ {
-			a := float32(i)*math.Pi/3 + seed
+			a := float32(i)*math.Pi/3 + seed + 1.65*t.progress*t.progress
 			var path [8]point3
 			for j := range path {
 				u := float32(j) / float32(len(path)-1)
@@ -34,6 +34,7 @@ func (g *lichSpellMesh) reapZone(z p.LichZone, t lichZoneTime) {
 			u -= float32(math.Floor(float64(u)))
 			q := path[min(len(path)-1, int(u*float32(len(path)-1)))]
 			g.shard(q, v3(0, 1, 0), .106, .42, alpha*.95, lichFXWhite)
+			g.reapBlade(z.Position, a, t.progress, alpha)
 		}
 		return
 	}
@@ -90,9 +91,9 @@ func (g *lichSpellMesh) reapZone(z p.LichZone, t lichZoneTime) {
 		}
 		return row{ok: true, v: [5]wakeVertex{
 			lichV(point(front+half, .055), 0x9b54d8, 0),
-			lichV(point(front, .19+.20*shape), 0xffdcff, fade*energy*.98),
-			lichV(point(front-back*.24, .26+.32*height), 0xe7a1fc, fade*(.40+.56*shape)),
-			lichV(point(front-back*.58, .27+.54*height), 0x983fca, fade*(.25+.49*shape)),
+			lichV(point(front, .16+.18*shape), 0xfff3ff, fade*energy),
+			lichV(point(front-back*.16, .22+.18*height), 0xefafff, fade*(.44+.55*shape)),
+			lichV(point(front-back*.56, .26+.62*height), 0x8531ce, fade*(.27+.54*shape)),
 			lichV(point(front-back, height), 0x6d3c94, 0),
 		}}
 	}
@@ -114,4 +115,26 @@ func (g *lichSpellMesh) reapZone(z p.LichZone, t lichZoneTime) {
 		alpha := (1 - t.age/4) * fade
 		g.glow(worldPosition(z.Position, 1.05), .48, .70, alpha*.68, 0xe9a4ff)
 	}
+}
+
+// Six sickles draw in as the staff rises. Their tips sweep forward and
+// drop to the floor just before the six crests of the wave take over.
+func (g *lichSpellMesh) reapBlade(center p.Vec2, angle, progress, alpha float32) {
+	var edge [8]point3
+	var lastEdge, lastInner wakeVertex
+	for i := range edge {
+		u := float32(i) / float32(len(edge)-1)
+		a := angle - .51 + .94*u
+		curve := kingSin(math.Pi * u)
+		r := 2.08 - .93*progress*progress + .34*curve - .33*u
+		y := .24 + (1-swingEase((progress-.65)/.35))*(.48+.92*(1-u)) + .24*curve
+		edge[i] = lichOffset(center, a, r, y)
+		outer := lichV(edge[i], 0xffe6ff, alpha)
+		inner := lichV(lichOffset(center, a, r-.39*curve, y+.26*curve), 0x8c36dc, .35*alpha)
+		if i > 0 {
+			g.quad(lastEdge, outer, inner, lastInner)
+		}
+		lastEdge, lastInner = outer, inner
+	}
+	g.stroke(edge[:], .061, alpha, lichFXWhite, true)
 }

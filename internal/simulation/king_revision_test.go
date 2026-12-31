@@ -716,6 +716,47 @@ func TestKingLeapLockedLanding(t *testing.T) {
 	}
 }
 
+func TestKingLeapStrafeLead(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		velocity p.Vec2
+		wantY    float32
+	}{
+		{"strafe", p.Vec2{Y: 2}, 2 * config.KingLeapLeadSeconds},
+		{"dash", p.Vec2{Y: -30}, -config.KingLeapMaxLead},
+		{"retreat", p.Vec2{X: 5}, 0},
+		{"blocked", p.Vec2{Y: 5}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := kingArena(t, p.Guardian)
+			k, h := w.king, w.Players[1]
+			o := w.Dungeon.Room(k.boss.RoomID).Bounds.Center()
+			k.boss.Position = o
+			k.Phase, k.Pass = 2, config.KingLeapSlot-1
+			h.RoomID, h.Position, h.Velocity = k.boss.RoomID, o.Add(p.Vec2{X: 6}), tc.velocity
+			if tc.name == "blocked" {
+				w.Dungeon.Props = append(w.Dungeon.Props, dungeon.Prop{
+					Position: o.Add(p.Vec2{X: 5, Y: 1}), Half: p.Vec2{X: .08, Y: .08},
+				})
+			}
+			w.kingApproach()
+			want := h.Position.Add(p.Vec2{Y: tc.wantY})
+			if k.Action != p.KingLeap || k.RunOrigin.Add(k.Direction.Mul(k.RunLength)).Distance(want) > .001 {
+				t.Fatalf("unexpected leap toward %+v, length %f", k.Direction, k.RunLength)
+			}
+			h.Velocity = h.Velocity.Mul(-1)
+			h.Position = o.Add(p.Vec2{Y: -4})
+			for w.Tick < k.End && k.Action == p.KingLeap {
+				w.Tick++
+				w.kingLeap()
+			}
+			if k.LeapImpact == nil || k.LeapImpact.Origin.Distance(want) > .001 {
+				t.Fatal("leap followed a late dodge")
+			}
+		})
+	}
+}
+
 // A late sidestep succeeds while an unanticipated prop clips the actual
 // flight. Neither case retargets the boss, and a lethal hit cancels landing.
 func TestKingLeapDodgeWallAndCancel(t *testing.T) {

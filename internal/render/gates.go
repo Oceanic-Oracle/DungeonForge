@@ -186,7 +186,9 @@ func (r *Renderer) drawVoxelDoor(d protocol.DoorState) {
 		mat := r.geometry.material
 		mat.GetMap(rl.MapDiffuse).Color = rl.White
 		transform := gateArchTransform(r.dungeon, d)
-		rl.DrawMesh(r.gates.arch, mat, transform)
+		r.geometry.mask.withRoomStone(r.dungeon, d.Position, func() {
+			rl.DrawMesh(r.gates.arch, mat, transform)
+		})
 		rl.DrawMesh(r.gates.themeArch(theme), mat, transform)
 		for _, leaf := range gateTransforms(r.dungeon, d, r.gates.motion[d.ID].angle) {
 			rl.DrawMesh(r.gates.themeLeaf(theme), mat, leaf)
@@ -197,12 +199,16 @@ func (r *Renderer) drawVoxelDoor(d protocol.DoorState) {
 	const inset = .25
 	yaw := gateYaw(r.gates.motion[d.ID].angle)
 	width := d.Width/2 - inset
+	base := gateArchYaw(r.dungeon, d)
+	across := r.dungeon.Doors[d.ID].Inward.Perp()
+	r.geometry.mask.withRoomStone(r.dungeon, d.Position, func() {
+		for _, side := range []float32{-1, 1} {
+			post := worldPosition(d.Position.Add(across.Mul(-side*(width+inset/2))), 1.05)
+			r.geometry.Draw(ShapeCube, post, v3(.29, 2.2, .37), base, rgb(0x5c595e))
+		}
+	})
 	for _, side := range []float32{-1, 1} {
-		base := gateArchYaw(r.dungeon, d)
-		tangent := r.dungeon.Doors[d.ID].Inward.Perp().Mul(-side)
-		post := worldPosition(d.Position.Add(tangent.Mul(width+inset/2)), 1.05)
-		r.geometry.Draw(ShapeCube, post, v3(.29, 2.2, .37), base, rgb(0x5c595e))
-		hinge := worldPosition(d.Position.Add(tangent.Mul(width)), 1)
+		hinge := worldPosition(d.Position.Add(across.Mul(-side*width)), 1)
 		angle := base - side*yaw
 		transform := modelTransform(hinge, v3(1, 1, 1), angle)
 		center := rl.Vector3Transform(v3(-side*width/2, 0, 0), transform)

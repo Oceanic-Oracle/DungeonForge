@@ -291,13 +291,18 @@ func (w *World) lichBegin(action p.LichAction) bool {
 		l.volleyLeft = config.LichVolleyBursts(l.Phase)
 		w.lichLockVolley(h, false)
 	case p.LichCurse:
-		begin(config.LichCurseTicks, h.Position, h)
+		// Keep the full warning even at phase-three tempo. Clearing
+		// the centre on foot at base speed takes about half a second.
+		l.set(action, w.Tick, config.LichCurseTicks, h.Position, h)
 		life := uint64(config.LichCastEcho)
 		pulse := l.Phase >= 2
 		if pulse {
 			life = config.LichCurseLife
 		}
 		l.warning(action, h.Position, config.LichCurseRadius, life, pulse)
+		if l.Phase == 3 {
+			w.lichCurseFlanks()
+		}
 	case p.LichTeleport:
 		point, ok := w.lichTeleportPoint(h)
 		if !ok {
@@ -396,6 +401,47 @@ func (w *World) lichBegin(action p.LichAction) bool {
 		return false
 	}
 	return true
+}
+
+// The two small seals strike once. Keep a walkable exit along the cast
+// axis and skip any seal that would land in a wall or a broken floor.
+func (w *World) lichCurseFlanks() {
+	l := w.lich
+	floor := w.lichUniqueFloor(config.PlayerRadius)
+	canEscape := func(exit p.Vec2) bool {
+		if !uniqueClearLine(&floor, l.Target, exit) {
+			return false
+		}
+		for _, z := range l.zones {
+			if z.active && z.Kind == p.LichCollapse && combat.SegmentCircle(l.Target, exit, z.Position, z.Radius+config.PlayerRadius) {
+				return false
+			}
+		}
+		for _, e := range w.Enemies {
+			if !e.Dead && e.RoomID == l.boss.RoomID && combat.SegmentCircle(l.Target, exit, e.Position, e.Radius+config.PlayerRadius) {
+				return false
+			}
+		}
+		return true
+	}
+	escape := false
+	for _, sign := range []float32{-1, 1} {
+		exit := l.Target.Add(l.Direction.Mul(sign * (config.LichCurseRadius + .4)))
+		if canEscape(exit) {
+			escape = true
+			break
+		}
+	}
+	if !escape {
+		return
+	}
+	for _, sign := range []float32{-1, 1} {
+		point := l.Target.Add(l.Direction.Perp().Mul(sign * config.LichCurseSideOffset))
+		if !uniqueClearLine(&floor, l.Target, point) || !w.lichFree(point, config.LichCurseSideRadius, false) || w.lichOnCollapse(point, config.LichCurseSideRadius) {
+			continue
+		}
+		l.warning(p.LichCurse, point, config.LichCurseSideRadius, config.LichCastEcho, false)
+	}
 }
 
 func (w *World) lichTargetAlive(h *Player) bool {
@@ -611,13 +657,8 @@ func (w *World) lichImpact() {
 	case p.LichVolley:
 		l.volleys[l.Start] = map[*Player]bool{}
 		for i := 0; i < config.LichVolleyCount; i++ {
-			a := float32(i-config.LichVolleyCount/2) * config.LichVolleySpread
-			direction := combat.Rotate(l.Direction, a)
-			origin := l.boss.Position.Add(direction.Mul(.4))
-			if !w.Dungeon.LineClear(l.boss.Position, origin) || l.Target.Distance(l.boss.Position) < .8 {
-				origin = l.boss.Position
-			}
-			bolt := w.spawnProjectile(p.LichBolt, l.ID, true, origin, direction, config.LichVolleySpeed, config.LichVolleyDamage, config.LichVolleyRadius, 2.4)
+			origin, direction, speed := combat.LichVolleyRay(&l.LichState, w.Dungeon, l.boss.RoomID, i)
+			bolt := w.spawnProjectile(p.LichBolt, l.ID, true, origin, direction, speed, config.LichVolleyDamage, config.LichVolleyRadius, 2.4)
 			bolt.lichVolley = l.Start
 			bolt.Height = 1.38
 		}

@@ -60,7 +60,29 @@ func lichHazardPulseAge(z protocol.LichZone, t lichZoneTime) (float32, bool) {
 // A warning strengthens as its impact approaches, and then changes from
 // a dormant inscription to turbulent violet spectral residue.
 func (g *lichSpellMesh) curseZone(z protocol.LichZone, t lichZoneTime) {
-	r := max(float32(.25), z.Radius)
+	if z.Radius <= 0 {
+		return
+	}
+	r := z.Radius
+	// Sparse notches point to the true damage radius, even when the
+	// middle of the inscription is hidden by a group of heroes.
+	flank := z.Radius == config.LichCurseSideRadius
+	power := (.56 + .44*swingEase(t.progress)) * t.fade
+	for i := range 4 {
+		a := float32(i)*math.Pi/2 + .20*(1-t.progress)
+		tip := z.Position.Add(lichAxis(a).Mul(r))
+		for _, sign := range [...]float32{-1, 1} {
+			end := z.Position.Add(lichAxis(a + sign*min(.58, .76/r)).Mul(max(.62*r, r-.50)))
+			g.floorStroke(tip, end, .095, .036, power, 0xfea0ff)
+		}
+		if flank {
+			g.floorStroke(tip, z.Position.Add(lichAxis(a).Mul(.23)), .065, .035, .86*power, 0xc063ed)
+		}
+	}
+	if flank {
+		g.curseFlank(z, t, power)
+		return
+	}
 	seed := float32(z.Impact%97) * .37
 	hue, shade := uint32(0xe8a9ff), uint32(0x9d50dd)
 	if z.End-z.Impact > 24 {
@@ -112,6 +134,27 @@ func (g *lichSpellMesh) curseZone(z protocol.LichZone, t lichZoneTime) {
 			at := lichOffset(center, a, r*(.27+.62*u), .57+1.10*kingSin(math.Pi*u))
 			g.shard(at, v3(kingCos(a), .8, kingSin(a)), .12*(1-u), .42+.21*u, .86*(1-u)*t.fade, hue)
 		}
+	}
+}
+
+// The small seals have no residual fire. The suspended spike strikes
+// once at Impact and breaks into splinters above the fading inscription.
+func (g *lichSpellMesh) curseFlank(z protocol.LichZone, t lichZoneTime, power float32) {
+	const tint = 0xfea0ff
+	at := z.Position
+	if !t.active {
+		y := .52 + 1.46*(1-swingEase((t.progress-.64)/.36))
+		q := worldPosition(at, y)
+		g.shard(q, v3(0, -1, 0), .24, 1.06, power, tint)
+		g.glow(q, .37, .82, .44*power, 0xd840ff)
+		return
+	}
+	u := min(float32(1), t.age/10)
+	g.glow(worldPosition(at, .32), .84, 1.40, power*(1-u), tint)
+	for i := range 6 {
+		a := float32(i) * math.Pi / 3
+		q := lichOffset(at, a, z.Radius*(.15+.71*u), .21+1.24*kingSin(math.Pi*u))
+		g.shard(q, v3(kingCos(a), 1-2*u, kingSin(a)), .14, .56, power*(1-u), tint)
 	}
 }
 

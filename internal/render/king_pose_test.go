@@ -75,7 +75,7 @@ func TestKingMeshAxes(t *testing.T) {
 			if voxel {
 				name = "morgrave-voxel.obj.gz"
 			}
-			exportSculptures(t, filepath.Join(dir, name), parts[:], []string{"cuirass", "helm", "skull", "diadem", "tine", "pauldron", "limb", "gauntlet", "boot", "mantle", "sword", "cracks", "reliquary", "soul"})
+			exportSculptures(t, filepath.Join(dir, name), parts[:], []string{"cuirass", "helm", "skull", "diadem", "soul-flame", "pauldron", "limb", "gauntlet", "boot", "mantle", "sword", "runes", "cracks", "reliquary", "soul"})
 		}
 		for i, m := range parts {
 			if len(m.vertices) == 0 || len(m.vertices)*2 != len(m.texcoords)*3 || len(m.paint) != 2*len(m.texcoords) {

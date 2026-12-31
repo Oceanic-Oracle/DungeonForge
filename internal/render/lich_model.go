@@ -330,7 +330,7 @@ func lichWindup(rest lichGesture, action protocol.LichAction, t float32) lichGes
 }
 
 // The shell opens on a bowed figure. Unfold the arms and lift the robe
-// with the wings while the body is visible, then settle into idle.
+// as the body is visible, then settle into idle.
 func lichArrivalGesture(rest lichGesture, u float32) lichGesture {
 	if u >= 1 {
 		return rest
@@ -734,16 +734,16 @@ func drawLich(g *PrimitiveGeometry, e protocol.EnemyState, s protocol.Snapshot, 
 	}
 	world := func(m rl.Matrix) rl.Matrix { return rl.MatrixMultiply(m, rig.root) }
 	body := func(part int, m rl.Matrix, glow, spec float32) { draw(part, world(m), glow, spec, white) }
-	// Both fans share the torso pivot with the mantle. The lower vanes
-	// follow the upper ones a fraction of a beat later.
-	for j, side := range []float32{-1, 1} {
-		for row := range 2 {
-			wing := rl.MatrixMultiply(lichWingMatrix(p, t, side, row), rig.body)
-			body(lichPinionLeft+j+2*row, wing, .06, .37)
+	if !e.Dead && s.Lich != nil {
+		for index := range 4 {
+			m, strength := lichTabletPose(rig, t, index)
+			if strength <= .01 {
+				continue
+			}
+			draw(lichTablet, m, .09, .38, white)
 			if !shadow {
-				tint := color.RGBA{R: 255, G: uint8(mixKing(255, 87, p.fury)), B: 255, A: white.A}
-				pulse := .32 + .17*p.ward + .19*p.fury + .41*p.force + .09*kingSin(t*3.1-float32(row))
-				draw(lichPinionLightLeft+j+2*row, world(wing), pulse, .16, tint)
+				tint := color.RGBA{R: 255, G: uint8(mixKing(255, 111, p.fury)), B: 255, A: white.A}
+				draw(lichTabletRune, m, .52+.19*p.force+.1*kingSin(t*4+float32(index)), .13, tint)
 			}
 		}
 	}

@@ -80,68 +80,32 @@ func (g *lichSpellMesh) arrivalFragments(room arrivalRoom, time float32) {
 	}
 }
 
-// Unfurl two fans of torn spectral feathers from just behind the shoulders.
-// Project their spread across the view, but sweep the tips back in depth
-// and let the lower plumes lag the leading edge as the figure rises.
-func (g *lichSpellMesh) arrivalWings(room arrivalRoom, time float32) {
+// At the rupture, souls break out of the crypt floor and spiral upward.
+func (g *lichSpellMesh) arrivalSoulPillars(room arrivalRoom, time float32) {
 	b := (room.phase - lichArrivalBurst) / (1 - lichArrivalBurst)
 	if b <= 0 || b >= 1 {
 		return
 	}
-	center := worldPosition(room.origin, 1.84)
-	// Match the camera's horizontal axis, including at the edges of
-	// the view, where facing the lens directly would tilt the entire fan.
-	_, right, _ := g.cameraAxes(g.camera.Target)
-	back := v3(right.Z, 0, -right.X)
-	for _, side := range []float32{-1, 1} {
-		for i := 0; i < 13; i++ {
-			f := float32(i) / 12
-			spread := easeKing((b - .13*f) / .30)
-			fade := easeKing((b - .47 - .10*f) / (.53 - .10*f))
-			alpha := spread * (1 - fade)
-			if alpha < .008 {
-				continue
-			}
-			// Curved leading edge, fluted trailing edge and separated tips.
-			span := (3.5 - 1.6*f + .23*kingSin(float32(i)*4.7)) * spread
-			rise := 1.86 - 3.8*f + .21*kingSin(float32(i)*2.8)
-			edge := arrivalTint(0x86eeff, 0xd78aff, f)
-			// The first downstroke sheds the trailing edges.
-			beat := easeKing((b - .39 - .11*f) / .43)
-			var last [5]wakeVertex
-			for j := 0; j <= 16; j++ {
-				v := float32(j) / 16
-				arc := kingSin(v * math.Pi)
-				wave := kingSin(9*v + f*7 - 10*time + side*.27)
-				x := .26 + (span+.9*fade)*v + .32*arc
-				z := .23 + .66*arc + v*(.29-.82*f) + .18*wave*v
-				y := 1.68 + .72*spread + rise*v*v*spread + (.64-1.04*f)*arc + .18*v*wave - beat*(.47+v*(.95-f))
-				at := rl.Vector3Add(v3(center.X, y, center.Z), rl.Vector3Add(rl.Vector3Scale(right, side*x), rl.Vector3Scale(back, z)))
-				cross := rl.Vector3Add(v3(0, 1, 0), rl.Vector3Scale(right, side*(.35-rise*v*.56)))
-				width := (.15 + .34*arc) * (.76 + .23*wave) * (1 - v*v*v)
-				power := alpha * easeKing(v/.22) * (1 - easeKing((v-.81)/.19)) * (1 - .28*f)
-				if i%2 != 0 {
-					power *= .76
-				}
-				point := func(d float32, tint uint32, a float32) wakeVertex {
-					return lichV(rl.Vector3Add(at, rl.Vector3Scale(cross, d*width)), tint, power*a)
-				}
-				if j == 14 && beat > 0 {
-					shard := rl.Vector3Add(at, v3(side*fade, 1.9*fade, 0))
-					g.shard(shard, cross, .057, .27, beat*alpha, edge)
-					g.glow(shard, .18, .18, .52*beat*alpha, edge)
-				}
-				row := [5]wakeVertex{
-					point(-1, 0x421596, 0), point(-.19, 0x170a39, .93),
-					point(.14, 0x7647ff, .94), point(.30, edge, .96), point(1, 0x4131ba, 0),
-				}
-				if j > 0 {
-					for k := range 4 {
-						g.quad(last[k], last[k+1], row[k+1], row[k])
-					}
-				}
-				last = row
-			}
+	for i := range 12 {
+		seed := arrivalHash(uint32(i)*233 + arrivalRoomSeed(room.room.ID))
+		u := easeKing((b - .11*seed) / .53)
+		alpha := easeKing(b/.12) * (1 - easeKing((b-.41-.15*seed)/.44))
+		if alpha <= .004 {
+			continue
 		}
+		var path [16]point3
+		for j := range path {
+			f := float32(j) / float32(len(path)-1)
+			v := u * f
+			angle := float32(i)*2.39996 + .94*v + .13*kingSin(6*v+seed*3+time*4)
+			dist := (.7+1.9*seed)*(.45+.55*u) + .36*kingSin(4*v)
+			path[j] = lichOffset(room.origin, angle, dist, .08+(2.6+1.9*seed)*v+.92*b*b)
+		}
+		tint := arrivalTint(0x71ffe4, 0xc17bff, seed)
+		g.stroke(path[:], .21, alpha*.50, tint, true)
+		g.stroke(path[:], .045, alpha*.94, lichFXWhite, true)
+		tip := path[len(path)-1]
+		g.glow(tip, .26, .42, .71*alpha, tint)
+		g.shard(tip, v3(0, 1, 0), .08, .33, alpha, tint)
 	}
 }

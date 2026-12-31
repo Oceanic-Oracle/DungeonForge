@@ -358,7 +358,7 @@ func (r *Renderer) drawLichArrival(s p.Snapshot) bool {
 		g.arrivalSparks(room, time)
 		g.arrivalSpirits(room, time)
 		g.arrivalFragments(room, time)
-		g.arrivalWings(room, time)
+		g.arrivalSoulPillars(room, time)
 	} else {
 		g.arrivalMist(room, now)
 	}

@@ -2,6 +2,7 @@ package render
 
 import (
 	d "dungeonforge/internal/dungeon"
+	"dungeonforge/internal/protocol"
 	rl "github.com/gen2brain/raylib-go/raylib"
 )
 
@@ -11,6 +12,19 @@ type masonry struct {
 }
 
 func roomStone(region d.Region) masonry { return masonry{from: region, to: region} }
+
+// Room bounds include the threshold at each end of a passage. Match its
+// wall even when viewed from the corridor, then leave the gate leaves,
+// boss trim and other props in their own materials.
+func (m roomMask) withRoomStone(floor *d.Dungeon, at protocol.Vec2, draw func()) {
+	if m.material >= 0 {
+		if room := floor.Room(floor.FindRoom(at)); room != nil && room.Region != 0 {
+			m.stone(roomStone(room.Region))
+			defer m.stone(masonry{})
+		}
+	}
+	draw()
+}
 
 // The ramp runs along the passage axis, even when the transverse coordinates
 // shear. The graph traversal order need not match the order of the rectangles.

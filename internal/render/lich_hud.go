@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"dungeonforge/internal/combat"
 	"dungeonforge/internal/config"
 	p "dungeonforge/internal/protocol"
 	rl "github.com/gen2brain/raylib-go/raylib"
@@ -65,6 +66,16 @@ type lichHUDInfo struct {
 func lichActiveCastLabel(k *p.LichState) string {
 	if k == nil {
 		return ""
+	}
+	if combat.LichCrossfire(k) {
+		return altarText("Crossfire · Sidestep", "Перекрёстный залп · Шаг в сторону")
+	}
+	if k.Action == p.LichCurse && k.Phase == 3 {
+		for _, z := range k.Zones {
+			if z.Kind == p.LichCurse && z.Start == k.Start && z.Radius == config.LichCurseSideRadius {
+				return altarText("Curse · Leave the seals", "Проклятие · Выйдите из печатей")
+			}
+		}
 	}
 	if k.Action == p.LichVolley && k.Phase >= 2 {
 		return altarText("Soul volleys · Dodge the sequence", "Залпы душ · Уклоняйтесь от серии")

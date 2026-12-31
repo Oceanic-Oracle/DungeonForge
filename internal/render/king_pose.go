@@ -149,6 +149,7 @@ func morgraveClock(s protocol.Snapshot) protocol.Snapshot {
 const kingCutLoad = float64(config.KingSweepLoadTicks) / config.KingSweepTicks
 const kingCutFollowTicks = config.KingSweepFollowTicks
 const kingHewLoad = 12. / 16
+const kingRoarPlant = .44
 
 func sweepAngle(side float32, age float32) float32 { return config.KingSweepAngle(int8(side), age) }
 
@@ -362,8 +363,8 @@ func kingPose(s protocol.Snapshot) royalPose {
 			p.grip.X -= .61 * kingSin(math.Pi*u) * kingSin(math.Pi*u)
 			return p
 		}
-		if t < .44 {
-			return blendKing(raised, set, (t-.28)/.16)
+		if t < kingRoarPlant {
+			return blendKing(raised, set, (t-.28)/(kingRoarPlant-.28))
 		}
 		return blendKing(set, plantedKing(), (t-.49)/.29)
 	case protocol.KingLeap:
@@ -526,18 +527,27 @@ func drawKing(g *PrimitiveGeometry, e protocol.EnemyState, s protocol.Snapshot, 
 		scene.setFloat("actorLight", 1)
 		defer scene.setFloat("actorLight", 0)
 		defer scene.setFloat("swarmGlow", 0)
+	} else if scene == nil {
+		defer rl.SetShaderValue(g.shader, g.skullGlow, []float32{0}, rl.ShaderUniformFloat)
 	}
 	p := kingPose(s)
+	charge := kingRuneCharge(k, age)
+	fire := kingSoulFire(k, p, age)
+	if e.Dead {
+		charge, fire = 0, 0
+	}
 	draw := func(part int, m rl.Matrix) {
 		mat := g.material
 		if shadow {
 			mat = scene.depthMaterial
-		} else if scene != nil {
+		} else {
 			key := materialMetal
 			glow := float32(.09)
 			switch part {
 			case mantle:
 				key = materialCloth
+			case parade:
+				glow = .24
 			case skullFace:
 				key = materialBone
 				glow = .83
@@ -545,6 +555,10 @@ func drawKing(g *PrimitiveGeometry, e protocol.EnemyState, s protocol.Snapshot, 
 				key = materialStone
 			case soul:
 				glow = 1.1
+			case kingRunes:
+				glow = .24 + 1.36*charge + .54*fire
+			case kingSoulFlame:
+				glow = .58 + .28*fire
 			case fissure:
 				glow = .40
 				if k.Phase == 2 {
@@ -558,7 +572,6 @@ func drawKing(g *PrimitiveGeometry, e protocol.EnemyState, s protocol.Snapshot, 
 				if k.Action == protocol.Exposed && k.Phase == 2 {
 					// Drain the crack light as the body sags, then a short
 					// blue pulse when the next burst is about to begin.
-					age := float32(float64(s.Tick)-float64(k.Start)) + s.FrameOffset*protocol.TickRate
 					left := float32(k.End-k.Start) - age
 					pulse := float32(0)
 					if left > 0 && left < kingRiseTicks {
@@ -567,12 +580,19 @@ func drawKing(g *PrimitiveGeometry, e protocol.EnemyState, s protocol.Snapshot, 
 					glow = mixKing(glow, .18+.12*(.5+.5*kingSin(age*.65)), p.tired) + .65*pulse
 				}
 			}
-			mat = scene.materials[materialRoyal]
-			scene.setFloat("specularStrength", surfaceStyles[key].specular)
-			scene.setFloat("swarmGlow", glow)
-		}
-		if !shadow {
-			mat.GetMap(rl.MapDiffuse).Color = rl.White
+			if scene != nil {
+				mat = scene.materials[materialRoyal]
+				scene.setFloat("specularStrength", surfaceStyles[key].specular)
+				scene.setFloat("swarmGlow", glow)
+			} else {
+				rl.SetShaderValue(g.shader, g.skullGlow, []float32{glow}, rl.ShaderUniformFloat)
+			}
+			tint := rl.White
+			if part == kingRunes {
+				v := uint8(125 + 130*min(float32(1), charge+.55*fire))
+				tint.R, tint.G, tint.B = v, v, v
+			}
+			mat.GetMap(rl.MapDiffuse).Color = tint
 		}
 		rl.DrawMesh(kit[part], mat, rl.MatrixMultiply(m, root))
 		if scene != nil {
@@ -649,7 +669,11 @@ func drawKing(g *PrimitiveGeometry, e protocol.EnemyState, s protocol.Snapshot, 
 		nominal := kingCarry(p.beast, 0).along(.68)
 		p.grip = rl.Vector3Add(p.grip, rl.Vector3Scale(rl.Vector3Subtract(anchor, nominal), p.socket))
 	}
-	draw(sword, bladeMatrix(p.grip, p.axis, p.edge, 1, 1))
+	weapon := bladeMatrix(p.grip, p.axis, p.edge, 1, 1)
+	draw(sword, weapon)
+	if !shadow {
+		draw(kingRunes, weapon)
+	}
 	link := func(a, b point3, w float32) {
 		d := rl.Vector3Subtract(b, a)
 		draw(vambrace, kingAxis(rl.Vector3Lerp(a, b, .5), d, rl.Vector3Length(d), w))
@@ -691,8 +715,8 @@ func drawKing(g *PrimitiveGeometry, e protocol.EnemyState, s protocol.Snapshot, 
 			boot = rl.MatrixMultiply(rl.MatrixRotateX(pitch), boot)
 		}
 		draw(bootPlate, boot)
-		link(foot, knee, .73)
-		link(knee, hip, .84)
+		link(foot, knee, .84)
+		link(knee, hip, .94)
 		shoulder := joint(x*.45, 1.06, 0)
 		hand := p.grip
 		if x > 0 {
@@ -719,8 +743,8 @@ func drawKing(g *PrimitiveGeometry, e protocol.EnemyState, s protocol.Snapshot, 
 		}
 		hand = rl.Vector3Lerp(hand, v3(x*(1.52+.10*p.cry), 2.77+.09*p.cry, -.27-.10*p.cry), p.spread)
 		elbow := kingElbow(shoulder, hand, x)
-		link(shoulder, elbow, .64)
-		link(elbow, hand, .71)
+		link(shoulder, elbow, .76)
+		link(elbow, hand, .85)
 		if x < 0 {
 			// Knuckle row runs ALONG the handle; fingers curl ACROSS it.
 			// Glove mesh X follows sword Y and glove Y follows sword X.
@@ -735,11 +759,15 @@ func drawKing(g *PrimitiveGeometry, e protocol.EnemyState, s protocol.Snapshot, 
 				draw(gauntlet, kingAxis(hand, up, .88, .78))
 			}
 		}
-		size := float32(.64)
 		yaw := p.twist
 		if x < 0 {
 			yaw += math.Pi
 		}
-		draw(parade, modelTransform(shoulder, v3(size, size, size), yaw))
+		pad := modelTransform(shoulder, v3(.77, .64, .77), yaw)
+		draw(parade, pad)
+		if !shadow && fire > .01 {
+			anchor := rl.Vector3Transform(v3(.36, .12, 0), pad)
+			draw(kingSoulFlame, kingFlameFrame(anchor, x, tick, fire, sprint))
+		}
 	}
 }
