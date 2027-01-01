@@ -13,26 +13,36 @@ type sickleFlight struct {
 	hits      map[*Player]bool
 }
 
+// Both interception and damage must use the same clipped segment. Previewing
+// a returning sickle must not change its velocity before the actual step.
+func (w *World) sickleSegment(q *Projectile, caster *Enemy, maxStep float32) (end, velocity p.Vec2, finished bool) {
+	flight := q.sickle
+	start := q.Position
+	velocity = q.Velocity
+	remaining := flight.reach - start.Distance(q.SpawnPosition)
+	if flight.returning {
+		remaining = start.Distance(caster.Position)
+		velocity = caster.Position.Sub(start).Normalize().Mul(config.SickleSpeed)
+	}
+	end = start.Add(velocity.Normalize().Mul(max(0, min(maxStep, remaining))))
+	if !w.Dungeon.LineClear(start, end) {
+		return w.clipSegment(start, end), velocity, true
+	}
+	return end, velocity, remaining <= maxStep
+}
+
 func (w *World) sickleStep(q *Projectile, dt float32, before map[*Player]p.Vec2) bool {
 	caster, flight := w.Enemies[q.OwnerID], q.sickle
 	if flight == nil || caster == nil || caster.Dead {
 		return true
 	}
 	start := q.Position
-	remaining := flight.reach - start.Distance(q.SpawnPosition)
-	if flight.returning {
-		remaining = start.Distance(caster.Position)
-		q.Velocity = caster.Position.Sub(start).Normalize().Mul(config.SickleSpeed)
-	}
 	maxStep := float32(config.SickleSpeed) * dt
 	if maxStep <= 0 {
 		return false
 	}
-	end := start.Add(q.Velocity.Normalize().Mul(max(0, min(maxStep, remaining))))
-	blocked := !w.Dungeon.LineClear(start, end)
-	if blocked {
-		end = w.clipSegment(start, end)
-	}
+	end, velocity, finished := w.sickleSegment(q, caster, maxStep)
+	q.Velocity = velocity
 	reach := q.Radius + config.PlayerRadius
 	for _, h := range w.targets() {
 		if h.Dead || h.RoomID != caster.RoomID || flight.hits[h] {
@@ -49,7 +59,7 @@ func (w *World) sickleStep(q *Projectile, dt float32, before map[*Player]p.Vec2)
 		}
 	}
 	q.Position = end
-	if !blocked && remaining > maxStep {
+	if !finished {
 		return false
 	}
 	if flight.returning {

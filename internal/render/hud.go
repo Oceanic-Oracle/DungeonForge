@@ -48,6 +48,8 @@ func (r *Renderer) playerBarPoint(snapshot protocol.Snapshot, player protocol.Pl
 }
 
 func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
+	w, h := float32(rl.GetScreenWidth()), float32(rl.GetScreenHeight())
+	reserved := plateHUDReserved(snapshot, w, h)
 	for _, player := range snapshot.Players {
 		if player.Dead {
 			continue
@@ -58,11 +60,25 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 			badgeIcon(protocol.Fear, int32(point.X)-49, int32(point.Y)+4, rgb(0xe9a7ff))
 		}
 		r.hud.healthBar(player, int32(point.X)-35, int32(point.Y), 70, 8, color.RGBA{R: 65, G: 190, B: 85, A: 255})
+		reserved = append(reserved, rl.Rectangle{X: point.X - 39, Y: point.Y - 3, Width: 78, Height: 14})
+		if player.Conditions.Active(protocol.Fear, snapshot.Tick) {
+			reserved = append(reserved, rl.Rectangle{X: point.X - 62, Y: point.Y - 9, Width: 24, Height: 26})
+		}
 	}
 	for _, g := range snapshot.Ghosts {
 		point := rl.GetWorldToScreen(worldPosition(g.Position, 2.25), r.camera)
 		bar(int32(point.X)-21, int32(point.Y), 42, 5, g.Resources.HP, g.Resources.MaxHP, white)
+		reserved = append(reserved, rl.Rectangle{X: point.X - 25, Y: point.Y - 3, Width: 50, Height: 11})
 	}
+	type plateVisual struct {
+		enemy   protocol.EnemyState
+		label   string
+		tint    color.RGBA
+		focused bool
+	}
+	visuals := map[protocol.EntityID]plateVisual{}
+	specs := make([]enemyPlateSpec, 0, len(snapshot.Enemies))
+	near := map[protocol.EntityID]rl.Vector2{}
 	for _, enemy := range snapshot.Enemies {
 		if enemy.Dead || enemy.State == protocol.Emerging {
 			continue
@@ -76,9 +92,10 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 			label = altarText("Ward crystal", "Кристалл защиты")
 			height = 1.65
 		case protocol.SkeletonCleric:
-			if isLichHealer(snapshot, enemy) {
-				label = altarText("Cleric", "Клирик")
-				if enemy.State == "heal" && enemy.HealTargetID == snapshot.Lich.ID {
+			label = altarText("Cleric", "Клирик")
+			if enemy.State == "heal" {
+				label = altarText("Cleric · healing!", "Клирик · лечит!")
+				if isLichHealer(snapshot, enemy) && enemy.HealTargetID == snapshot.Lich.ID {
 					label = altarText("Healing the Lich", "Лечит Лича")
 				}
 			}
@@ -130,7 +147,8 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 			label = Text("Exploding skull")
 		}
 		point := rl.GetWorldToScreen(worldPosition(enemy.Position, height), r.camera)
-		if enemy.Kind == protocol.LichCrystal || enemy.Kind == protocol.LichAnchor || enemy.Kind == protocol.LichPrison || isLichHealer(snapshot, enemy) {
+		fixed := enemy.Kind == protocol.LichCrystal || enemy.Kind == protocol.LichAnchor || enemy.Kind == protocol.LichPrison || isLichHealer(snapshot, enemy)
+		if fixed {
 			var visible bool
 			point, visible = lichObjectBarPoint(snapshot, enemy, float32(textWidth(label, 13)), height, float32(rl.GetScreenWidth()), float32(rl.GetScreenHeight()), r.camera)
 			if !visible {
@@ -143,19 +161,95 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 				point = rl.GetWorldToScreen(worldPosition(enemy.Position, 0), r.camera)
 				point.Y += 24
 			}
-			width := max(int32(56), textWidth(label, 13)+8)
-			rl.DrawRectangle(int32(point.X)-width/2, int32(point.Y)-17, width, 18, rl.Fade(ink, .86))
+		}
+		priority, tint := enemyPlateStyle(enemy)
+		if fixed {
+			priority = 5
+		}
+		spec := enemyPlateSpec{id: enemy.ID, anchor: point, width: 56, below: 7, priority: priority, canCompact: priority == 0, fixed: fixed}
+		if label != "" {
+			spec.width = max(spec.width, float32(textWidth(label, 13)+10))
+			spec.above = 18
 		}
 		if enemy.Trait != "" {
-			drawTraitLabel(enemy.Trait, int32(point.X), int32(point.Y))
-		}
-		if label != "" {
-			drawText(label, int32(point.X)-textWidth(label, 13)/2, int32(point.Y)-16, 13, white)
+			spec.width = max(spec.width, float32(traitLabelWidth(enemy.Trait)))
+			spec.above += 23
+			spec.canCompact = false
 		}
 		if enemy.BoneShield > 0 {
-			bar(int32(point.X)-28, int32(point.Y)+7, 56, 4, enemy.BoneShield, config.BoneShieldHP, rgb(0xbdeea1))
+			spec.below = 11
 		}
-		bar(int32(point.X)-28, int32(point.Y), 56, 7, enemy.HP, enemy.MaxHP, color.RGBA{R: 210, G: 60, B: 50, A: 255})
+		visuals[enemy.ID] = plateVisual{enemy: enemy, label: label, tint: tint}
+		specs = append(specs, spec)
+		if point.X >= 4 && point.X <= w-4 && point.Y >= 4 && point.Y <= h-4 {
+			near[enemy.ID] = rl.GetWorldToScreen(worldPosition(enemy.Position, .35), r.camera)
+		}
+	}
+	if !motion.unfocused && !r.HideInteraction && !r.chart.open && !UIBlocksAttack() {
+		if id := focusedPlate(near, rl.GetMousePosition()); id != 0 {
+			v := visuals[id]
+			v.focused = true
+			if v.label == "" {
+				switch v.enemy.Kind {
+				case protocol.SkeletonWarrior:
+					v.label = altarText("Warrior", "Воин")
+				case protocol.SkeletonArcher:
+					v.label = altarText("Archer", "Лучник")
+				}
+			}
+			visuals[id] = v
+			for i := range specs {
+				if specs[i].id == id {
+					specs[i].priority = max(specs[i].priority, 4)
+					specs[i].canCompact = false
+					if v.label != "" {
+						specs[i].width = max(specs[i].width, float32(textWidth(v.label, 13)+10))
+						specs[i].above = max(specs[i].above, 18)
+						if v.enemy.Trait != "" {
+							specs[i].above = 41
+						}
+					}
+				}
+			}
+		}
+	}
+	for _, placement := range placeEnemyPlatesChecked(specs, reserved, w, h, func(spec enemyPlateSpec, point rl.Vector2) bool {
+		return visibleLichObjectBar(snapshot, point, float32(textWidth(visuals[spec.id].label, 13)), w, h)
+	}) {
+		v := visuals[placement.spec.id]
+		point := placement.point
+		x, y := int32(point.X), int32(point.Y)
+		if point != placement.spec.anchor {
+			rl.DrawLineEx(placement.spec.anchor, rl.Vector2{X: point.X, Y: point.Y + 7}, 1.4, rl.Fade(ink, .85))
+			rl.DrawLineEx(placement.spec.anchor, rl.Vector2{X: point.X, Y: point.Y + 7}, .8, rl.Fade(v.tint, .65))
+		}
+		width := int32(56)
+		if placement.compact {
+			width = 44
+		}
+		if !placement.compact {
+			if v.enemy.Trait != "" {
+				ty := y
+				if v.label != "" {
+					ty -= 18
+				}
+				drawTraitLabel(v.enemy.Trait, x, ty)
+			}
+			if v.label != "" {
+				labelW := max(int32(56), textWidth(v.label, 13)+10)
+				rl.DrawRectangle(x-labelW/2, y-18, labelW, 18, rl.Fade(ink, .90))
+				drawText(v.label, x-textWidth(v.label, 13)/2, y-16, 13, v.tint)
+			}
+		}
+		if v.enemy.BoneShield > 0 {
+			bar(x-width/2, y+7, width, 4, v.enemy.BoneShield, config.BoneShieldHP, rgb(0xbdeea1))
+		}
+		bar(x-width/2, y, width, 7, v.enemy.HP, v.enemy.MaxHP, color.RGBA{R: 210, G: 60, B: 50, A: 255})
+		if v.focused {
+			rl.DrawRectangleLines(x-width/2-2, y-1, width+4, 10, gold)
+		} else if v.enemy.Kind == protocol.SkeletonCleric {
+			rl.DrawRectangleLines(x-width/2, y, width, 7, rgb(0x9debd3))
+		}
 	}
 }
 func visitedRoomLabel(snapshot protocol.Snapshot, id protocol.RoomID) string {
@@ -226,7 +320,7 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 				continue
 			}
 			shown++
-			msg := runNotice(messages[index])
+			msg := playerRunNotice(messages[index], local.Class)
 			height := int32(22)
 			if textWidth(msg, 13) > width-10 {
 				height = 36
@@ -261,6 +355,7 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 			centerText(text, x+w/2, 28, 18, gold)
 		}
 	}
+	r.drawHordeHUD(snapshot, spectator(snapshot, local).RoomID)
 	if snapshot.WaitingHost == 0 && snapshot.WaitingForReward && local.Offer.Token == 0 && !local.Dead {
 		rewardLine(Text("Waiting for a teammate to choose a reward before combat."), int32(rl.GetScreenWidth()/2)+125, 158, int32(rl.GetScreenWidth())-300, 18, gold)
 	} else if snapshot.WaitingHost == 0 && !snapshot.WaitingForReward && local.Offer.Token != 0 && !local.Dead && !snapshot.Victory && !snapshot.Defeat {
@@ -309,6 +404,19 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 		uiWindow("victory", func() { r.drawResults(snapshot) })
 	}
 }
+
+// Combat-end is broadcast to the party. Resource recovery is personal UI:
+// a hero without ordinary cells should not be told that another class recovered them.
+func playerRunNotice(msg string, class protocol.ClassID) string {
+	if class != protocol.Cleric {
+		switch msg {
+		case "Room cleared. Cleric recovers up to 2 ordinary cells.", "Room cleared. Cleric recovers 1 ordinary cell.":
+			return altarText("Room cleared.", "Комната зачищена.")
+		}
+	}
+	return runNotice(msg)
+}
+
 func runNotice(msg string) string {
 	text := eventText(msg)
 	if strings.HasSuffix(msg, " gained a level") {

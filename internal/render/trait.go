@@ -6,6 +6,23 @@ import (
 	rl "github.com/gen2brain/raylib-go/raylib"
 )
 
+// Matches the ornament and backing plate drawn below. Used by the health
+// plate layout before doing any drawing.
+func traitLabelWidth(trait protocol.Trait) int32 {
+	var label string
+	switch trait {
+	case protocol.BurningTrail:
+		label = Text("Burning trail")
+	case protocol.ThunderMark:
+		label = Text("Thunderstorm")
+	case protocol.Commander:
+		label = Text("Commander")
+	default:
+		return 0
+	}
+	return textWidth(label, 15) + 28
+}
+
 func drawTraitLabel(trait protocol.Trait, x, y int32) {
 	label, tint := "", rl.Orange
 	var icon []rl.Vector2

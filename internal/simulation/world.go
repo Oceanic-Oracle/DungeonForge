@@ -504,8 +504,10 @@ func (w *World) Step(dt float32) {
 		hero.chestRoom = room
 	}
 	w.updateSkills(dt)
+	beforeEnemyShots := w.nextID
 	w.updateEnemies(dt)
 	w.resolveEnemyCollisions()
+	w.interceptNewWardShots46(dt, beforeEnemyShots)
 	w.updateProjectiles(dt, lichMotionStart)
 	w.updateTraps(dt)
 	// A lethal shot on the impact tick still cancels a pending bite or blast.

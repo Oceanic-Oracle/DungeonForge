@@ -77,8 +77,38 @@ func BindDown(action config.BindAction, mouseAllowed bool) bool {
 	}
 	return bindingActive(activeBindings, action, mouseAllowed, rl.IsKeyDown, rl.IsMouseButtonDown)
 }
+
+// Only these physical top-row keys are advertised as fixed choice selectors.
+// A keypad binding, for example, remains a normal independent control.
+func choiceNumberKey(code int32) bool { return code >= rl.KeyOne && code <= rl.KeyThree }
+
+func choiceBindingPressed(b config.Bindings, action config.BindAction, keyPressed func(int32) bool) bool {
+	return bindingActive(b, action, false, func(code int32) bool {
+		return !choiceNumberKey(code) && keyPressed(code)
+	}, nil)
+}
+
+func pauseBindingPressed(b config.Bindings, choiceDigits bool, keyPressed func(int32) bool) bool {
+	if keyPressed(rl.KeyEscape) {
+		return true
+	}
+	if choiceDigits {
+		// The fixed 1/2/3 selectors belong to a choice window, even if a
+		// player binds one of them to Pause.
+		return choiceBindingPressed(b, config.BindPause, keyPressed)
+	}
+	return bindingActive(b, config.BindPause, false, keyPressed, nil)
+}
+
 func PausePressed() bool {
-	return !motion.unfocused && !bindingCaptureSuppress && (rl.IsKeyPressed(rl.KeyEscape) || BindPressed(config.BindPause, false))
+	return !motion.unfocused && !bindingCaptureSuppress && pauseBindingPressed(activeBindings, false, rl.IsKeyPressed)
+}
+
+// ChoicePausePressed preserves Escape and other alternate Pause inputs, but
+// never steals an advertised 1/2/3 selection from an active choice window.
+// Ordinary pause/settings/map navigation continues to use PausePressed.
+func ChoicePausePressed() bool {
+	return !motion.unfocused && !bindingCaptureSuppress && pauseBindingPressed(activeBindings, true, rl.IsKeyPressed)
 }
 
 func skillBind(slot p.AbilitySlot) config.BindAction {

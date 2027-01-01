@@ -246,7 +246,27 @@ func main() {
 	var fountainRequested time.Time
 	menu := false
 	var epoch uint64
-	dirty := false
+	settingsSaves := settingsSaveGate{latest: settings}
+	flushSettings := func(now time.Time, final bool) {
+		attempted, err := settingsSaves.flush(now, !final && rl.IsMouseButtonDown(rl.MouseButtonLeft), final, func(value gameConfig.ClientSettings) error {
+			return gameConfig.SaveClientSettings(*configPath, value)
+		})
+		if !attempted {
+			return
+		}
+		if err != nil {
+			ui.Warning = "Could not save settings"
+			fmt.Fprintln(os.Stderr, "Settings:", err)
+		} else if ui.Warning == "Could not save settings" {
+			ui.Warning = ""
+		}
+	}
+	defer func() {
+		// The last draw may have changed a setting just before a window
+		// close. Save the latest value once, without reapplying display/audio.
+		settingsSaves.observe(ui.Settings)
+		flushSettings(time.Now(), true)
+	}()
 	var inputSequence, actionSequence uint32
 	var attackGuard clickGuard
 	var mouseGuard mouseControlGuard
@@ -365,15 +385,9 @@ func main() {
 			settings = ui.Settings
 			gameRender.SetActiveBindings(settings.Bindings)
 			gameRender.SetLanguage(settings.Language)
-			dirty = true
+			settingsSaves.observe(settings)
 		}
-		if dirty && !rl.IsMouseButtonDown(rl.MouseButtonLeft) {
-			dirty = false
-			ui.Warning = ""
-			if err := gameConfig.SaveClientSettings(*configPath, settings); err != nil {
-				ui.Warning = "Could not save settings"
-			}
-		}
+		flushSettings(now, false)
 		if lobby != nil {
 			select {
 			case <-lobby.Done():
@@ -680,6 +694,7 @@ func main() {
 			captured = true
 		}
 		esc := focused && !ui.BindingCaptureActive() && gameRender.PausePressed()
+		choiceEsc := focused && !ui.BindingCaptureActive() && gameRender.ChoicePausePressed()
 		if training && !menu && dealToken == 0 && !renderer.AwaitingChest() && (!choosing || ui.TrainingOpen) {
 			if focused && gameRender.BindPressed(gameConfig.BindTraining, false) || ui.TrainingOpen && esc {
 				ui.ToggleTraining(esc)
@@ -702,12 +717,12 @@ func main() {
 			renderer.CloseAltar()
 			renderer.CloseChest()
 			choiceOpen = false
-		} else if choiceOpen && esc && !renderer.AwaitingChest() {
+		} else if choiceOpen && choiceEsc && !renderer.AwaitingChest() {
 			renderer.CloseAltar()
 			renderer.CloseChest()
 			choiceOpen = false
 			practiceUI = true
-		} else if !mapInput && dealToken != 0 && esc {
+		} else if !mapInput && dealToken != 0 && choiceEsc {
 			dealToken = 0
 			practiceUI = true
 		} else if !choiceOpen && !mapInput {
@@ -717,7 +732,7 @@ func main() {
 				ui.Back()
 			case menu && keyI:
 				ui.InventoryKey()
-			case esc:
+			case !choosing && esc || choosing && choiceEsc:
 				if !choosing || !renderer.CancelReward(local) {
 					ui.ResetOverlay()
 					menu = true

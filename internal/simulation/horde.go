@@ -76,10 +76,14 @@ func (w *World) advanceWave(room *dungeon.Room, alive int) bool {
 	return false
 }
 
-// Only the encounter itself is public, never the schedule or remaining count.
+// The live encounter's current wave and pause are public feedback. Keep the
+// remaining wave count, spawn locations, roster and release schedule private.
+// A pause indicates that reinforcement is pending, not when it will spawn.
 func (w *World) publicWave() protocol.WaveState {
 	v := protocol.WaveState{RoomID: w.wave.RoomID, Phase: w.wave.Phase}
-	if v.Phase == protocol.WavePause {
+	if w.Dungeon.IsMaze() {
+		v.Number = w.wave.Number
+	} else if v.Phase == protocol.WavePause {
 		v.Phase = protocol.WaveActive
 	}
 	return v

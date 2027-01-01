@@ -162,3 +162,75 @@ func TestBindings47aSettingsFrames(t *testing.T) {
 func bindTestWindow[T int | int32](init func(T, T, string), w, h int) {
 	init(T(w), T(h), "Bind menu check")
 }
+
+// A user may keep Escape plus a number as a Pause alternate. Modal choices
+// advertise numbers independently of gameplay binds, so a number must reach
+// the existing choice selector, not close the window. Escape and a concurrent
+// nonnumeric alternate still cancel; outside choice windows the same number
+// retains its ordinary Pause binding, including on an ordinary chart.
+func TestPauseBindingChoicePriority(t *testing.T) {
+	for _, key := range []config.BindKey{"1", "2", "3"} {
+		t.Run(string(key), func(t *testing.T) {
+			b := config.DefaultBindings()
+			if err := b.Set(config.BindPause, 1, key); err != nil {
+				t.Fatal(err)
+			}
+			if err := b.Set(config.BindPause, 2, "P"); err != nil {
+				t.Fatal(err)
+			}
+			digit := bindKeyboard[key]
+			for _, tc := range []struct {
+				label          string
+				keys           []int32
+				normal, choice bool
+			}{
+				{"bound selection number", []int32{digit}, true, false},
+				{"escape alone", []int32{rl.KeyEscape}, true, true},
+				{"other alternate", []int32{rl.KeyP}, true, true},
+				{"escape wins simultaneously", []int32{digit, rl.KeyEscape}, true, true},
+				{"other alternate wins simultaneously", []int32{digit, rl.KeyP}, true, true},
+				{"unmapped digit", []int32{rl.KeyFour}, false, false},
+				{"no input", nil, false, false},
+			} {
+				pressed := func(code int32) bool {
+					for _, k := range tc.keys {
+						if k == code {
+							return true
+						}
+					}
+					return false
+				}
+				if normal, choice := pauseBindingPressed(b, false, pressed), pauseBindingPressed(b, true, pressed); normal != tc.normal || choice != tc.choice {
+					t.Errorf("%s: ordinary=%t choice=%t, want %t/%t", tc.label, normal, choice, tc.normal, tc.choice)
+				}
+			}
+		})
+	}
+	// Escape remains an unconditional cancellation even if the user replaces
+	// the original slot, and unrelated digits are not globally reserved.
+	b := config.DefaultBindings()
+	if err := b.Set(config.BindPause, 0, "4"); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []int32{rl.KeyEscape, rl.KeyFour} {
+		if !pauseBindingPressed(b, true, func(code int32) bool { return code == key }) {
+			t.Fatalf("choice cancellation lost for key %d", key)
+		}
+	}
+}
+
+// A valid capture only changes the local settings value. Saving to the
+// profile occurs later; the capture must not claim any successful disk IO.
+func TestBindingChangedNoticeDoesNotClaimPersistence(t *testing.T) {
+	oldLang, oldSuppress := russian, bindingCaptureSuppress
+	defer func() { russian, bindingCaptureSuppress = oldLang, oldSuppress }()
+	for _, tc := range []struct{ lang, want string }{{"en", "Binding changed."}, {"ru", "Бинд изменён."}} {
+		russian = tc.lang == "ru" // no GL font in this pure wording test
+		keys := config.DefaultBindings()
+		b := bindingPanel{}
+		b.start(config.BindAttack, 1)
+		if !b.assign(&keys, "X") || b.notice != tc.want || b.capturing || keys[config.BindAttack][1] != "X" {
+			t.Fatalf("%s: %q, capture=%t, keys=%v", tc.lang, b.notice, b.capturing, keys[config.BindAttack])
+		}
+	}
+}

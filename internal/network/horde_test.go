@@ -131,7 +131,7 @@ func TestMazeHordeQUIC(t *testing.T) {
 					count++
 				}
 			}
-			if count != plan.Count[1] || len(snap.Chests) != 0 || !reflect.DeepEqual(snap.Wave, protocol.WaveState{RoomID: arena.ID, Phase: protocol.WaveActive}) {
+			if count != plan.Count[1] || len(snap.Chests) != 0 || !reflect.DeepEqual(snap.Wave, protocol.WaveState{RoomID: arena.ID, Phase: protocol.WaveActive, Number: i + 1}) {
 				t.Fatal(i, count, snap.Wave)
 			}
 		}
@@ -150,9 +150,9 @@ func TestMazeHordeQUIC(t *testing.T) {
 		if i+1 == len(arena.Waves) {
 			break
 		}
-		empty := func(s protocol.Snapshot) bool { return s.Tick >= after && s.Wave.Phase == protocol.WaveActive }
+		empty := func(s protocol.Snapshot) bool { return s.Tick >= after && s.Wave.Phase == protocol.WavePause }
 		snap := waitSnapshot(t, host, empty)
-		if len(snap.Chests) != 0 || snap.WaitingForReward {
+		if len(snap.Chests) != 0 || snap.WaitingForReward || !reflect.DeepEqual(snap.Wave, protocol.WaveState{RoomID: arena.ID, Phase: protocol.WavePause, Number: i + 1}) {
 			t.Fatal("empty pause cleared")
 		}
 		if i == 0 {
@@ -173,7 +173,7 @@ func TestMazeHordeQUIC(t *testing.T) {
 	}
 	for _, c := range []*Client{host, peer} {
 		s := waitSnapshot(t, c, func(s protocol.Snapshot) bool { return s.Wave.Phase == protocol.WaveComplete })
-		if len(s.Chests) != 1 || s.Chests[0].Room != s.Wave.RoomID {
+		if len(s.Chests) != 1 || s.Chests[0].Room != s.Wave.RoomID || !reflect.DeepEqual(s.Wave, protocol.WaveState{RoomID: arena.ID, Phase: protocol.WaveComplete, Number: len(arena.Waves)}) {
 			t.Fatal(s.Chests)
 		}
 	}

@@ -46,8 +46,9 @@ func (l *Layout) placeMazeHordes(seed int64, attempt int) {
 	}
 }
 
-// Each row starts with a solo pack, then adds a flanking pair for each
-// additional player. A single control enemy at most, even in a trio.
+// These v18 rows remain the seed-dependent budget recipes. Keep their order:
+// the original selection, warm-up swap, and timing/point RNG draws depend on
+// it. Each row is a solo pack plus one pair per additional player.
 var mazePacks = [][]p.EnemyKind{
 	{p.Ghoul, rat, rat, W, rat, p.Ghoul, skull},
 	{spear, rat, rat, p.Ghoul, rat, W, A},
@@ -86,9 +87,10 @@ func (d *Dungeon) planMazeHorde(r *Room, seed int64, attempt, n int) {
 			}
 		}
 	}
+	packs := composeMazeWaves(order[:n])
 	for i := range r.Waves {
 		w := &r.Waves[i]
-		w.Kinds = slices.Clone(mazePacks[order[i]])
+		w.Kinds = slices.Clone(packs[i])
 		for j := range w.Count {
 			w.Count[j] = config.MazeWaveLimit(j + 1)
 		}

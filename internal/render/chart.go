@@ -35,12 +35,44 @@ func (m *chartCamera) capture(blocked, toggle, escape bool) bool {
 	}
 	return m.open
 }
+
+// A portal destination picker owns the same fixed numeric selectors as
+// other choice windows. Outside that picker every map/pause binding is live.
+func chartBindingEdges(b config.Bindings, picking bool, keyPressed func(int32) bool) (toggle, escape bool) {
+	if picking {
+		return choiceBindingPressed(b, config.BindMap, keyPressed), pauseBindingPressed(b, true, keyPressed)
+	}
+	return bindingActive(b, config.BindMap, false, keyPressed, nil), pauseBindingPressed(b, false, keyPressed)
+}
+
+// The destination picker must not advertise a fixed destination number as
+// a close key. Ordinary map labels still show every configured map binding.
+func chartCloseHint(picking bool) string {
+	keys := activeBindings[config.BindMap]
+	if picking {
+		for i, key := range keys {
+			if code, ok := bindKeyboard[key]; ok && choiceNumberKey(code) {
+				keys[i] = ""
+			}
+		}
+	}
+	label := bindingLabels(keys)
+	if label != "" {
+		label += " / "
+	}
+	return label + "Esc   " + altarText("Close", "Закрыть")
+}
+
 func (r *Renderer) MapInput(blocked bool) bool {
 	m := &r.chart
 	if motion.unfocused {
 		return m.open
 	}
-	captured := m.capture(blocked, BindPressed(config.BindMap, false), PausePressed())
+	toggle, escape := false, false
+	if !bindingCaptureSuppress {
+		toggle, escape = chartBindingEdges(activeBindings, m.open && m.portalFrom != 0, rl.IsKeyPressed)
+	}
+	captured := m.capture(blocked, toggle, escape)
 	if m.open && m.portalFrom == 0 {
 		delta := rl.Vector2{}
 		if rl.IsMouseButtonDown(rl.MouseButtonLeft) {
@@ -104,7 +136,7 @@ func (r *Renderer) drawChart(c view.Chart) {
 		title = tr("Choose a portal", "Выберите портал")
 	}
 	drawText(title, 34, 26, 26, gold)
-	closeHint := BindLabel(config.BindMap) + " / Esc   " + tr("Close", "Закрыть")
+	closeHint := chartCloseHint(picking)
 	drawText(closeHint, w-34-textWidth(closeHint, 18), 31, 18, mist)
 	if !picking {
 		caption(tr("Wheel to zoom   ·   Drag to pan   ·   ", "Колесо — масштаб   ·   ЛКМ — сдвиг   ·   ")+BindLabel(config.BindMapCenter)+" — "+tr("Follow hero", "к герою"), w/2, h-48, w-48, 19, mist)

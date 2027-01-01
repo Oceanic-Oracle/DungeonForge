@@ -302,7 +302,12 @@ func drawRewardCard(p protocol.PlayerState, o protocol.Reward, key string, c rew
 		rewardLine(line, x, top+int32(i)*(n+3), w-28, n, mist)
 	}
 	rl.DrawRectangle(x-w/4, y+146, w/2, 1, edge)
-	rewardDescription(desc, x, y+155, w-32)
+	if comparison := rewardComparison(p, o, slot); comparison != "" {
+		fitDescription(desc, x, y+155, w-32, 18, 73)
+		rewardLine(comparison, x, y+236, w-24, 15, rgb(0xbdebd8))
+	} else {
+		rewardDescription(desc, x, y+155, w-32)
+	}
 	if rarity == "Epic" || rarity == "Legendary" {
 		reveal.drawOverlay(c, rarity)
 	} else {
@@ -347,8 +352,15 @@ func (r *Renderer) upgradeContents(p protocol.PlayerState) {
 			width = min(width, 680)
 			rl.DrawRectangle(cx-width/2, cy-124, width, 248, rgb(0x0a101b))
 			choicePanel(cx-width/2, cy-124, width, 248, gold)
-			rewardLine(fmt.Sprintf(Text("Replace %s with %s on %s?"), old, next, BindLabel(skillBind(s.slot))), cx, cy-91, width-32, 24, gold)
-			rewardLine(fmt.Sprintf(Text("Upgrades stay with %s and will not transfer."), old), cx, cy-39, width-32, 19, white)
+			rewardLine(fmt.Sprintf(Text("Replace %s with %s on %s?"), old, next, BindLabel(skillBind(s.slot))), cx, cy-107, width-32, 23, gold)
+			before := view.Assigned(p, s.slot)
+			newID := p.Offer.Choices[s.choice-1].Skill
+			after := config.SkillStats(newID, config.Classes[p.Class].Abilities[newID], p.Upgrades)
+			// See both actual costs and cooldowns before discarding an active
+			// skill; retain existing confirmation and input geometry.
+			rewardLine(altarText("Before", "До")+" · "+skillDetails(before), cx-width/4, cy-66, width/2-22, 15, mist)
+			rewardLine(altarText("After", "После")+" · "+skillDetails(after), cx+width/4, cy-66, width/2-22, 15, rgb(0xbdebd8))
+			rewardLine(fmt.Sprintf(Text("Upgrades stay with %s and will not transfer."), old), cx, cy-39, width-32, 17, white)
 			if p.Awakening != nil {
 				after := map[protocol.AbilitySlot]protocol.SkillID{}
 				for _, slot := range skillSlots {

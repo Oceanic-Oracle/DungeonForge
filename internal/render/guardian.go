@@ -10,7 +10,7 @@ var skillUpgrades = map[protocol.SkillID]map[string]string{
 	protocol.Heal:      {"Common": "+10 HP to primary heal", "Rare": "+3 m healing range", "Epic": "Remove control and weakness from the primary target.", "Legendary": "Heal a second injured hero for 50%."},
 	protocol.HolyFire:  {"Common": "+10 direct damage", "Rare": "-5 mana cost", "Epic": "+2 s burning", "Legendary": "Ignite other foes within 3 m on impact."},
 	protocol.Wave:      {"Common": "+10 wave damage", "Rare": "+1 m radius", "Epic": "-3 s cooldown", "Legendary": "Stun foes hit for 1.5 s."},
-	protocol.Sanctuary: {"Common": "+2 HP per pulse", "Rare": "+1 m radius", "Epic": "+2 s duration", "Legendary": "On cast, grant 15 mana and Aegis for 2 s."},
+	protocol.Sanctuary: {"Common": "+2 HP per pulse", "Rare": "+1 m radius", "Epic": "+2 s duration", "Legendary": "At cast, heroes inside gain 15 mana and Aegis for 2 s."},
 	protocol.PowerShot: {"Common": "+20% damage", "Rare": "+25% arrow speed.", "Epic": "Slow the target by 50% for 2 s.", "Legendary": "Deal 25 damage to other foes within 2.5 m."},
 	protocol.Snare:     {"Common": "-5 mana cost", "Rare": "+1 m radius", "Epic": "+1 s root duration", "Legendary": "Root all foes in range."},
 	protocol.Rain:      {"Common": "-5 mana cost", "Rare": "+1 m radius", "Epic": "+1 s duration (10 volleys)", "Legendary": "Triple damage on the final volley."},
@@ -42,7 +42,7 @@ func skillEffect(id protocol.SkillID, a config.Ability) string {
 	case protocol.Sanctuary:
 		effect = fmt.Sprintf(Text("%g m for %g s. +%g HP/s, %g damage/s, 35%% protection, control immunity."), a.Radius, a.Duration, a.Healing, a.Damage)
 	case protocol.PowerShot:
-		effect = fmt.Sprintf(Text("%g damage at %g m/s. Knocks back."), a.Damage, a.ProjectileSpeed)
+		effect = fmt.Sprintf(Text("%.4g damage at %g m/s. Knocks back."), a.Damage, a.ProjectileSpeed)
 	case protocol.Snare:
 		targets := Text("first foe")
 		if a.Legendary {
@@ -58,10 +58,10 @@ func skillEffect(id protocol.SkillID, a config.Ability) string {
 		if a.Legendary {
 			angle = 360
 		}
-		effect = fmt.Sprintf(Text("%g damage, %g m, %d°."), a.Damage, a.Radius, angle)
+		effect = fmt.Sprintf(Text("%.4g damage, %g m, %d°."), a.Damage, a.Radius, angle)
 
 	case protocol.Aegis:
-		effect = fmt.Sprintf(Text("Remove your slow. Group takes 60%% less damage within %g m for %g s."), a.Radius, a.Duration)
+		effect = fmt.Sprintf(Text("Remove your slow. You and allies within %g m at cast take 60%% less damage for %g s."), a.Radius, a.Duration)
 	case protocol.Shout:
 		effect = fmt.Sprintf(Text("Interrupt, stun %g s and taunt 5 s within %g m. Gain 30%% speed for %g s."), a.Stun, a.Radius, a.Duration)
 	case protocol.Avatar:
@@ -74,10 +74,10 @@ func skillEffect(id protocol.SkillID, a config.Ability) string {
 
 func skillCardEffect(id protocol.SkillID, a config.Ability) string {
 	effect := skillEffect(id, a)
-	if a.Cleanse || a.Refund > 0 || id == protocol.PowerShot && a.SlowDuration > 0 {
+	if id == protocol.Heal && a.Cleanse || (id == protocol.Cleave || id == protocol.Riposte) && a.Refund > 0 || id == protocol.PowerShot && a.SlowDuration > 0 {
 		effect += " " + Text(skillUpgrades[id]["Epic"])
 	}
-	if a.Legendary && (id == protocol.Wave || id == protocol.Sanctuary || id == protocol.PowerShot || id == protocol.Aegis || id == protocol.Shout || id == protocol.Avatar) {
+	if a.Legendary && (id == protocol.Wave || id == protocol.Sanctuary || id == protocol.PowerShot || id == protocol.Aegis || id == protocol.Shout || id == protocol.Avatar) || a.Cleanse && (id == protocol.PilgrimOil || id == protocol.VotiveThread) {
 		effect += " " + Text(skillUpgrades[id]["Legendary"])
 	}
 	return effect

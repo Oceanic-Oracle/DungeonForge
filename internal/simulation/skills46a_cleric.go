@@ -339,6 +339,12 @@ func c46Anoint(w *World, z *zone) {
 	}
 }
 func c46Catch(w *World, z *zone) {
+	c46CatchAfter(w, z, 0)
+}
+
+// A nonzero cutoff restricts the second, post-enemy pass to new projectiles.
+// Casting and ordinary pre-enemy ticks retain the original all-projectile pass.
+func c46CatchAfter(w *World, z *zone, after p.EntityID) {
 	st := z.cleric46
 	a := st.a
 	if st.caught >= a.Count {
@@ -346,7 +352,7 @@ func c46Catch(w *World, z *zone) {
 	}
 	var hits []*Projectile
 	for _, q := range w.Projectiles {
-		if q.Hostile && (q.Kind == p.Arrow || q.Kind == p.Bolt || q.Kind == p.SoulSickle || q.Kind == p.Net) && c46Visible(w, z.Center, q.Position, a.Radius) {
+		if (after == 0 || q.ID > after) && q.Hostile && (q.Kind == p.Arrow || q.Kind == p.Bolt || q.Kind == p.SoulSickle || q.Kind == p.Net) && c46Visible(w, z.Center, q.Position, a.Radius) {
 			hits = append(hits, q)
 		}
 	}

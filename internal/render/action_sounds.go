@@ -15,12 +15,14 @@ type actionSounds struct {
 	areas       []p.Area
 	players     []p.PlayerState
 	projectiles []p.ProjectileState
+	hits        []p.HitEffect
 	ready       bool
 }
 
 func (a *actionSounds) join(s p.Snapshot) {
 	a.run, a.epoch, a.areas = s.RunID, s.Training.Epoch, s.Areas
 	a.tick, a.players, a.projectiles, a.ready = s.Tick, s.Players, s.Projectiles, true
+	a.hits = s.Hits
 }
 
 type actionCue struct {
@@ -126,7 +128,7 @@ func (a *actionSounds) observe(s p.Snapshot, emit func(actionCue)) {
 		}
 	}
 	for _, hit := range s.Hits {
-		if hit.Sword != nil || !a.fresh(hit.Tick, s.Tick) {
+		if hit.Sword != nil || !a.freshContact(hit, s.Tick) {
 			continue
 		}
 		if _, ok := soundPlayer(s.Players, hit.TargetID); ok {
@@ -147,6 +149,24 @@ func (a *actionSounds) observe(s p.Snapshot, emit func(actionCue)) {
 
 func (a *actionSounds) fresh(event, now uint64) bool {
 	return event > a.tick && event <= now && now-event <= 2*p.SnapshotEvery
+}
+
+// Immediate actions can resolve after a snapshot has been published, at
+// that snapshot's tick. Only a new authoritative contact ID is eligible at
+// that boundary. The original age window and reconnect baseline still apply.
+func (a *actionSounds) freshContact(hit p.HitEffect, now uint64) bool {
+	if hit.Tick != a.tick {
+		return a.fresh(hit.Tick, now)
+	}
+	if hit.Tick > now || now-hit.Tick > 2*p.SnapshotEvery {
+		return false
+	}
+	for _, prev := range a.hits {
+		if prev.ID == hit.ID {
+			return false
+		}
+	}
+	return true
 }
 
 func (a *actionSounds) areaSounds(s p.Snapshot, emit func(actionCue)) {

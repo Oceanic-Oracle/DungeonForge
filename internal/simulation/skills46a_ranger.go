@@ -18,7 +18,7 @@ type rangerZone46 struct {
 	afterHit        p.EntityID
 	hit             map[p.EntityID]bool
 	outbound        map[p.EntityID]bool
-	ally            map[p.EntityID]bool
+	ally            map[*Player]bool // Player identity survives reconnection with a new ID.
 	legFrom, legTo  p.Vec2
 	legTick, legEnd uint64
 }
@@ -218,7 +218,7 @@ func rangerCast46(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 		z.Until = w.Time + 2.6
 		z.VolleyCount = 1
 		z.Radius = .8
-		z.ranger46 = &rangerZone46{owner: h, a: a, legFrom: src, legTo: to, legTick: w.Tick, legEnd: w.Tick + duration, hit: map[p.EntityID]bool{}, ally: map[p.EntityID]bool{}}
+		z.ranger46 = &rangerZone46{owner: h, a: a, legFrom: src, legTo: to, legTick: w.Tick, legEnd: w.Tick + duration, hit: map[p.EntityID]bool{}, ally: map[*Player]bool{}}
 	}
 	w.Areas = append(w.Areas, z)
 }
@@ -281,7 +281,6 @@ func rangerTick46(w *World, z *zone, dt float32) bool {
 			rangerRoot46(w, t, v.a.RootDuration)
 		}
 	case p.FletchingWind:
-		var ids []p.EntityID
 		l, r := z.Path[0], z.Path[1]
 		for _, e := range rangerOrdered46(w) {
 			if v.hit[e.ID] || !combat.SegmentCircle(l, r, e.Position, e.Radius+.18) || !w.Dungeon.LineClear(z.Center, e.Position) {
@@ -293,37 +292,7 @@ func rangerTick46(w *World, z *zone, dt float32) bool {
 				e.SlowUntil = max(e.SlowUntil, w.Time+v.a.SlowDuration)
 			}
 		}
-		for id, proj := range w.Projectiles {
-			if !proj.Hostile || (proj.Kind != p.Arrow && proj.Kind != p.Net && proj.Kind != p.SpiritOrb && proj.Kind != p.Bolt && proj.Kind != p.SoulSickle) {
-				continue
-			}
-			next := proj.Position.Add(proj.Velocity.Mul(dt))
-			if rangerCross46(l, r, proj.Position, next, proj.Radius+.1) && w.Dungeon.LineClear(z.Center, proj.Position) {
-				ids = append(ids, id)
-			}
-		}
-		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-		for _, id := range ids {
-			proj := w.Projectiles[id]
-			if proj == nil {
-				continue
-			}
-			delete(w.Projectiles, id)
-			z.VolleyCount--
-			z.CastTick = w.Tick
-			z.Path = []p.Vec2{l, r, proj.Position}
-			if v.a.Legendary {
-				if sender := w.Enemies[proj.OwnerID]; sender != nil && sender.targetable() && sender.Position.Distance(proj.Position) <= 14 && w.Dungeon.LineClear(proj.Position, sender.Position) {
-					z.Path = append(z.Path, sender.Position)
-					w.skillDamage(sender, v.a.SplashDamage, v.owner.ID, z.Skill)
-				}
-			}
-			if z.VolleyCount <= 0 {
-				z.ranger46 = nil
-				z.Until = w.Time + .24
-				break
-			}
-		}
+		rangerIntercept46(w, z, dt, 0)
 	case p.RoyalFalcon:
 		if w.Tick < v.legTick {
 			return true
@@ -353,9 +322,9 @@ func rangerTick46(w *World, z *zone, dt float32) bool {
 		}
 		if z.VolleyCount == 2 && v.a.Duration > 0 {
 			for _, ally := range w.sortedPlayers() {
-				if !ally.Dead && !v.ally[ally.ID] && combat.SegmentCircle(old, z.Center, ally.Position, 1.15) && w.Dungeon.LineClear(old, ally.Position) {
+				if !ally.Dead && !v.ally[ally] && combat.SegmentCircle(old, z.Center, ally.Position, 1.15) && w.Dungeon.LineClear(old, ally.Position) {
 					ally.HasteUntil = max(ally.HasteUntil, w.Time+v.a.Duration)
-					v.ally[ally.ID] = true
+					v.ally[ally] = true
 				}
 			}
 		}
@@ -389,4 +358,75 @@ func rangerCross46(a, b, c, d p.Vec2, r float32) bool {
 		}
 	}
 	return combat.SegmentCircle(a, b, c, r) || combat.SegmentCircle(a, b, d, r) || combat.SegmentCircle(c, d, a, r) || combat.SegmentCircle(c, d, b, r)
+}
+
+func rangerIntercept46(w *World, z *zone, dt float32, after p.EntityID) {
+	v := z.ranger46
+	l, r := z.Path[0], z.Path[1]
+	var ids []p.EntityID
+	for id, proj := range w.Projectiles {
+		if id <= after || !proj.Hostile || (proj.Kind != p.Arrow && proj.Kind != p.Net && proj.Kind != p.SpiritOrb && proj.Kind != p.Bolt && proj.Kind != p.SoulSickle) {
+			continue
+		}
+		next := proj.Position.Add(proj.Velocity.Mul(dt))
+		if proj.Kind == p.SoulSickle {
+			caster := w.Enemies[proj.OwnerID]
+			if proj.sickle == nil || caster == nil || caster.Dead || proj.Life <= dt {
+				continue
+			}
+			next, _, _ = w.sickleSegment(proj, caster, config.SickleSpeed*dt)
+		}
+		if rangerCross46(l, r, proj.Position, next, proj.Radius+.1) && w.Dungeon.LineClear(z.Center, proj.Position) {
+			ids = append(ids, id)
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	for _, id := range ids {
+		proj := w.Projectiles[id]
+		if proj == nil {
+			continue
+		}
+		delete(w.Projectiles, id)
+		z.VolleyCount--
+		z.CastTick = w.Tick
+		z.Path = []p.Vec2{l, r, proj.Position}
+		if v.a.Legendary {
+			if sender := w.Enemies[proj.OwnerID]; sender != nil && sender.targetable() && sender.Position.Distance(proj.Position) <= 14 && w.Dungeon.LineClear(proj.Position, sender.Position) {
+				z.Path = append(z.Path, sender.Position)
+				w.skillDamage(sender, v.a.SplashDamage, v.owner.ID, z.Skill)
+			}
+		}
+		if z.VolleyCount <= 0 {
+			z.ranger46 = nil
+			z.Until = w.Time + .24
+			break
+		}
+	}
+}
+
+func (w *World) interceptNewWardShots46(dt float32, after p.EntityID) {
+	if w.nextID == after || len(w.Projectiles) == 0 {
+		return
+	}
+	// Preserve updateSkills area order, even when both ward types overlap.
+	// Each ward keeps its original candidate geometry and sorting, and only
+	// the new IDs can spend remaining capacity before their first movement.
+	startLen := len(w.Areas)
+	for i := 0; i < startLen && i < len(w.Areas); i++ {
+		z := &w.Areas[i]
+		switch z.Skill {
+		case p.FletchingWind:
+			v := z.ranger46
+			if v == nil || z.VolleyCount <= 0 || w.Time+.00001 >= z.Until || v.owner.Dead || w.Players[v.owner.ID] != v.owner {
+				continue
+			}
+			rangerIntercept46(w, z, dt, after)
+		case p.CenserSweep:
+			st := z.cleric46
+			if st == nil || w.Time+.00001 >= z.Until || st.owner == nil || st.owner.Dead || w.Players[st.owner.ID] != st.owner || w.Defeat || w.Victory || st.caught >= st.a.Count {
+				continue
+			}
+			c46CatchAfter(w, z, after)
+		}
+	}
 }

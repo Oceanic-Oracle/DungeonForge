@@ -59,7 +59,7 @@ func (b *bindingPanel) assign(keys *config.Bindings, key config.BindKey) bool {
 	}
 	b.capturing, b.armed = false, false
 	b.bad = false
-	b.notice = altarText("Binding saved.", "Бинд сохранён.")
+	b.notice = altarText("Binding changed.", "Бинд изменён.") // memory changed; disk persistence has its own status
 	return true
 }
 
@@ -189,6 +189,11 @@ func (m *Menu) drawBindings(game bool) {
 		tint = rgb(0xff9b78)
 	}
 	caption(hint, w/2, top+389, width-18, 17, tint)
+	// Keep the real settings save/read warning visible here as well as in
+	// the parent settings page, without replacing capture/conflict guidance.
+	if m.Warning != "" {
+		caption(Text(m.Warning), w/2, top+410, width-18, 15, rgb(0xff9b78))
+	}
 	y := top + 428
 	small := min(int32(118), width/6)
 	if action("bind.prev", left+12, y, small, 36, altarText("Previous", "Пред."), false, !capturingAtStart && b.page > 0) && !capturingAtStart {

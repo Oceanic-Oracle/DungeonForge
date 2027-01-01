@@ -21,7 +21,7 @@ var rangerText46 = [...]rangerCopy46{
 	{p.Wallpin, "Пригвоздить", "Вбейте врага в стену. Пригвождённая цель получает дополнительный урон.", [4][2]string{{"+8 ironhead damage.", "+8 к урону тяжёлого наконечника."}, {"+1 m shove distance.", "+1 м к дальности отбрасывания."}, {"+0.75 s pin duration.", "+0,75 с к обездвиживанию."}, {"Already slowed foes can be pinned in the open.", "Замедленных врагов можно пригвоздить и без стены."}}},
 	{p.QuarryBell, "Ловчий бубенец", "Пометьте цель. Половина следующего ранения добавится к урону взрыва по всей группе.", [4][2]string{{"Spend 5 less mana on the bell.", "Бубенец стоит на 5 маны меньше."}, {"+1.2 m shatter radius.", "+1,2 м к радиусу осколков."}, {"+16 shatter damage to the quarry.", "+16 к урону по отмеченной цели."}, {"Bell fragments root struck foes for 1 s.", "Осколки обездвиживают задетых врагов на 1 с."}}},
 	{p.FletchingWind, "Перьевая завеса", "Острые перья один раз ранят и замедляют каждого врага. Ловят обычные снаряды, включая сферы духов.", [4][2]string{{"+1 s crosswind duration.", "+1 с к длительности завесы."}, {"+1.5 m curtain width.", "+1,5 м к ширине завесы."}, {"Catch two additional projectiles.", "Завеса перехватывает ещё два снаряда."}, {"Each catch sends a 16-damage splinter to its visible shooter within 14 m.", "За перехват стрелок в прямой видимости до 14 м получает 16 урона."}}},
-	{p.RoyalFalcon, "Королевский сапсан", "Смените позицию до разворота сапсана. Если он заденет врага дважды, то разорвёт его когтями.", [4][2]string{{"Spend 10 less mana to call the falcon.", "Призыв сокола стоит на 10 маны меньше."}, {"+2.5 m outbound reach.", "+2,5 м к дальности первого пролёта."}, {"Returning wings hasten crossed allies by 30% for 1.5 s.", "На обратном пути крылья ускоряют задетых союзников на 30% на 1,5 с."}, {"The homeward rake deals 24 more damage.", "Обратный пролёт наносит на 24 урона больше."}}},
+	{p.RoyalFalcon, "Королевский сапсан", "Смените позицию до разворота сапсана. Если он заденет врага дважды, то разорвёт его когтями.", [4][2]string{{"Spend 10 less mana to call the falcon.", "Призыв сокола стоит на 10 маны меньше."}, {"+2.5 m outbound reach.", "+2,5 м к дальности первого пролёта."}, {"On return, each crossed hero (including you) gains 30% speed for 1.5 s once.", "На обратном пути каждый задетый герой (включая вас) один раз получает +30% скорости на 1,5 с."}, {"The homeward rake deals 24 more damage.", "Обратный пролёт наносит на 24 урона больше."}}},
 }
 
 func init() {
@@ -46,15 +46,15 @@ func init() {
 func rangerDesc46(id p.SkillID, a config.Ability) string {
 	switch id {
 	case p.HareTurn:
-		return fmt.Sprintf(altarText("Shoot for %g and leap back %g m without invulnerability. Root foes within 1.8 m of takeoff for %g s.", "Стрела на %g, отскок на %g м без неуязвимости. На старте обездвиживает врагов в 1,8 м на %g с."), a.Damage, a.Radius, a.RootDuration)
+		return fmt.Sprintf(altarText("Shoot for %g and leap back %.4g m without invulnerability. Root foes within 1.8 m of takeoff for %g s.", "Стрела на %g, отскок на %.4g м без неуязвимости. На старте обездвиживает врагов в 1,8 м на %g с."), a.Damage, a.Radius, a.RootDuration)
 	case p.Flintskip:
 		return fmt.Sprintf(altarText("%g damage, then %d jumps within %g m. First bounce %g, each further bounce +%g. No repeats.", "Урон %g, затем до %d отскоков в пределах %g м. Первый наносит %g, каждый следующий на %g больше. Без повторов."), a.Damage, a.Count, a.Radius, a.SplashDamage, a.BonusDamage)
 	case p.Wallpin:
 		return fmt.Sprintf(altarText("%g damage and %g m shove. A wall pins for %g s. Any pin adds %g damage.", "Урон %g, толчок на %g м. У стены обездвиживает на %g с. Пригвождение добавляет %g урона."), a.Damage, a.Radius, a.RootDuration, a.BonusDamage)
 	case p.QuarryBell:
-		return fmt.Sprintf(altarText("Mark for %g s. Next wound bursts for %g on target, %g within %g m. Add half the wound, up to %g.", "Метка на %g с. Следующая рана вызывает взрыв на %g по цели и %g в радиусе %g м. Бонус всем — половина урона раны, до %g."), a.Duration, a.Damage, a.SplashDamage, a.Radius, a.BonusDamage)
+		return fmt.Sprintf(altarText("Mark for %g s. Next wound bursts for %g on target, %g within %.4g m. Add half the wound, up to %g.", "Метка на %g с. Следующая рана вызывает взрыв на %g по цели и %g в радиусе %.4g м. Бонус всем — половина урона раны, до %g."), a.Duration, a.Damage, a.SplashDamage, a.Radius, a.BonusDamage)
 	case p.FletchingWind:
-		return fmt.Sprintf(altarText("%g m wide for %g s. Catch %d non-boss shots. First contact deals %g and slows for %g s.", "Ширина %g м на %g с. Ловит до %d обычных снарядов. При первом касании урон %g и замедление на %g с."), a.Radius*2, a.Duration, a.Count, a.Damage, a.SlowDuration)
+		return fmt.Sprintf(altarText("Width %g m, up to %g s; ends after %d ordinary shots caught. Enemy contact: %g damage once, slows %g s.", "Ширина %g м, до %g с; исчезает, поймав %d обычных снарядов. Враг при касании: разово %g урона, замедление %g с."), a.Radius*2, a.Duration, a.Count, a.Damage, a.SlowDuration)
 	default:
 		return fmt.Sprintf(altarText("Fly %g m for %g. Return to your position at the turn for %g, plus %g against foes hit twice.", "Пролёт до %g м на %g урона. Возврат к вашей позиции в момент разворота наносит %g, по задетым дважды ещё %g."), a.Radius, a.Damage, a.LastDamage, a.BonusDamage)
 	}
