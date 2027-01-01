@@ -9,13 +9,21 @@ import (
 // Only a corridor incident to a discovered room can be approached.
 // Store the threshold segments in world coordinates, independent of the camera.
 type exploration struct {
+	// Installed map topology is fixed. Keep the BFS order (including its paving
+	// indices), never copies of mutable rooms, door states or discovery flags.
+	layout     *dungeon.Dungeon
+	ordered    []*dungeon.Room
 	passages   []bool
 	gates      map[string]bool
 	thresholds map[protocol.RoomID][]float32
 }
 
 func explored(d *dungeon.Dungeon) *exploration {
-	v := &exploration{make([]bool, len(d.Corridors)), map[string]bool{}, map[protocol.RoomID][]float32{}}
+	v := &exploration{
+		layout: d, ordered: d.AllRooms(),
+		passages: make([]bool, len(d.Corridors)),
+		gates:    map[string]bool{}, thresholds: map[protocol.RoomID][]float32{},
+	}
 	for _, r := range d.Rooms {
 		for _, e := range d.Neighbors(r.ID) {
 			if !d.Room(e.To).Visited {
@@ -31,6 +39,14 @@ func explored(d *dungeon.Dungeon) *exploration {
 		}
 	}
 	return v
+}
+
+// Standalone/diagnostic draws may precede the first visibility update.
+func (v *exploration) rooms(d *dungeon.Dungeon) []*dungeon.Room {
+	if v == nil || v.layout != d {
+		return d.AllRooms()
+	}
+	return v.ordered
 }
 
 // Apply only while drawing the owning room's floor and walls. Gates,

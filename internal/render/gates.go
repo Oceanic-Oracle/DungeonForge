@@ -202,6 +202,11 @@ func (r *Renderer) drawVoxelDoor(d protocol.DoorState) {
 	base := gateArchYaw(r.dungeon, d)
 	across := r.dungeon.Doors[d.ID].Inward.Perp()
 	r.geometry.mask.withRoomStone(r.dungeon, d.Position, func() {
+		reveal := false
+		if r.foreground.door(d.ID, "", false) {
+			reveal = r.geometry.foregroundUniforms.begin(r.foreground, false)
+		}
+		defer r.geometry.foregroundUniforms.end(reveal)
 		for _, side := range []float32{-1, 1} {
 			post := worldPosition(d.Position.Add(across.Mul(-side*(width+inset/2))), 1.05)
 			r.geometry.Draw(ShapeCube, post, v3(.29, 2.2, .37), base, rgb(0x5c595e))

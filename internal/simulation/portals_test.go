@@ -201,3 +201,73 @@ func TestMimicFollowUp(t *testing.T) {
 		t.Fatal("missed bite did not lead into tongue", e.State)
 	}
 }
+
+func TestPortalRepairsMinus644ArrivalAndRejectsImpossibleDestination(t *testing.T) {
+	g, err := d.GenerateMaze(-644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := NewWorldWithLayout(g.Seed, g.Layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = w.AddPlayer(1, "geometry", p.Ranger); err != nil {
+		t.Fatal(err)
+	}
+	var source, dest *d.Room
+	for _, r := range w.Dungeon.Rooms {
+		if r.Portal > 0 {
+			r.Visited = true
+			r.State = d.RoomCleared
+			w.portalReady[r.Portal] = 1
+			if r.Portal == 2 {
+				source = r
+			}
+			if r.Portal == 3 {
+				dest = r
+			}
+		}
+	}
+	if source == nil || dest == nil || dest.ID != "m24" {
+		t.Fatal("known portal site changed")
+	}
+	// Controlled discovery/timer fixture. The portal action and subsequent
+	// World movement below are actual gameplay entry points.
+	w.Tick = 2
+	h := w.Players[1]
+	h.RoomID = source.ID
+	h.Position = w.Dungeon.PortalPosition(source)
+	use := func(choice int) error {
+		return w.ApplyAction(h.ID, p.Action{Kind: p.ActionPortal, Choice: choice, Sequence: h.LastActionSequence + 1})
+	}
+	if err = use(3); err != nil {
+		t.Fatal(err)
+	}
+	land := w.Dungeon.PortalPosition(dest)
+	if h.RoomID != dest.ID || h.Position != land || !w.Dungeon.CanOccupy(h.Position, config.PlayerRadius) {
+		t.Fatalf("landed at invalid point %v", h.Position)
+	}
+	if err = w.ApplyInput(h.ID, p.Input{Sequence: 1, Move: p.Vec2{Y: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	w.Step(config.FixedDelta)
+	if h.Position.Y <= land.Y || !w.Dungeon.CanOccupy(h.Position, config.PlayerRadius) {
+		t.Fatal("cannot walk immediately after arrival")
+	}
+	// Still inside interaction range, return via actual action, then create
+	// an impossible custom destination fixture without touching the source.
+	if err = use(2); err != nil {
+		t.Fatal(err)
+	}
+	oldPos, oldRoom, oldTick, oldInput, oldAttack, oldVelocity := h.Position, h.RoomID, h.portalTick, h.Input, h.AttackPending, h.Velocity
+	w.Dungeon.Props = append(w.Dungeon.Props, d.Prop{Kind: d.Cage, Position: dest.Bounds.Center(), Radius: 30})
+	if w.Dungeon.CanOccupy(w.Dungeon.PortalPosition(dest), config.PlayerRadius) {
+		t.Fatal("impossible landing fixture failed")
+	}
+	if err = use(3); err == nil {
+		t.Fatal("teleported to impossible arrival")
+	}
+	if h.Position != oldPos || h.RoomID != oldRoom || h.portalTick != oldTick || h.Input != oldInput || h.AttackPending != oldAttack || h.Velocity != oldVelocity {
+		t.Fatal("rejected teleport changed hero motion or portal state")
+	}
+}

@@ -44,6 +44,15 @@ func (i *Interpolator) Add(snapshot protocol.Snapshot, now time.Time) {
 }
 func (i *Interpolator) Ready() bool               { return i.ready }
 func (i *Interpolator) Latest() protocol.Snapshot { return i.latest }
+
+// SnapshotAge is elapsed local time since the latest accepted world state.
+// Duplicated/older ticks never update received. This is not a network RTT.
+func (i *Interpolator) SnapshotAge(now time.Time) (time.Duration, bool) {
+	if i == nil || !i.ready {
+		return 0, false
+	}
+	return max(0, now.Sub(i.received)), true
+}
 func (i *Interpolator) Sample(localID protocol.EntityID, now time.Time) protocol.Snapshot {
 	if !i.ready {
 		return protocol.Snapshot{}

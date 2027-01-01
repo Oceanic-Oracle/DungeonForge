@@ -39,8 +39,14 @@ func (w *World) usePortal(h *Player, choice int) error {
 	if q == nil {
 		return fmt.Errorf("portal unavailable")
 	}
+	landing := w.Dungeon.PortalPosition(q)
+	// Defensive check for an unsupported/custom layout (or future prop
+	// placement). Never consume input or move a hero onto invalid floor.
+	if w.Dungeon.FindRoom(landing) != q.ID || !w.Dungeon.CanOccupy(landing, config.PlayerRadius) {
+		return fmt.Errorf("portal landing unavailable")
+	}
 	h.portalTick = max(1, w.Tick)
-	h.RoomID, h.Position, h.Velocity = q.ID, w.Dungeon.PortalPosition(q), p.Vec2{}
+	h.RoomID, h.Position, h.Velocity = q.ID, landing, p.Vec2{}
 	h.Input.Move = p.Vec2{}
 	h.AttackPending = false
 	return nil

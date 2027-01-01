@@ -79,15 +79,7 @@ func tomb() rl.Mesh {
 }
 
 func cryptFont() rl.Mesh {
-	var b sculpture
-	b.loft(granite, point3{}, 12, section{0, 1.28, 1.28, 0}, section{.16, 1.28, 1.28, 0}, section{.26, 1, 1, 0}, section{.48, .913, .913, 0}, section{.67, 1.12, 1.12, 0}, section{.8, 1.12, 1.12, 0}, section{.84, 1.07, 1.07, 0}, section{.84, .95, .95, 0}, section{.46, .74, .74, 0})
-	b.rod(slate, v3(0, .45, 0), v3(0, .47, 0), .75, .75, 12)
-	for j := 0; j < 12; j++ {
-		u := radial(float64(j) * math.Pi / 6)
-		v := radial(float64(j+1) * math.Pi / 6)
-		b.quad(oldGold, v3(u.X*1.13, .7, u.Z*1.13), v3(v.X*1.13, .7, v.Z*1.13), v3(v.X*1.13, .75, v.Z*1.13), v3(u.X*1.13, .75, u.Z*1.13))
-		b.rod(slate, v3(u.X, .695, u.Z), v3(u.X*1.12, 1.055, u.Z*1.12), .065, 0, 5)
-	}
+	b := springStone()
 	return b.upload()
 }
 
@@ -126,37 +118,6 @@ func throne() rl.Mesh {
 }
 
 func cage() rl.Mesh {
-	var b sculpture
-	for i := 0; i < 10; i++ {
-		u := radial(float64(i) * math.Pi / 5)
-		a := v3(.382*u.X, .26, .382*u.Z)
-		d := v3(.33*u.X, 1.688, .33*u.Z)
-		b.rod(steel, a, d, .023, .023, 6)
-		b.rod(steel, d, v3(0, 2.113, 0), .023, .024, 6)
-	}
-	b.rod(slate, v3(0, .2, 0), v3(0, .275, 0), .42, .419, 10)
-	for _, h := range []float32{.362, 1.097, 1.648} {
-		for i := 0; i < 10; i++ {
-			point := func(j int) point3 {
-				u := radial(float64(j) * math.Pi / 5)
-				w := .41 - h*.035
-				return v3(w*u.X, h, w*u.Z)
-			}
-			b.rod(oldGold, point(i), point(i+1), .033, .033, 6)
-		}
-	}
-	for j := 0; j < 7; j++ {
-		for i := 0; i < 8; i++ {
-			point := func(k int) point3 {
-				u := radial(float64(k) * math.Pi / 4)
-				p := v3(.051*u.X, 2.145+.102*float32(j)+.081*u.Z, 0)
-				if j%2 == 0 {
-					p.X, p.Z = p.Z, p.X
-				}
-				return p
-			}
-			b.rod(steel, point(i), point(i+1), .013, .013, 5)
-		}
-	}
+	b := burialCage()
 	return b.upload()
 }

@@ -575,9 +575,26 @@ func NormalizeAddress(raw string) (string, error) {
 // co-op lobbies are advertised, including full rooms for a disabled row; solo/training and already-started runs
 // retain their existing private/direct reconnect path.
 func (d *Discovery) Lobbies(ctx context.Context, _ string, primary ...string) ([]protocol.LobbyInfo, error) {
+	rooms, err, _ := d.lobbies(ctx, "", primary...)
+	return rooms, err
+}
+
+// BrowserLobbies also reports the outcome of the user's explicitly searched
+// address. It uses the same deduplicated tasks (no extra connection) and
+// keeps the successful room rows even if that separate manual target fails.
+func (d *Discovery) BrowserLobbies(ctx context.Context, primary, manual string) (rooms []protocol.LobbyInfo, searchErr, manualErr error) {
+	return d.lobbies(ctx, manual, primary, manual)
+}
+
+func (d *Discovery) lobbies(ctx context.Context, manual string, primary ...string) ([]protocol.LobbyInfo, error, error) {
+	var manualAddress string
+	var manualErr error
+	if strings.TrimSpace(manual) != "" {
+		manualAddress, manualErr = NormalizeAddress(manual)
+	}
 	tasks := d.tasks(primary...)
 	if len(tasks) == 0 {
-		return nil, nil
+		return nil, nil, manualErr
 	}
 	type result struct {
 		rooms []protocol.LobbyInfo
@@ -631,7 +648,11 @@ func (d *Discovery) Lobbies(ctx context.Context, _ string, primary ...string) ([
 	seen := map[string]bool{}
 	success := false
 	var failure error
-	for _, res := range results {
+	for i, res := range results {
+		task := tasks[i]
+		if manualAddress != "" && task.id == "" && len(task.endpoints) == 1 && task.endpoints[0] == manualAddress {
+			manualErr = res.err
+		}
 		if res.err != nil {
 			failure = res.err
 			continue
@@ -655,7 +676,7 @@ func (d *Discovery) Lobbies(ctx context.Context, _ string, primary ...string) ([
 		return rooms[i].ID < rooms[j].ID
 	})
 	if !success {
-		return nil, failure
+		return nil, failure, manualErr
 	}
-	return rooms, nil
+	return rooms, nil, manualErr
 }

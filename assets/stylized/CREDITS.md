@@ -50,3 +50,11 @@ Original runtime geometry, water shading, blade motion, fire and arrow effects i
 ## DungeonForge 26G and 26H
 
 Original procedural Morgrave model, vertex paint, UV texture and reliquary. The exports in king/ (two gzip-compressed OBJ sets of local parts and patina.png) are released under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). See internal/render/king_mesh.go for geometry, king_pose.go for articulation and king_pose_test.go for the texture generator and export. The final metallic sound is synthesized in chorus.go without external samples.
+
+## DungeonForge sanctuary props
+
+Original procedural sanctuary fountain, prison cage and brazier revisions in
+`internal/render/crypt_props.go`: faceted geometry, vertex paint and projected
+UVs authored for DungeonForge. No new external models, textures or dependencies.
+The existing water, lighting, flame effects, character meshes and animation
+clips are unchanged.

@@ -267,3 +267,220 @@ func TestDiscoveryConcurrentSameAddressBrowsers(t *testing.T) {
 	}
 	t.Fatal("same-machine browsers were not both discovered on the first query", a.tasks(), b.tasks())
 }
+
+// A server can restart at the exact same UDP endpoint, and the next lobby
+// number starts from one again. A verified row explicitly selected before
+// that restart must not reserve a place in the replacement party.
+func TestSelectedRoomRejectsReusedServer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	first, stop := identityServer(t, "127.0.0.1:0", 42)
+	original, err := Dial(ctx, first.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer original.Close()
+	if _, err = original.Request(ctx, protocol.MessageCreate, "Original host", protocol.LobbyInfo{Limit: 2}, ""); err != nil {
+		t.Fatal(err)
+	}
+	d := &Discovery{endpoints: map[string]discoveredEndpoint{}}
+	rows, err := d.Lobbies(ctx, "", first.Addr())
+	if err != nil || len(rows) != 1 || rows[0].ServerID != first.discoveryIdentity.String() {
+		t.Fatal("original verified row", rows, err)
+	}
+	selected := rows[0]
+	address := first.Addr()
+	stop()
+	second, _ := identityServer(t, address, 43)
+	replacement, err := Dial(ctx, second.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer replacement.Close()
+	created, err := replacement.Request(ctx, protocol.MessageCreate, "Replacement host", protocol.LobbyInfo{Limit: 2}, "")
+	if err != nil || created.Lobby.ID != selected.ID || created.Lobby.ServerID == selected.ServerID {
+		t.Fatal("fixture did not reuse room id with a different server", created, err)
+	}
+	stale, err := Dial(ctx, selected.Endpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stale.Close()
+	if reply, err := stale.Request(ctx, protocol.MessageEnter, "Visitor", selected, ""); err == nil || err.Error() != "Lobby unavailable" {
+		t.Errorf("stale verified row was not rejected before admission: %+v, %v", reply.Lobby, err)
+	}
+	if current, err := replacement.Request(ctx, protocol.MessageList, "Replacement host", protocol.LobbyInfo{}, ""); err != nil || current.Lobby.Count != 1 {
+		t.Fatal("stale row reserved a slot in another party", current.Lobby, err)
+	}
+	// The same transport is still usable: deliberately refresh/select the
+	// real replacement rather than silently accepting it on stale selection.
+	rows, err = d.Lobbies(ctx, "", address)
+	if err != nil || len(rows) != 1 || rows[0].ServerID != created.Lobby.ServerID {
+		t.Fatal("replacement verified row", rows, err)
+	}
+	if reply, err := stale.Request(ctx, protocol.MessageEnter, "Visitor", rows[0], ""); err != nil || reply.Lobby.Count != 2 || reply.Lobby.ServerID != created.Lobby.ServerID {
+		t.Fatal("fresh deliberate selection was blocked", reply.Lobby, err)
+	}
+	t.Logf("old selected server %s rejected; fresh server %s entered on the same connection", selected.ServerID, created.Lobby.ServerID)
+}
+
+func TestSelectedRoomConcurrentFreshAndDirect(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	s, _ := identityServer(t, "127.0.0.1:0", 42)
+	host, err := Dial(ctx, s.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	if _, err = host.Request(ctx, protocol.MessageCreate, "Stable host", protocol.LobbyInfo{Limit: 3}, ""); err != nil {
+		t.Fatal(err)
+	}
+	d := &Discovery{endpoints: map[string]discoveredEndpoint{}}
+	rows, err := d.Lobbies(ctx, "", s.Addr())
+	if err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	selected := rows[0]
+	type enterResult struct {
+		reply protocol.Message
+		err   error
+	}
+	results := make(chan enterResult, 2)
+	peers := make([]*Lobby, 2)
+	names := []string{"First browser", "Second browser"}
+	for i, name := range names {
+		l, err := Dial(ctx, selected.Endpoint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		peers[i] = l
+		defer l.Close()
+		go func(l *Lobby, name string) {
+			reply, err := l.Request(ctx, protocol.MessageEnter, name, selected, "")
+			results <- enterResult{reply: reply, err: err}
+		}(l, name)
+	}
+	for range peers {
+		r := <-results
+		if r.err != nil || r.reply.Lobby.ServerID != selected.ServerID || r.reply.Lobby.ID != selected.ID {
+			t.Fatal("concurrent stable selected entry rejected", r.reply.Lobby, r.err)
+		}
+	}
+	if current, err := host.Request(ctx, protocol.MessageList, "Stable host", protocol.LobbyInfo{}, ""); err != nil || current.Lobby.Count != 3 {
+		t.Fatal("incorrect roster after concurrent verified entry", current.Lobby, err)
+	}
+	if _, err := peers[0].Request(ctx, protocol.MessageLeave, names[0], protocol.LobbyInfo{}, ""); err != nil {
+		t.Fatal(err)
+	}
+	// An intentional direct request with no selected browser identity retains
+	// its old behavior. This is not an implicit auto-rejoin or stale row.
+	direct, err := Dial(ctx, selected.Endpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer direct.Close()
+	if reply, err := direct.Request(ctx, protocol.MessageEnter, "Direct guest", protocol.LobbyInfo{ID: selected.ID}, ""); err != nil || reply.Lobby.Count != 3 || reply.Lobby.ServerID != selected.ServerID {
+		t.Fatal("legacy/direct fresh entry changed", reply.Lobby, err)
+	}
+}
+
+func TestBrowserLobbiesKeepsManualFeedbackSeparate(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	healthy, _ := identityServer(t, "127.0.0.1:0", 42)
+	l, err := Dial(ctx, healthy.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if _, err = l.Request(ctx, protocol.MessageCreate, "Healthy primary", protocol.LobbyInfo{Limit: 2}, ""); err != nil {
+		t.Fatal(err)
+	}
+	// Occupy a local UDP port without serving QUIC. The explicit manual
+	// target is valid, but cannot reply to a game connection.
+	unavailable, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unavailable.Close()
+	manual := unavailable.LocalAddr().String()
+	d := &Discovery{endpoints: map[string]discoveredEndpoint{}}
+	rooms, searchErr, manualErr := d.BrowserLobbies(ctx, healthy.Addr(), " "+manual+" ")
+	if searchErr != nil || manualErr == nil || len(rooms) != 1 || rooms[0].Host != "Healthy primary" {
+		t.Fatal("explicit manual failure masked or healthy room discarded", rooms, searchErr, manualErr)
+	}
+	t.Logf("healthy rooms=%d, aggregate err=%v, explicit manual err=%v", len(rooms), searchErr, manualErr)
+	// Preserve the existing partial-success behavior for old callers.
+	if rooms, err := d.Lobbies(ctx, "", healthy.Addr(), manual); err != nil || len(rooms) != 1 {
+		t.Fatal("legacy partial discovery changed", rooms, err)
+	}
+	// A failed opportunistic discovered task cannot be mistaken for the
+	// explicitly searched healthy address. Also check that using the same
+	// normalized primary/manual endpoint performs one actual connection.
+	d.record(discoveryID{99}.String(), manual)
+	before := healthy.nextID.Load()
+	rooms, searchErr, manualErr = d.BrowserLobbies(ctx, healthy.Addr(), " "+healthy.Addr()+" ")
+	if searchErr != nil || manualErr != nil || len(rooms) != 1 || healthy.nextID.Load()-before != 1 {
+		t.Fatal("background failure mislabeled or duplicate manual dial", rooms, searchErr, manualErr, healthy.nextID.Load()-before)
+	}
+	// A reachable explicit server with no public rooms is not an error.
+	empty, _ := identityServer(t, "127.0.0.1:0", 43)
+	clean := &Discovery{endpoints: map[string]discoveredEndpoint{}}
+	rooms, searchErr, manualErr = clean.BrowserLobbies(ctx, healthy.Addr(), empty.Addr())
+	if searchErr != nil || manualErr != nil || len(rooms) != 1 || rooms[0].Host != "Healthy primary" {
+		t.Fatal("reachable empty manual address labeled unavailable", rooms, searchErr, manualErr)
+	}
+	rooms, searchErr, manualErr = clean.BrowserLobbies(ctx, healthy.Addr(), "bad host")
+	if searchErr != nil || manualErr == nil || len(rooms) != 1 {
+		t.Fatal("invalid explicit address lost the healthy result", rooms, searchErr, manualErr)
+	}
+}
+
+func TestBrowserLobbiesManualIPv6(t *testing.T) {
+	probe, err := net.ListenUDP("udp6", &net.UDPAddr{IP: net.IPv6loopback})
+	if err != nil {
+		t.Skip("environment has no IPv6 loopback", err)
+	}
+	probe.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
+	defer cancel()
+	primary, _ := identityServer(t, "127.0.0.1:0", 42)
+	local, err := Dial(ctx, primary.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer local.Close()
+	if _, err = local.Request(ctx, protocol.MessageCreate, "IPv4 primary", protocol.LobbyInfo{Limit: 2}, ""); err != nil {
+		t.Fatal(err)
+	}
+	v6, stopV6 := identityServer(t, "[::1]:0", 43)
+	ipv6, err := Dial(ctx, v6.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ipv6.Close()
+	if _, err = ipv6.Request(ctx, protocol.MessageCreate, "IPv6 manual", protocol.LobbyInfo{Limit: 2}, ""); err != nil {
+		t.Fatal(err)
+	}
+	manual := v6.Addr()
+	d := &Discovery{endpoints: map[string]discoveredEndpoint{}}
+	rooms, searchErr, manualErr := d.BrowserLobbies(ctx, primary.Addr(), manual)
+	if searchErr != nil || manualErr != nil || len(rooms) != 2 {
+		t.Fatal("reachable IPv6 manual target failed", rooms, searchErr, manualErr)
+	}
+	stopV6()
+	address, err := net.ResolveUDPAddr("udp6", manual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unavailable, err := net.ListenUDP("udp6", address)
+	if err != nil {
+		t.Fatal("IPv6 port not released", err)
+	}
+	defer unavailable.Close()
+	rooms, searchErr, manualErr = d.BrowserLobbies(ctx, primary.Addr(), manual)
+	if searchErr != nil || manualErr == nil || len(rooms) != 1 || rooms[0].Host != "IPv4 primary" {
+		t.Fatal("failed IPv6 manual search lost separate status/healthy row", rooms, searchErr, manualErr)
+	}
+}

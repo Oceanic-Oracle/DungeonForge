@@ -83,6 +83,8 @@ type Renderer struct {
 	distance            float32
 	attackStarted       map[protocol.EntityID]time.Time
 	playerAttackStarted map[protocol.EntityID]time.Time
+	foreground          foregroundReveal
+	departedPoses       []protocol.EntityID
 }
 
 func New(options ...Options) *Renderer {
@@ -153,7 +155,8 @@ func (r *Renderer) Close() {
 }
 func (r *Renderer) AddSnapshot(snapshot protocol.Snapshot) {
 	if snapshot.RunID == r.runID {
-		if prev := r.Latest().Training.Epoch; prev != 0 && snapshot.Training.Epoch != prev {
+		previous := r.Latest()
+		if prev := previous.Training.Epoch; prev != 0 && snapshot.Training.Epoch != prev {
 			if snapshot.Training.Epoch < prev {
 				return
 			}
@@ -165,6 +168,8 @@ func (r *Renderer) AddSnapshot(snapshot protocol.Snapshot) {
 			r.sound.kingTick = snapshot.Tick
 			r.melee.timeline.join(snapshot)
 			r.sound.events.join(snapshot)
+		} else if snapshot.Tick > previous.Tick {
+			r.advancePoseLifetime(&previous, &snapshot)
 		}
 		r.interpolation.Add(snapshot, time.Now())
 	}
@@ -206,6 +211,8 @@ func (r *Renderer) ResetRunWindows() {
 	r.rewardFX.resetWindow()
 }
 func (r *Renderer) ResetSession() {
+	r.foreground = foregroundReveal{}
+	r.departedPoses = nil
 	r.shoutGround = shoutRippleFX{}
 	r.hud = hudMotion{}
 	r.effects = skillFrame{}
@@ -234,6 +241,7 @@ func (r *Renderer) ResetSession() {
 	clear(r.playerAttackStarted)
 	for _, s := range []*StylizedScene{r.stylized, r.parked3D} {
 		if s != nil {
+			s.foreground = foregroundReveal{}
 			clear(s.actorPoses)
 			clear(s.particles[:])
 			s.lastHitID = 0
@@ -263,6 +271,18 @@ func (r *Renderer) applySaturation(shader rl.Shader) {
 	loc := rl.GetShaderLocation(shader, "saturationOffset")
 	if loc >= 0 {
 		rl.SetShaderValue(shader, loc, []float32{float32(r.saturation-100) / 100}, rl.ShaderUniformFloat)
+	}
+}
+
+// SetShadows3D only changes the directional depth pass. A parked scene does
+// not allocate while voxel is active; it applies the choice on return.
+func (r *Renderer) SetShadows3D(enabled bool) {
+	if r == nil || r.disableShadows == !enabled {
+		return
+	}
+	r.disableShadows = !enabled
+	if r.stylized != nil {
+		r.stylized.setShadowsEnabled(enabled)
 	}
 }
 
@@ -301,6 +321,7 @@ func (r *Renderer) ToggleMode(assetRoot string) Mode {
 		r.stylized = newStylizedScene(r.dungeon, assetRoot, &r.gates, r.disableShadows)
 	} else {
 		r.stylized, r.parked3D = r.parked3D, nil
+		r.stylized.setShadowsEnabled(!r.disableShadows)
 		clear(r.stylized.actorPoses)
 
 		clear(r.stylized.particles[:])
@@ -489,6 +510,12 @@ func rewardScene(snapshot protocol.Snapshot, localID protocol.EntityID) (protoco
 }
 
 func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, aim protocol.Vec2, messages []string, overlay func(), status string) {
+	r.DrawWithCompletion(snapshot, localID, aim, messages, overlay, status, "")
+}
+
+// Completion is an already-confirmed local profile write status for this
+// frame's run. Do not retain it in the renderer or infer it from Victory.
+func (r *Renderer) DrawWithCompletion(snapshot protocol.Snapshot, localID protocol.EntityID, aim protocol.Vec2, messages []string, overlay func(), status, completion string) {
 	snapshot = r.interpolation.DashPresentation(snapshot)
 	snapshot = r.interpolation.PlayerStunPresentation(snapshot)
 	snapshot = r.interpolation.KingWeaponPresentation(snapshot)
@@ -535,6 +562,7 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 	modal := choosing || r.dealVisible || r.LidRaised() || r.AwaitingChest()
 	rl.ClearBackground(color.RGBA{R: 12, G: 15, B: 22, A: 255})
 	rl.BeginMode3D(r.camera)
+	r.prepareForegroundReveal(snapshot, local, modal, rl.GetFrameTime())
 	if r.stylized == nil {
 		var light [9]float32
 		n := 0
@@ -617,7 +645,7 @@ func (r *Renderer) Draw(snapshot protocol.Snapshot, localID protocol.EntityID, a
 			}
 		}
 		r.drawDamageNumbers(snapshot, localID)
-		r.drawHUD(snapshot, localID, messages, status)
+		r.drawHUDWithCompletion(snapshot, localID, messages, status, completion)
 		r.drawCryptKeyHUD(snapshot, local)
 		if !r.HideRunDialogs && !local.Dead && !snapshot.Victory && !snapshot.Defeat && snapshot.WaitingHost == 0 {
 			r.rewardFX.flight.draw(motion.now)
@@ -651,7 +679,7 @@ func (r *Renderer) drawDungeon(snapshot protocol.Snapshot) {
 	for _, room := range snapshot.Rooms {
 		states[room.ID] = room.State
 	}
-	for _, room := range r.dungeon.AllRooms() {
+	for _, room := range r.exploration.rooms(r.dungeon) {
 		tint := color.RGBA{R: 55, G: 58, B: 67, A: 255}
 		if states[room.ID] == dungeon.RoomActive {
 			tint = color.RGBA{R: 70, G: 50, B: 52, A: 255}
@@ -768,6 +796,10 @@ func wallSegments(d *dungeon.Dungeon, b dungeon.Rect, vertical bool, draw func(x
 }
 func (r *Renderer) roomWalls(room *dungeon.Room) {
 	bounds := room.Bounds
+	if room.Visited && r.foreground.wall(bounds, false, false) {
+		enabled := r.geometry.foregroundUniforms.begin(r.foreground, false)
+		defer r.geometry.foregroundUniforms.end(enabled)
+	}
 	wallSegments(r.dungeon, bounds, true, func(x, y, w float32) { r.wall(protocol.Vec2{X: x, Y: y}, .25, w) })
 	horizontalWalls(r.dungeon, bounds, func(x, y, w float32) { r.wall(protocol.Vec2{X: x, Y: y}, w, .25) })
 }
@@ -818,8 +850,9 @@ func (r *Renderer) drawFountains(snapshot protocol.Snapshot, localID protocol.En
 		if r.stylized != nil {
 			r.stylized.DrawFountain(fountain)
 		} else {
-			r.geometry.Draw(ShapeCylinder, worldPosition(fountain.Position, 0), v3(2.2, .72, 2.2), 0, rgb(0x505969))
-			r.geometry.Draw(ShapeCylinder, worldPosition(fountain.Position, .72), v3(1.86, .01, 1.86), 0, rgb(0x2a3440))
+			for _, band := range voxelBasinBands() {
+				r.drawVoxelBand(fountain.Position, band)
+			}
 		}
 		// Active is the party checkpoint. Each player drains their own bowl.
 		if ok && !local.Used[fountain.ID] {

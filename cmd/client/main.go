@@ -31,10 +31,12 @@ type connectResult struct {
 	err        error
 }
 type discoveryResult struct {
-	generation uint64
-	manual     string
-	rooms      []protocol.LobbyInfo
-	err        error
+	generation     uint64
+	manualRevision uint64
+	manual         string
+	rooms          []protocol.LobbyInfo
+	err            error
+	manualErr      error
 }
 
 type notice struct {
@@ -148,12 +150,45 @@ func main() {
 	progressPath := gameConfig.ProgressionPath(*configPath)
 	progress, progressErr := gameConfig.LoadProgression(progressPath)
 	ui := gameRender.Menu{Settings: settings, Progression: progress}
+	if provided["no-shadows"] {
+		enabled := !*noShadows // an explicit -no-shadows=false forces ON too
+		ui.ForcedShadows3D = &enabled
+	}
 	var progressHistoryErr error
 	ui.History, progressHistoryErr = gameConfig.LoadHistory(progressPath)
 	if progressHistoryErr != nil {
+		ui.HistoryReadProblem = true
 		fmt.Fprintln(os.Stderr, "Statistics:", progressHistoryErr)
 	}
-	var retryHistoryAt time.Time
+	history := finishedHistoryWriter{profile: progressPath, known: ui.History}
+	completions := finishedCompletionWriter{profile: progressPath}
+	var journalLoadErr error
+	ui.UpgradeJournal, journalLoadErr = gameConfig.LoadUpgradeJournal(progressPath)
+	if journalLoadErr != nil {
+		ui.JournalReadProblem = true
+		fmt.Fprintln(os.Stderr, "Upgrade journal:", journalLoadErr)
+	}
+	ui.SkillJournal, journalLoadErr = gameConfig.LoadSkillJournal(progressPath)
+	if journalLoadErr != nil {
+		ui.SkillJournalReadProblem = true
+		fmt.Fprintln(os.Stderr, "Skill journal:", journalLoadErr)
+	}
+	journal := upgradeJournalWriter{profile: progressPath, known: ui.UpgradeJournal, skillKnown: ui.SkillJournal}
+	flushJournal := func(force bool) {
+		now := time.Now()
+		if attempted, err := journal.flush(now, force); attempted {
+			ui.JournalSaveProblem = err != nil
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "Upgrade journal:", err)
+			}
+		}
+		if attempted, err := journal.flushSkills(now, force); attempted {
+			ui.SkillJournalSaveProblem = err != nil
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "Skill journal:", err)
+			}
+		}
+	}
 	if progressErr != nil {
 		fmt.Fprintln(os.Stderr, "Progression:", progressErr)
 		ui.Warning = "Could not read progression"
@@ -191,6 +226,7 @@ func main() {
 	var assetProblem error
 	var client *network.Client
 	var lobby *network.Lobby
+	var drainBuffered func(*network.Client)
 	defer func() {
 		if client != nil {
 			client.Close()
@@ -203,10 +239,20 @@ func main() {
 		}
 		rl.CloseWindow()
 	}()
+	// Run before closing the client on graceful application exit.
+	defer func() {
+		if drainBuffered != nil {
+			drainBuffered(client)
+		} else {
+			flushJournal(true)
+		}
+	}()
 	defer gameRender.LoadUIFont()()
 	defer gameRender.CloseUI()
 	gameRender.SetLanguage(settings.Language)
 	var rejoin protocol.EntityID
+	var rejoinRun uint64
+	var rejoinRetryUntil time.Time
 	var rejoinAddress, clientEndpoint, lobbyEndpoint string
 	var discoveryResults chan discoveryResult
 	var cancelConnect context.CancelFunc
@@ -272,37 +318,66 @@ func main() {
 	var mouseGuard mouseControlGuard
 	var gameplay gameRender.GameplayInput
 	var inputClock inputCadence
+	var focusGate focusRearm
 	notices := make([]notice, 0, 8)
-	var failedCompletion gameConfig.Completion
-	var retryCompletionAt time.Time
-	var completionStatus string
-	recordCompletion := func(c gameConfig.Completion) {
-		if ui.Progression.Completed(c.Class) || c == failedCompletion && time.Now().Before(retryCompletionAt) {
-			return
+	completionStatuses := completionPresentation{}
+	flushFinished := func(now time.Time, force bool) {
+		if attempted, err := history.flush(now, force); attempted {
+			ui.HistorySaveProblem = err != nil
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "Statistics:", err)
+			} else if ui.HistoryReadProblem {
+				// A genuine replay may have repaired a previously damaged
+				// record. Recheck rather than leaving a stale warning.
+				loaded, readErr := gameConfig.LoadHistory(progressPath)
+				for id, r := range loaded {
+					if _, ok := ui.History[id]; !ok {
+						ui.History[id] = r
+					}
+				}
+				ui.HistoryReadProblem = readErr != nil
+			}
 		}
 		wasUnlocked := ui.TrainingUnlocked()
-		next, err := gameConfig.RecordCompletion(progressPath, c)
-		// RecordCompletion can return valid class markers and an error
-		// from a different marker. Never discard independently completed
-		// classes because of an unrelated corrupt file.
-		ui.Progression.Guardian = ui.Progression.Guardian || next.Guardian
-		ui.Progression.Ranger = ui.Progression.Ranger || next.Ranger
-		ui.Progression.Cleric = ui.Progression.Cleric || next.Cleric
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "Progression:", err)
-			if !next.Completed(c.Class) {
-				failedCompletion, retryCompletionAt = c, time.Now().Add(10*time.Second)
-				completionStatus = "Could not save completion"
-				notices = append(notices, notice{text: "Could not save completion", expires: time.Now().Add(10 * time.Second)})
-				return
+		results := completions.flush(&ui.Progression, now, force)
+		ui.CompletionSaveProblem = len(completions.pending) != 0
+		var lastSavedRun uint64
+		for _, result := range results {
+			runID := result.completion.RunID
+			if result.err != nil {
+				fmt.Fprintln(os.Stderr, "Progression:", result.err)
+				if !result.durable {
+					completionStatuses[runID] = "Could not save completion"
+					notices = append(notices, notice{text: completionStatuses[runID], expires: now.Add(10 * time.Second)})
+					continue
+				}
+				notices = append(notices, notice{text: "Could not read progression", expires: now.Add(10 * time.Second)})
 			}
-			notices = append(notices, notice{text: "Could not read progression", expires: time.Now().Add(10 * time.Second)})
+			completionStatuses[runID] = fmt.Sprintf(gameRender.Text("Class completion saved (%d/3)"), ui.Progression.Count())
+			if result.durable {
+				lastSavedRun = runID
+			}
 		}
-		completionStatus = fmt.Sprintf(gameRender.Text("Class completion saved (%d/3)"), ui.Progression.Count())
 		if !wasUnlocked && ui.TrainingUnlocked() {
-			completionStatus = "Training unlocked"
-			notices = append(notices, notice{text: "Training unlocked", expires: time.Now().Add(7 * time.Second)})
+			if lastSavedRun != 0 {
+				completionStatuses[lastSavedRun] = "Training unlocked"
+			}
+			notices = append(notices, notice{text: "Training unlocked", expires: now.Add(7 * time.Second)})
 		}
+	}
+	observer := confirmedRunObserver{
+		journal:          &journal,
+		saveHistory:      func(record gameConfig.RunRecord, _ time.Time, _ bool) { history.accept(record) },
+		recordCompletion: func(c gameConfig.Completion) { completions.observe(ui.Progression, c) },
+	}
+	drainBuffered = func(c *network.Client) {
+		if c != nil {
+			observer.drain(c.Run, c.Snapshots(), c.Events(), time.Now())
+		}
+		// The raw buffer is bounded; write every previously confirmed pending
+		// result once, even if its old retry deadline has not elapsed.
+		flushFinished(time.Now(), true)
+		flushJournal(true)
 	}
 	retry := func(reason string) {
 		attackGuard.captured = true
@@ -312,7 +387,6 @@ func main() {
 		soloStartSent = false
 		ui.Server = protocol.LobbySettings{}
 		status = reason
-		completionStatus = ""
 		reconnectAt = time.Now().Add(3 * time.Second)
 		dealToken = 0
 		fountainRequested = time.Time{}
@@ -324,8 +398,12 @@ func main() {
 	}
 	for !rl.WindowShouldClose() && !ui.Quit {
 		now := time.Now()
-		focused := rl.IsWindowFocused()
+		flushFinished(now, false)
+		flushJournal(false)
+		windowFocused := rl.IsWindowFocused()
+		focused := focusGate.allow(now, windowFocused, physicalControlsHeld, gameRender.AnyReportedControlDown)
 		ui.BeginUIFrame(now, focused)
+		ui.ShowFocusRearm(windowFocused && !focused)
 		if renderer != nil {
 			ui.HandleDisplayShortcut()
 		}
@@ -336,12 +414,12 @@ func main() {
 			ui.DiscoveryRefresh = false
 			ui.DiscoveryBusy = true
 			discoveryResults = make(chan discoveryResult, 1)
-			go func(ch chan discoveryResult, generation uint64, manual string) {
+			go func(ch chan discoveryResult, generation, manualRevision uint64, manual string) {
 				ctx, cancel := context.WithTimeout(appCtx, 4*time.Second)
 				defer cancel()
-				rooms, err := discovery.Lobbies(ctx, *name, primaryAddress, manual)
-				ch <- discoveryResult{generation: generation, manual: manual, rooms: rooms, err: err}
-			}(discoveryResults, ui.FrontGeneration(), ui.ManualEndpoint)
+				rooms, err, manualErr := discovery.BrowserLobbies(ctx, primaryAddress, manual)
+				ch <- discoveryResult{generation: generation, manualRevision: manualRevision, manual: manual, rooms: rooms, err: err, manualErr: manualErr}
+			}(discoveryResults, ui.FrontGeneration(), ui.ManualSearchRevision(), ui.ManualEndpoint)
 		}
 		if ui.Retry && client == nil && results == nil {
 			ui.Retry = false
@@ -354,12 +432,14 @@ func main() {
 			reconnectAt = now
 		}
 		if ui.Leave && client != nil {
+			drainBuffered(client)
 			client.Close()
 			client = nil
 			renderer.ResetSession()
 			ui.Leave = false
 			ui.Home()
-			rejoin = 0
+			rejoin, rejoinRun = 0, 0
+			rejoinRetryUntil = time.Time{}
 			rejoinAddress = ""
 			selected = ""
 			retry("")
@@ -374,6 +454,7 @@ func main() {
 			if renderer != nil {
 				renderer.ConfigureAudio(&ui, *mute)
 			}
+			renderer.SetShadows3D(ui.Shadows3DEnabled())
 			display.apply(ui.Settings.DisplayMode())
 			if settings.Renderer != ui.Settings.Renderer {
 				renderer.ToggleMode(*assetRoot)
@@ -450,7 +531,8 @@ func main() {
 				if kind != "" && kind != protocol.MessageList {
 					ui.LobbyError = ""
 				}
-				go func(ch chan connectResult, class protocol.ClassID, generation uint64, endpoint string) {
+				autoRejoin := kind == protocol.MessageEnter && rejoin != 0
+				go func(ch chan connectResult, class protocol.ClassID, generation uint64, endpoint string, autoRejoin bool, expectedRun uint64) {
 					defer cancel()
 					res := connectResult{kind: kind, lobby: pending, generation: generation, endpoint: endpoint}
 					switch kind {
@@ -462,11 +544,15 @@ func main() {
 						})
 					default:
 						stop := context.AfterFunc(ctx, pending.Close)
-						res.reply, res.err = pending.Request(ctx, kind, *name, target, "")
+						if autoRejoin {
+							res.reply, res.err = pending.Reenter(ctx, *name, target, expectedRun)
+						} else {
+							res.reply, res.err = pending.Request(ctx, kind, *name, target, "")
+						}
 						stop()
 					}
 					ch <- res
-				}(results, ui.Selected, pendingGeneration, desired)
+				}(results, ui.Selected, pendingGeneration, desired, autoRejoin, rejoinRun)
 			}
 		}
 		if renderer == nil {
@@ -475,7 +561,7 @@ func main() {
 			if ui.Quit {
 				break
 			}
-			renderer = gameRender.New(gameRender.Options{DisableShadows: *noShadows, Renderer: settings.Renderer, Debug: settings.Debug, AssetRoot: *assetRoot})
+			renderer = gameRender.New(gameRender.Options{DisableShadows: !ui.Shadows3DEnabled(), Renderer: settings.Renderer, Debug: settings.Debug, AssetRoot: *assetRoot})
 			renderer.SetSaturation(settings.Saturation)
 			assetProblem = renderer.ActorLoadError()
 			if assetProblem != nil {
@@ -499,6 +585,7 @@ func main() {
 				ui.DiscoveryBusy = false
 				ui.DiscoveryError = ""
 				ui.Lobbies = found.rooms
+				ui.ApplyManualDiscoveryStatus(found.generation, found.manualRevision, found.manual, found.manualErr != nil)
 				if found.err != nil {
 					fmt.Fprintln(os.Stderr, "Discovery:", found.err)
 					ui.DiscoveryError = "Network search incomplete"
@@ -534,6 +621,16 @@ func main() {
 					retry("Server unavailable")
 					break
 				}
+				if result.kind == protocol.MessageEnter && rejoin != 0 && shouldRetryOccupiedRejoin(now, rejoinRetryUntil, network.IsRejoinPending(result.err)) {
+					result.lobby.Close()
+					// Preserve the original endpoint, run and selected class.
+					// Show the temporary reason and countdown; the player
+					// can still go Home to cancel.
+					status = result.err.Error()
+					ui.LobbyError = ""
+					reconnectAt = now.Add(rejoinSlotRetryCadence)
+					break
+				}
 				if result.kind == protocol.MessageEnter && rejoin == 0 {
 					result.lobby.Close()
 					ui.LobbyError = result.err.Error()
@@ -543,7 +640,8 @@ func main() {
 				lobby, lobbyEndpoint = result.lobby, result.endpoint
 				ui.Selected = ""
 				ui.LobbyError = result.err.Error()
-				rejoin, rejoinAddress = 0, ""
+				rejoin, rejoinRun, rejoinAddress = 0, 0, ""
+				rejoinRetryUntil = time.Time{}
 				selected = ""
 				refreshAt = now
 			case result.client != nil:
@@ -566,7 +664,8 @@ func main() {
 				}
 				refreshAt = now.Add(time.Second)
 				if result.kind != protocol.MessageList {
-					rejoin, rejoinAddress = 0, ""
+					rejoin, rejoinRun, rejoinAddress = 0, 0, ""
+					rejoinRetryUntil = time.Time{}
 					ui.Selected = selected
 					selected = ""
 				}
@@ -578,20 +677,13 @@ func main() {
 			for {
 				select {
 				case snapshot := <-client.Snapshots():
-					if record, ok := gameConfig.RunRecordFromSnapshot(client.Run, snapshot); ok && !now.Before(retryHistoryAt) {
-						if err := ui.History.Save(progressPath, record); err != nil {
-							fmt.Fprintln(os.Stderr, "Statistics:", err)
-							retryHistoryAt = now.Add(10 * time.Second)
-						}
-					}
-					if c, ok := gameConfig.CompletionFromSnapshot(client.Run, snapshot); ok {
-						recordCompletion(c)
-					}
+					observer.observeSnapshot(client.Run, snapshot, now, false)
+					flushFinished(now, false)
+					flushJournal(false)
 					renderer.AddSnapshot(snapshot)
 				case event := <-client.Events():
-					if c, ok := gameConfig.CompletionFromEvent(client.Run, event); ok {
-						recordCompletion(c)
-					}
+					observer.observeEvent(client.Run, event)
+					flushFinished(now, false)
 					if event.Kind == protocol.EventRejected && event.PlayerID == client.PlayerID() {
 						fountainRequested = time.Time{}
 						switch event.Text {
@@ -605,8 +697,27 @@ func main() {
 						}
 					}
 					notices = append(notices, notice{text: event.Text, expires: now.Add(7 * time.Second)})
-				case <-client.Errors():
+				case err := <-client.Errors():
+					drainBuffered(client)
+					if network.IsHostShutdown(err) {
+						// An actual remote shutdown ends this host, not just
+						// our transport. Return Home without trying to reserve
+						// a slot that no longer exists.
+						client.Close()
+						client = nil
+						renderer.ResetSession()
+						ui.Home()
+						rejoin, rejoinRun, rejoinAddress = 0, 0, ""
+						rejoinRetryUntil = time.Time{}
+						selected = ""
+						retry("")
+						reconnectAt = time.Time{}
+						ui.LobbyError = "Host ended the game"
+						break drain
+					}
 					rejoin = ui.Party.ID
+					rejoinRun = client.Run.RunID
+					rejoinRetryUntil = now.Add(rejoinSlotRetryWindow)
 					rejoinAddress = clientEndpoint
 					selected = ui.Selected
 					client.Close()
@@ -631,7 +742,8 @@ func main() {
 			renderer.FrontAudio()
 			ui.Front(loading)
 			if ui.AtHome() && rejoin != 0 {
-				rejoin = 0
+				rejoin, rejoinRun = 0, 0
+				rejoinRetryUntil = time.Time{}
 				rejoinAddress = ""
 				selected = ""
 			}
@@ -893,10 +1005,6 @@ func main() {
 		renderer.WaitingWithoutCopy = !ui.CanCopySeed()
 		renderer.HideRunDialogs = menu || ui.TrainingOpen
 		renderer.HideInteraction = !fountainRequested.IsZero() || menu || mapInput || practiceUI || choiceOpen || dealToken != 0
-		drawStatus := status
-		if snapshot.Victory && completionStatus != "" {
-			drawStatus = completionStatus
-		}
-		renderer.Draw(snapshot, localID, aim, texts, overlay, drawStatus)
+		renderer.DrawWithCompletion(snapshot, localID, aim, texts, overlay, status, completionStatuses.current(client.Run, snapshot))
 	}
 }

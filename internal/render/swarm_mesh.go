@@ -167,5 +167,71 @@ func buildSwarm(voxel bool) [swarmParts]sculpture {
 			}
 		}
 	}
+	if voxel {
+		// Neighboring voxel stems can share an exact end box. A second
+		// identical face was painted differently by the face variation above.
+		// Keep the later, visible surface as in the actual depth pass, after
+		// painting so the rest of the original palette is untouched.
+		for i := range parts {
+			parts[i] = lastSwarmFace(parts[i])
+		}
+	}
 	return parts
+}
+
+// Only exact, same-winding faces with matching positions, normals and UVs
+// are redundant. Opposite-facing sheets, other coincident surfaces, and
+// all 3D geometry are unchanged. Keep relative draw order for the survivors.
+func lastSwarmFace(b sculpture) sculpture {
+	type key [24]uint32
+	bits := func(v float32) uint32 {
+		if v == 0 {
+			return 0
+		} // signed zeros describe the same vertex
+		return math.Float32bits(v)
+	}
+	less := func(a, c key) bool {
+		for i := range a {
+			if a[i] != c[i] {
+				return a[i] < c[i]
+			}
+		}
+		return false
+	}
+	face := func(i int) (k key) {
+		// Cyclic rotations preserve winding; reversing a triangle does not.
+		for rot := range 3 {
+			var z key
+			for j := range 3 {
+				v := i + (j+rot)%3
+				for k := range 3 {
+					z[8*j+k] = bits(b.vertices[v*3+k])
+					z[8*j+3+k] = bits(b.normals[v*3+k])
+				}
+				z[8*j+6], z[8*j+7] = bits(b.texcoords[v*2]), bits(b.texcoords[v*2+1])
+			}
+			if rot == 0 || less(z, k) {
+				k = z
+			}
+		}
+		return
+	}
+	chosen := make(map[key]int, len(b.vertices)/9)
+	for i := 0; i < len(b.vertices)/3; i += 3 {
+		chosen[face(i)] = i
+	}
+	if len(chosen) == len(b.vertices)/9 {
+		return b
+	}
+	var dst sculpture
+	for i := 0; i < len(b.vertices)/3; i += 3 {
+		if chosen[face(i)] != i {
+			continue
+		}
+		dst.vertices = append(dst.vertices, b.vertices[i*3:i*3+9]...)
+		dst.normals = append(dst.normals, b.normals[i*3:i*3+9]...)
+		dst.texcoords = append(dst.texcoords, b.texcoords[i*2:i*2+6]...)
+		dst.paint = append(dst.paint, b.paint[i*4:i*4+12]...)
+	}
+	return dst
 }

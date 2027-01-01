@@ -10,6 +10,31 @@ import (
 
 const shadowMapSize = int32(1024)
 
+// Toggling skips the entire depth pass. Keep an existing atlas until scene
+// close so that reenabling it does not reload models or allocate another FBO.
+// Scenes created with shadows off still allocate no shadow resources.
+func (s *StylizedScene) setShadowsEnabled(enabled bool) {
+	if s.shadowsEnabled == enabled {
+		return
+	}
+	if enabled {
+		if !s.shadowAttempted {
+			s.shadowAttempted = true
+			s.initShadowResources()
+		} else {
+			// The depth material is created only after the FBO is complete.
+			s.shadowsEnabled = s.depthMaterial.Maps != nil
+		}
+		return
+	}
+	s.shadowsEnabled = false
+	s.shadowDraws = 0
+	s.setInt("shadowsEnabled", 0)
+	rl.ActiveTextureSlot(shadowTextureSlot)
+	rl.DisableTexture()
+	rl.ActiveTextureSlot(0)
+}
+
 func (s *StylizedScene) initShadowResources() {
 	if !rl.IsShaderValid(s.shader) {
 		return

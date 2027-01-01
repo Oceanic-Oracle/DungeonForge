@@ -162,7 +162,7 @@ func carveRegions(voxel bool) []carving {
 
 func (r *Renderer) drawRegions(s p.Snapshot, hero p.PlayerState) {
 	observer := spectator(s, hero)
-	for _, room := range r.dungeon.AllRooms() {
+	for _, room := range r.exploration.rooms(r.dungeon) {
 		if room.Visited && room.Region != 0 && room.Bounds.Center().Distance(observer.Position) < 25 {
 			r.drawRegionRoom(s, room)
 		}

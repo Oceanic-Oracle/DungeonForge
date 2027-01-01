@@ -15,9 +15,9 @@ type undeadRig struct {
 	legs        [2][4]int
 }
 
-func fitUndead(model rl.Model, metadata []meshMetadata, clips map[string]rl.ModelAnimation) {
+func fitUndead(model rl.Model, metadata []meshMetadata, clips map[string]rl.ModelAnimation) bool {
 	if len(metadata) != int(model.MeshCount) || len(clips) == 0 {
-		return
+		return false
 	}
 	known := false
 	for _, info := range metadata {
@@ -26,26 +26,26 @@ func fitUndead(model rl.Model, metadata []meshMetadata, clips map[string]rl.Mode
 		}
 	}
 	if !known {
-		return
+		return false
 	}
 	joint := func(name string) int { return modelBoneIndex(model, name) }
 	r := undeadRig{head: joint("head")}
 	r.chest = joint("chest")
 	if r.chest < 0 || r.head < 0 {
-		return
+		return false
 	}
 	for i, side := range []string{".l", ".r"} {
 		for j, part := range []string{"upperarm", "lowerarm", "wrist", "hand", "handslot"} {
 			k := joint(part + side)
 			if k < 0 {
-				return
+				return false
 			}
 			r.arms[i][j] = k
 		}
 		for j, part := range []string{"upperleg", "lowerleg", "foot", "toes"} {
 			k := joint(part + side)
 			if k < 0 {
-				return
+				return false
 			}
 			r.legs[i][j] = k
 		}
@@ -62,7 +62,7 @@ func fitUndead(model rl.Model, metadata []meshMetadata, clips map[string]rl.Mode
 			pose[r.head].Translation = rl.Vector3Add(pose[r.head].Translation, rl.Vector3Scale(rl.Vector3Subtract(pose[r.head].Translation, pose[r.chest].Translation), .38))
 		}
 	}
-
+	return true
 }
 
 const legStretch = 1.42

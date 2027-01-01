@@ -79,13 +79,25 @@ func (w *World) advanceMelee(e *Enemy, dir protocol.Vec2, speed, dt float32) {
 		dir = choice
 	}
 	// Look ahead before committing to a route past a cage or brazier.
-	if w.Dungeon.Move(e.Position, dir.Mul(1.15), e.Radius).Sub(e.Position).Dot(dir) < .85 {
+	// Keep the existing ranking whenever the selected short step moves.
+	// At exact pillar tangency a long Move may slide successfully even
+	// though its first tiny step is completely blocked (seed 423's skull).
+	// Remember the same directions/scores and try the best executable one
+	// only if the selected real step is zero. No new direction or speed.
+	type passOption struct {
+		heading protocol.Vec2
+		score   float32
+	}
+	var options [6]passOption
+	obstructed := w.Dungeon.Move(e.Position, dir.Mul(1.15), e.Radius).Sub(e.Position).Dot(dir) < .85
+	if obstructed {
 		best := float32(-1)
 		choice := dir
-		for _, a := range []float32{.55, -.55, 1, -1, 1.48, -1.48} {
+		for i, a := range []float32{.55, -.55, 1, -1, 1.48, -1.48} {
 			candidate := combat.Rotate(dir, a)
 			step := w.Dungeon.Move(e.Position, candidate.Mul(1.5), e.Radius).Sub(e.Position)
 			score := step.Length() + step.Dot(dir)*.65
+			options[i] = passOption{candidate, score}
 			if score > best {
 				best = score
 				choice = candidate
@@ -93,8 +105,27 @@ func (w *World) advanceMelee(e *Enemy, dir protocol.Vec2, speed, dt float32) {
 		}
 		dir = choice
 	}
-	e.Velocity = dir.Mul(speed)
-	e.Position = w.moveEnemy(e, e.Velocity.Mul(dt))
+	// Keep the original order of float32 operations (vector * speed,
+	// then * dt), including for fallback candidates. Reassociating the
+	// multiplication changes legal nonzero steps by tiny rounding errors.
+	velocity := dir.Mul(speed)
+	next := w.moveEnemy(e, velocity.Mul(dt))
+	if obstructed && next == e.Position && speed > 0 && dt > 0 {
+		best := float32(-1)
+		for _, option := range options {
+			if option.score <= best || option.heading == dir {
+				continue
+			}
+			candidateVelocity := option.heading.Mul(speed)
+			candidate := w.moveEnemy(e, candidateVelocity.Mul(dt))
+			if candidate == e.Position {
+				continue
+			}
+			best, velocity, next = option.score, candidateVelocity, candidate
+		}
+	}
+	e.Velocity = velocity
+	e.Position = next
 }
 
 func (w *World) canLunge(e *Enemy, p *Player) bool {

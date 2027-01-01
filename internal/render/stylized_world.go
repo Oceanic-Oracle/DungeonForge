@@ -17,6 +17,7 @@ var (
 )
 
 type cryptWorld struct {
+	wallBounds                                                     rl.BoundingBox
 	floors                                                         map[dungeon.Rect]rl.Mesh
 	plainFloors                                                    map[dungeon.Rect]bool
 	wall, fire, standard, tomb, debris, font, cage, throne, column rl.Mesh
@@ -24,6 +25,7 @@ type cryptWorld struct {
 
 func makeCryptWorld(d *dungeon.Dungeon) cryptWorld {
 	w := cryptWorld{floors: make(map[dungeon.Rect]rl.Mesh), wall: arcade(), fire: brazier(), standard: burialStandard(), tomb: tomb(), debris: debris(), font: cryptFont(), cage: cage(), throne: throne()}
+	w.wallBounds = rl.GetMeshBoundingBox(w.wall)
 	var stone sculpture
 	pillar(&stone, 0, 0)
 	w.column = stone.upload()
@@ -62,6 +64,7 @@ func (s *StylizedScene) prop(m rl.Mesh, p point3, angle float32) {
 }
 
 func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
+	clip := currentWallClip(s.world.wallBounds, s.shadowPass)
 	// Once the final caster is discovered, remove the ornamental floor
 	// medallion. It resembles a spell radius and competes with real runes.
 	// Don't identify an undiscovered campaign room by its hidden spawn.
@@ -69,7 +72,7 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 		if !state.Visited || state.Boss != protocol.Lich {
 			continue
 		}
-		for i, room := range s.dungeon.AllRooms() {
+		for i, room := range s.exploration.rooms(s.dungeon) {
 			if room.ID != state.ID || s.world.plainFloors[room.Bounds] {
 				continue
 			}
@@ -87,7 +90,7 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 	if s.shadowPass {
 		mask = s.depthMask
 	}
-	for _, r := range s.dungeon.AllRooms() {
+	for _, r := range s.exploration.rooms(s.dungeon) {
 		b := r.Bounds
 		if !s.visible(b.Center(), b.Max.Sub(b.Min).Length()/2+2, target) {
 			continue
@@ -98,11 +101,11 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 				continue
 			}
 			mask.set(segments)
-			s.hall(b, false, roomStone(r.Region))
+			s.hall(b, false, roomStone(r.Region), &clip)
 			mask.set(nil)
 			continue
 		}
-		s.hall(b, false, roomStone(r.Region))
+		s.hall(b, false, roomStone(r.Region), &clip)
 		// Keep the doorway and playable center unobstructed.
 		for _, side := range []float32{-1, 1} {
 			x := b.Center().X + ((b.Max.X-b.Min.X)/2-3.68)*side
@@ -125,7 +128,7 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 				s.drawSculpture(s.world.column, modelTransform(worldPosition(p.Position, 0), scale, 0), rl.White)
 			})
 		case dungeon.Cage:
-			s.prop(s.world.cage, worldPosition(p.Position, 0), p.Yaw)
+			s.drawSculpture(s.world.cage, modelTransform(worldPosition(p.Position, 0), cageModelScale(p), p.Yaw), rl.White)
 		case dungeon.Sarcophagus:
 			s.prop(s.world.tomb, worldPosition(p.Position, 0), p.Yaw)
 		case dungeon.Throne:
@@ -140,7 +143,7 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 		}
 		box := c.Envelope()
 		if s.visible(c.Center(), box.Max.Sub(box.Min).Length()/2+2, target) {
-			s.hall(c, true, passageStone(s.dungeon, i))
+			s.hall(c, true, passageStone(s.dungeon, i), &clip)
 		}
 	}
 	for _, d := range snapshot.Doors {
@@ -148,10 +151,15 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 			continue
 		}
 		transform := gateArchTransform(s.dungeon, d)
+		theme := s.dungeon.DoorTheme(d.ID)
+		reveal := false
+		if s.foreground.door(d.ID, theme, s.shadowPass) {
+			reveal = s.foregroundUniforms.begin(s.foreground, true)
+		}
 		mask.withRoomStone(s.dungeon, d.Position, func() {
 			s.drawSculpture(s.gates.arch, transform, rl.White)
 		})
-		theme := s.dungeon.DoorTheme(d.ID)
+		s.foregroundUniforms.end(reveal)
 		if theme != "" {
 			s.drawSculpture(s.gates.themeArch(theme), transform, rl.White)
 		}
@@ -182,13 +190,17 @@ func passageTransform(m rl.Matrix, s, c protocol.Vec2) rl.Matrix {
 	return rl.MatrixMultiply(m, shear)
 }
 
-func (s *StylizedScene) hall(b dungeon.Rect, corridor bool, style masonry) {
+func (s *StylizedScene) hall(b dungeon.Rect, corridor bool, style masonry, clip *wallClip) {
 	if !s.shadowPass {
 		s.mask.stone(style)
 		defer s.mask.stone(masonry{})
 		stainedFloor(s.shader, s.scenes[b].stains, func() {
 			s.drawSculpture(s.world.floors[b], hallTransform(b, worldPosition(b.Center(), 0), v3(1, 1, 1), 0), rl.White)
 		})
+	}
+	if s.foreground.wall(b, corridor, s.shadowPass) {
+		reveal := s.foregroundUniforms.begin(s.foreground, false)
+		defer s.foregroundUniforms.end(reveal)
 	}
 	span := func(x, z, length, yaw float32) {
 		if length <= 0 {
@@ -202,7 +214,10 @@ func (s *StylizedScene) hall(b dungeon.Rect, corridor bool, style masonry) {
 			if yaw != 0 {
 				p = v3(x, 0, z-offset)
 			}
-			s.drawSculpture(s.world.wall, hallTransform(b, p, v3(step/3, 1, 1), yaw), rl.White)
+			transform := hallTransform(b, p, v3(step/3, 1, 1), yaw)
+			if !clip.outside(transform) {
+				s.drawSculpture(s.world.wall, transform, rl.White)
+			}
 		}
 	}
 	if corridor {

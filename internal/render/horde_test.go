@@ -67,8 +67,7 @@ func TestHordeFrames(t *testing.T) {
 		s.RunID = 1
 		for range 2 {
 			for _, size := range [][2]int{{800, 540}, {1280, 720}} {
-				rl.SetWindowSize(size[0], size[1])
-				rl.PollInputEvents()
+				resizeCaptureWindow(t, size[0], size[1])
 				r.cameraInitialized = false
 				r.UpdateCamera(s, 1, 1)
 				for _, lang := range []string{"ru", "en"} {

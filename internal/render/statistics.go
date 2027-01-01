@@ -52,6 +52,15 @@ func statStripe(x, y, w int32, i int) {
 }
 
 func (m *Menu) statistics(x, y int32) {
+	if m.historyBuild.runID != 0 {
+		if row, ok := m.historyBuildRecord(); ok {
+			m.drawRunBuildDetail(row, x, y)
+			return
+		}
+		// A changed filter, missing record or stale selection never exposes
+		// another run's build.
+		m.historyBuild = historyBuildView{}
+	}
 	tr := altarText
 	choicePanel(x-376, y-245, 752, 490, uiBronze)
 	centerText(tr("STATISTICS", "СТАТИСТИКА"), x, y-229, 26, gold)
@@ -63,9 +72,13 @@ func (m *Menu) statistics(x, y int32) {
 		if button("history.class."+string(c), x-356+int32(i)*179, y-190, 175, 35, label, m.statsClass == c) {
 			m.statsClass = c
 			m.runPage = 0
+			m.historySelected = 0
+			m.journalPage = 0
 		}
 	}
-	if m.historyOpen {
+	if m.journalOpen {
+		m.drawUpgradeJournal(x, y)
+	} else if m.historyOpen {
 		m.recentRuns(x, y)
 	} else {
 		c := m.History.Summary(m.statsClass)
@@ -90,25 +103,41 @@ func (m *Menu) statistics(x, y int32) {
 		}
 		caption(tr("Completed campaigns only · Training excluded", "Только завершённые забеги в лабиринте · Без полигона"), x, y+146, 695, 16, mist)
 	}
-	label := tr("Run history", "История забегов")
-	if m.historyOpen {
-		label = tr("Overview", "Общая статистика")
+	if !m.journalOpen && (m.HistoryReadProblem || m.HistorySaveProblem) {
+		warning := tr("Some run records are unreadable", "Часть итогов не прочитана")
+		if m.HistorySaveProblem {
+			warning = tr("Run not saved; retrying", "Итог не сохранён; повторяем")
+		}
+		if m.historyOpen {
+			caption(warning, x-241, y+148, 220, 14, rgb(0xffcb91))
+		} else {
+			caption(warning, x, y+166, 695, 15, rgb(0xffcb91))
+		}
 	}
-	if button("history.toggle", x-269, y+185, 255, 40, label, m.historyOpen) {
-		m.historyOpen = !m.historyOpen
+	if button("history.overview", x-356, y+185, 175, 40, tr("Overview", "Общая"), !m.historyOpen && !m.journalOpen) {
+		m.historyOpen, m.journalOpen = false, false
+	}
+	if button("history.toggle", x-177, y+185, 175, 40, tr("Run history", "История забегов"), m.historyOpen) {
+		m.historyOpen, m.journalOpen = true, false
 		m.runPage = 0
+		m.historySelected = 0
 	}
-	if button("history.back", x+14, y+185, 255, 40, Text("Back"), false) || uiKeyPressed(rl.KeyEscape) {
-		m.historyOpen = false
+	if button("history.journal", x+2, y+185, 175, 40, tr("Reward journal", "Журнал наград"), m.journalOpen) {
+		m.historyOpen, m.journalOpen = false, true
+		m.journalPage = 0
+	}
+	if button("history.back", x+181, y+185, 175, 40, Text("Back"), false) || uiKeyPressed(rl.KeyEscape) {
+		m.historyOpen, m.journalOpen = false, false
 		m.Home()
 	}
 }
 
-func (m *Menu) recentRuns(x, y int32) {
-	tr := altarText
+const runHistoryPageSize = 5
+
+func historyRows(history config.History, class p.ClassID) []config.RunRecord {
 	var rows []config.RunRecord
-	for _, v := range m.History {
-		if m.statsClass == "" || v.Hero.Class == m.statsClass {
+	for _, v := range history {
+		if class == "" || v.Hero.Class == class {
 			rows = append(rows, v)
 		}
 	}
@@ -118,6 +147,12 @@ func (m *Menu) recentRuns(x, y int32) {
 		}
 		return rows[i].Finished > rows[j].Finished
 	})
+	return rows
+}
+
+func (m *Menu) recentRuns(x, y int32) {
+	tr := altarText
+	rows := historyRows(m.History, m.statsClass)
 	columns := []int32{-298, -180, -69, 27, 105, 182, 285}
 	row := func(top int32, cells []string, head bool) {
 		for j, cell := range cells {
@@ -133,37 +168,77 @@ func (m *Menu) recentRuns(x, y int32) {
 		}
 	}
 	row(y-132, []string{tr("Date", "Дата"), tr("Class", "Класс"), tr("Result", "Итог"), tr("Time", "Время"), tr("Rooms", "Залы"), tr("Damage", "Урон"), Text("Seed")}, true)
-	const size = 7
-	pages := max(1, (len(rows)+size-1)/size)
+	pages := max(1, (len(rows)+runHistoryPageSize-1)/runHistoryPageSize)
 	m.runPage = max(0, min(m.runPage, pages-1))
-	start := m.runPage * size
-	for i, v := range rows[start:min(len(rows), start+size)] {
+	start := m.runPage * runHistoryPageSize
+	visible := rows[start:min(len(rows), start+runHistoryPageSize)]
+	m.historySelected = historySelection(visible, m.historySelected)
+	for i, v := range visible {
 		result := tr("Defeat", "Поражение")
 		if v.Won {
 			result = tr("Victory", "Победа")
 		}
 		top := y - 101 + int32(i)*32
+		hot := over(x-356, top-5, 712, 30)
+		if hot && rl.IsMouseButtonPressed(rl.MouseButtonLeft) {
+			m.historySelected = v.RunID
+		}
 		statStripe(x-356, top-5, 712, i)
-		row(top, []string{time.Unix(v.Finished, 0).Format("02.01 15:04"), Text(config.Classes[v.Hero.Class].Name), result, statTime(v.Seconds), fmt.Sprint(v.Rooms), statValue(v.Hero.Damage), fmt.Sprint(v.Seed)}, false)
+		if m.historySelected == v.RunID {
+			rl.DrawRectangle(x-356, top-5, 712, 30, uiSlate)
+			rl.DrawRectangleLines(x-356, top-5, 712, 30, gold)
+			rl.DrawRectangle(x-354, top-3, 3, 26, gold)
+		} else if hot {
+			rl.DrawRectangleLines(x-356, top-5, 712, 30, uiBronze)
+		}
+		row(top, []string{time.Unix(v.Finished, 0).Format("02.01 15:04"), Text(config.Classes[v.Hero.Class].Name), result, statTime(v.Seconds), fmt.Sprint(v.Rooms), statValue(v.Hero.Damage), historyTableSeed(v.Seed)}, false)
 	}
 	if len(rows) == 0 {
-		centerText(tr("No completed runs yet", "Завершённых забегов пока нет"), x, y, 19, mist)
+		centerText(tr("No completed runs yet", "Завершённых забегов пока нет"), x, y-15, 19, mist)
+	} else {
+		for _, v := range visible {
+			if v.RunID == m.historySelected {
+				m.drawRunHistoryDetail(v, x, y+56)
+				break
+			}
+		}
 	}
-	if button("history.prev", x-114, y+132, 60, 32, "<", false) && m.runPage > 0 {
+	if button("history.prev", x-114, y+141, 60, 29, "<", false) && m.runPage > 0 {
 		m.runPage--
+		m.historySelected = 0
 	}
-	if button("history.next", x+54, y+132, 60, 32, ">", false) && m.runPage+1 < pages {
+	if button("history.next", x+54, y+141, 60, 29, ">", false) && m.runPage+1 < pages {
 		m.runPage++
+		m.historySelected = 0
 	}
-	centerText(fmt.Sprintf("%d / %d", m.runPage+1, pages), x, y+138, 17, gold)
+	centerText(fmt.Sprintf("%d / %d", m.runPage+1, pages), x, y+147, 17, gold)
 }
 
 type resultView struct{ selected, page int }
 
 func (r *Renderer) drawResults(s p.Snapshot) {
+	r.drawResultsWithCompletion(s, "")
+}
+
+func victoryCompletionNotice(s p.Snapshot, completion string) string {
+	if !s.Victory || s.Defeat || s.Training.Epoch != 0 {
+		return ""
+	}
+	return completion
+}
+
+func drawCompletionNotice(completion string, x, y, width int32) {
+	if completion != "" {
+		caption(Text(completion), x, y, width, 16, gold)
+	}
+}
+
+func (r *Renderer) drawResultsWithCompletion(s p.Snapshot, completion string) {
+	completion = victoryCompletionNotice(s, completion)
 	stats := s.Stats
 	if stats == nil || len(stats.Heroes) == 0 {
 		drawOutcome(s.Victory)
+		drawCompletionNotice(completion, int32(rl.GetScreenWidth()/2), int32(rl.GetScreenHeight()/2)+63, 610)
 		return
 	}
 	tr := altarText
@@ -226,6 +301,9 @@ func (r *Renderer) drawResults(s p.Snapshot) {
 		view.skills(heroes[view.selected-1], x, y)
 	}
 	caption(tr("Choose a hero for skill details   ·   Esc to exit menu", "Выберите героя для разбора навыков   ·   Esc — меню выхода"), x, y+202, 712, 16, mist)
+	// The existing footer hint ends before y+220; the panel ends at y+245.
+	// Skills pagination and hero rows remain above both lines.
+	drawCompletionNotice(completion, x, y+222, 712)
 }
 
 func (v *resultView) skills(h p.HeroStats, x, y int32) {

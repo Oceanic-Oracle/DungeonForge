@@ -171,8 +171,7 @@ func TestLichPressureUIFrames(t *testing.T) {
 	}
 	for _, size := range [][2]int{{800, 540}, {1280, 720}} {
 		width, height := size[0], size[1]
-		rl.SetWindowSize(width, height)
-		rl.PollInputEvents()
+		resizeCaptureWindow(t, width, height)
 		r := New()
 		r.InstallMap(1, pub)
 		r.Run.Mode = "training"

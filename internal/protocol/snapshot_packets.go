@@ -43,10 +43,14 @@ func decodeSnapshotFragment(data []byte) (*SnapshotFragment, bool, error) {
 	if len(data) < 4 || string(data[:4]) != string(fragmentMagic[:]) {
 		return nil, false, nil
 	}
-	if len(data) < 24 {
-		return nil, true, fmt.Errorf("short snapshot fragment")
+	if len(data) <= 24 || len(data) > MaxDatagramSize {
+		return nil, true, fmt.Errorf("invalid snapshot fragment size")
 	}
-	fragment := &SnapshotFragment{RunID: binary.BigEndian.Uint64(data[16:24]), Tick: binary.BigEndian.Uint64(data[4:12]), Index: binary.BigEndian.Uint16(data[12:14]), Count: binary.BigEndian.Uint16(data[14:16]), Data: append([]byte(nil), data[24:]...)}
+	index, count := binary.BigEndian.Uint16(data[12:14]), binary.BigEndian.Uint16(data[14:16])
+	if count == 0 || count > 64 || index >= count {
+		return nil, true, fmt.Errorf("invalid snapshot fragment header")
+	}
+	fragment := &SnapshotFragment{RunID: binary.BigEndian.Uint64(data[16:24]), Tick: binary.BigEndian.Uint64(data[4:12]), Index: index, Count: count, Data: append([]byte(nil), data[24:]...)}
 	return fragment, true, nil
 }
 
@@ -58,8 +62,15 @@ type SnapshotAssembler struct {
 }
 
 func (a *SnapshotAssembler) Push(fragment SnapshotFragment) (*Snapshot, bool, error) {
-	if fragment.Count == 0 || fragment.Count > 64 || fragment.Index >= fragment.Count {
+	if fragment.Count == 0 || fragment.Count > 64 || fragment.Index >= fragment.Count || len(fragment.Data) == 0 || len(fragment.Data) > snapshotChunkSize {
 		return nil, false, fmt.Errorf("invalid snapshot fragment")
+	}
+	// Datagram fragments can cross snapshot boundaries. Once a newer frame
+	// of this run has started arriving, delayed older fragments must not
+	// discard its progress or resurrect a frame that has already expired.
+	// Keep one bounded latest assembly, including after a completion.
+	if a.parts != nil && a.runID == fragment.RunID && fragment.Tick < a.tick {
+		return nil, false, nil
 	}
 	if a.runID != fragment.RunID || a.tick != fragment.Tick || len(a.parts) != int(fragment.Count) {
 		a.runID = fragment.RunID

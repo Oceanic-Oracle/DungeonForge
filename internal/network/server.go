@@ -34,18 +34,28 @@ type command struct {
 	result   chan protocol.Message
 }
 
+// A frame is prepared by the authoritative simulation thread. Packets and
+// the independent personal snapshot are read-only after publication.
+type snapshotDelivery struct {
+	snapshot *protocol.Snapshot
+	packets  [][]byte
+}
+
 type serverClient struct {
-	runID     uint64
-	id        protocol.EntityID
-	conn      quic.Connection
-	stream    quic.Stream
-	reliable  chan protocol.Message
-	done      chan struct{}
-	lastSeen  atomic.Int64
-	lastInput atomic.Int64
-	actionMu  sync.Mutex
-	actions   []time.Time
-	closeOnce sync.Once
+	runID            uint64
+	id               protocol.EntityID
+	conn             quic.Connection
+	stream           quic.Stream
+	reliable         chan protocol.Message
+	snapshotOutbound chan snapshotDelivery
+	snapshotFallback chan *protocol.Snapshot
+	snapshotDone     chan struct{}
+	done             chan struct{}
+	lastSeen         atomic.Int64
+	lastInput        atomic.Int64
+	actionMu         sync.Mutex
+	actions          []time.Time
+	closeOnce        sync.Once
 }
 
 type Server struct {
@@ -69,6 +79,9 @@ type Server struct {
 	mu                               sync.RWMutex
 	nextID                           atomic.Uint64
 	cancel                           context.CancelFunc
+	closed                           bool
+	listenMu                         sync.Mutex
+	shutdownOnce                     sync.Once
 }
 
 func NewServer(addr string, seed int64) *Server {
@@ -123,6 +136,8 @@ func (s *Server) UseGenerated(autoSeed bool) {
 }
 
 func (s *Server) Addr() string {
+	s.listenMu.Lock()
+	defer s.listenMu.Unlock()
 	if s.listener == nil {
 		return s.addr
 	}
@@ -130,6 +145,17 @@ func (s *Server) Addr() string {
 }
 
 func (s *Server) Listen() error {
+	s.listenMu.Lock()
+	defer s.listenMu.Unlock()
+	s.mu.RLock()
+	closed := s.closed
+	s.mu.RUnlock()
+	if closed {
+		return fmt.Errorf("server closed")
+	}
+	if s.listener != nil {
+		return nil
+	}
 	if s.discoveryIdentity == (discoveryID{}) {
 		if _, err := rand.Read(s.discoveryIdentity[:]); err != nil {
 			return err
@@ -192,17 +218,19 @@ func (s *Server) Listen() error {
 }
 
 func (s *Server) Serve(ctx context.Context) error {
-	if s.listener == nil {
-		if err := s.Listen(); err != nil {
-			return err
-		}
+	if err := s.Listen(); err != nil {
+		return err
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		cancel()
+		return nil
+	}
 	s.cancel = cancel
 	s.mu.Unlock()
 	defer cancel()
-	defer s.discovery.Close()
 	go s.acceptLoop(ctx)
 	ticker := time.NewTicker(time.Second / protocol.TickRate)
 	defer ticker.Stop()
@@ -211,7 +239,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			s.closeAll()
+			s.Close()
 			return nil
 		case <-ticker.C:
 			s.processCommands(ctx)
@@ -235,20 +263,29 @@ func (s *Server) Serve(ctx context.Context) error {
 }
 
 func (s *Server) Close() {
-	s.mu.RLock()
-	cancel := s.cancel
-	s.mu.RUnlock()
-	if cancel != nil {
-		cancel()
-	}
-	if s.listener != nil {
-		_ = s.listener.Close()
-		if s.packetConn != nil {
-			_ = s.packetConn.Close()
+	// Host exit and Serve's context cancellation share one shutdown. The
+	// QUIC listener's convenience Close destroys transport connections;
+	// notify active peers with CONNECTION_CLOSE *before* that socket
+	// closure, so remote clients need not wait for an idle timeout.
+	s.shutdownOnce.Do(func() {
+		s.listenMu.Lock()
+		defer s.listenMu.Unlock()
+		s.mu.Lock()
+		s.closed = true
+		cancel := s.cancel
+		s.mu.Unlock()
+		if cancel != nil {
+			cancel()
 		}
-	}
-	s.discovery.Close()
-	s.closeAll()
+		s.closeAll()
+		if s.listener != nil {
+			_ = s.listener.Close()
+			if s.packetConn != nil {
+				_ = s.packetConn.Close()
+			}
+		}
+		s.discovery.Close()
+	})
 }
 
 func (s *Server) acceptLoop(ctx context.Context) {
@@ -351,30 +388,169 @@ func (s *Server) handleConnection(ctx context.Context, conn quic.Connection) {
 		_ = stream.SetDeadline(time.Time{})
 		break
 	}
-	client := &serverClient{runID: run, id: id, conn: conn, stream: stream, reliable: make(chan protocol.Message, 128), done: make(chan struct{})}
+	client := &serverClient{
+		runID: run, id: id, conn: conn, stream: stream,
+		reliable:         make(chan protocol.Message, 128),
+		snapshotOutbound: make(chan snapshotDelivery, 1),
+		snapshotFallback: make(chan *protocol.Snapshot, 1),
+		snapshotDone:     make(chan struct{}), done: make(chan struct{}),
+	}
 	client.lastSeen.Store(time.Now().UnixNano())
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		_ = conn.CloseWithError(0, "server closed")
+		return
+	}
 	s.clients[id] = client
 	s.mu.Unlock()
 	go s.reliableWriter(client)
 	go s.reliableReader(client)
 	go s.datagramReader(ctx, client)
+	go s.snapshotWriter(client)
 	select {
 	case <-client.done:
 	case <-ctx.Done():
-		s.disconnect(client, 0, "closed")
+		s.disconnect(client, 0, "server closed")
+	}
+	// Closing the connection releases a potentially blocked SendDatagram.
+	// Do not leave a per-peer sender alive after its membership ends.
+	<-client.snapshotDone
+}
+
+// Only the authoritative simulation publishes this one-slot mailbox. QUIC's
+// SendDatagram may block when its congestion-controlled send queue is full,
+// so a peer's latest unsent frame replaces the previous one without ever
+// making the simulation wait for that peer or accumulating a history.
+func (c *serverClient) offerSnapshotDelivery(frame snapshotDelivery) {
+	select {
+	case <-c.done:
+		return
+	default:
+	}
+	select {
+	case c.snapshotOutbound <- frame:
+		return
+	default:
+	}
+	select {
+	case <-c.snapshotOutbound:
+	default:
+	}
+	c.snapshotOutbound <- frame
+}
+
+func (s *Server) snapshotWriter(c *serverClient) {
+	defer close(c.snapshotDone)
+	for {
+		var frame snapshotDelivery
+		select {
+		case <-c.done:
+			return
+		case <-c.conn.Context().Done():
+			s.disconnect(c, 0, "closed")
+			return
+		case frame = <-c.snapshotOutbound:
+		}
+		if len(c.snapshotOutbound) > 0 {
+			continue // a newer frame is already waiting
+		}
+		sent := len(frame.packets) != 0
+		obsolete := false
+		for _, packet := range frame.packets {
+			if len(c.snapshotOutbound) > 0 {
+				// A partial obsolete frame is safe to abandon; the client
+				// assembles only the most recent tick.
+				obsolete = true
+				break
+			}
+			if err := c.conn.SendDatagram(packet); err != nil {
+				sent = false
+				break
+			}
+		}
+		select {
+		case <-c.done:
+			return
+		case <-c.conn.Context().Done():
+			s.disconnect(c, 0, "closed")
+			return
+		default:
+		}
+		if obsolete || (!sent && len(c.snapshotOutbound) > 0) {
+			continue
+		}
+		if sent {
+			c.afterSentDatagram(frame.snapshot)
+		} else {
+			// Encoding may exceed the UDP fragment cap even when the frame
+			// easily fits the existing reliable stream's size limit.
+			c.offerFallbackSnapshot(frame.snapshot)
+		}
+	}
+}
+
+// Only the per-peer snapshot writer writes this one-slot mailbox.
+// The stream writer consumes it, independent of the FIFO reliable events.
+// Slow paths retain the newest fallback, not an entire history of large
+// snapshots ahead of important gameplay events.
+func (c *serverClient) offerFallbackSnapshot(snapshot *protocol.Snapshot) {
+	select {
+	case c.snapshotFallback <- snapshot:
+		return
+	default:
+	}
+	select {
+	case <-c.snapshotFallback:
+	default:
+	}
+	c.snapshotFallback <- snapshot
+}
+
+func (c *serverClient) afterSentDatagram(snapshot *protocol.Snapshot) {
+	select {
+	case <-c.snapshotFallback:
+		// A newer frame resumed UDP delivery. Drop its obsolete queued
+		// fallback, but keep the newest terminal result reliable when the
+		// previous path had already needed the stream.
+		if snapshot.Victory || snapshot.Defeat {
+			c.offerFallbackSnapshot(snapshot)
+		}
+	default:
+	}
+}
+
+func (c *serverClient) nextReliable() (protocol.Message, bool) {
+	select {
+	case <-c.done:
+		return protocol.Message{}, false
+	default:
+	}
+	// Existing reliable events are FIFO and take priority over state that
+	// can be replaced by a newer snapshot.
+	select {
+	case message := <-c.reliable:
+		return message, true
+	default:
+	}
+	select {
+	case message := <-c.reliable:
+		return message, true
+	case snapshot := <-c.snapshotFallback:
+		return protocol.Message{Kind: protocol.MessageSnapshot, Snapshot: snapshot}, true
+	case <-c.done:
+		return protocol.Message{}, false
 	}
 }
 
 func (s *Server) reliableWriter(client *serverClient) {
 	for {
-		select {
-		case message := <-client.reliable:
-			if err := protocol.WriteMessage(client.stream, message); err != nil {
-				s.disconnect(client, 6, "write failed")
-				return
-			}
-		case <-client.done:
+		message, ok := client.nextReliable()
+		if !ok {
+			return
+		}
+		if err := protocol.WriteMessage(client.stream, message); err != nil {
+			s.disconnect(client, 6, "write failed")
 			return
 		}
 	}
@@ -389,7 +565,18 @@ func (s *Server) reliableReader(client *serverClient) {
 		}
 		client.lastSeen.Store(time.Now().UnixNano())
 		if message.RunID == client.runID && message.Kind == protocol.MessageAction && message.Action != nil && client.allowAction() {
-			s.enqueue(command{kind: commandAction, id: client.id, action: *message.Action})
+			// Unlike disposable movement datagrams, accepted reliable actions
+			// must not silently disappear when a simulation tick is late.
+			// Apply backpressure to this stream until the bounded queue drains;
+			// disconnect/connection cancellation must still release the reader.
+			select {
+			case s.commands <- command{kind: commandAction, id: client.id, action: *message.Action}:
+			case <-client.done:
+				return
+			case <-client.conn.Context().Done():
+				s.disconnect(client, 0, "closed")
+				return
+			}
 		}
 	}
 }
@@ -411,7 +598,7 @@ func (s *Server) datagramReader(ctx context.Context, client *serverClient) {
 		}
 		client.lastInput.Store(now.UnixNano())
 		client.lastSeen.Store(now.UnixNano())
-		s.enqueue(command{kind: commandInput, id: client.id, input: *datagram.Input})
+		s.enqueueInput(command{kind: commandInput, id: client.id, input: *datagram.Input})
 	}
 }
 
@@ -434,7 +621,8 @@ func (c *serverClient) allowAction() bool {
 	return true
 }
 
-func (s *Server) enqueue(command command) {
+// Movement is sequenced and periodically resent; losing one packet is safe.
+func (s *Server) enqueueInput(command command) {
 	select {
 	case s.commands <- command:
 	default:
@@ -533,24 +721,9 @@ func (s *Server) broadcastSnapshot(p *party) {
 		personal.CompletedClass = p.completedClass(id)
 		packets, err := protocol.EncodeSnapshotPackets(personal)
 		if err != nil {
-			continue
+			packets = nil // writer will use the reliable snapshot fallback
 		}
-		message := protocol.Message{Kind: protocol.MessageSnapshot, Snapshot: &personal}
-		sent := true
-		for _, packet := range packets {
-			if err = client.conn.SendDatagram(packet); err != nil {
-				sent = false
-				break
-			}
-		}
-		if sent {
-			continue
-		}
-		select {
-		case client.reliable <- message:
-		default:
-			go s.disconnect(client, 7, "slow client")
-		}
+		client.offerSnapshotDelivery(snapshotDelivery{snapshot: &personal, packets: packets})
 	}
 }
 
@@ -606,6 +779,11 @@ func (s *Server) closeAll() {
 	s.mu.Unlock()
 	for _, client := range clients {
 		s.disconnect(client, 0, "server closed")
+	}
+	for _, client := range clients {
+		if client.snapshotDone != nil {
+			<-client.snapshotDone
+		}
 	}
 }
 

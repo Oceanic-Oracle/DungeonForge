@@ -173,7 +173,10 @@ type roomAudio struct {
 	volume  float32
 	front   bool
 	streams [2]rl.AudioStream
-	buffers [2][blockSize]float32
+	// Keep submitted PCM separate from the Go pointers in roomAudio. raylib
+	// copies each mono block synchronously; the same backing store serves both
+	// channels for the lifetime of the opened device.
+	buffers *[2][blockSize]float32
 	bank    roomSamples
 	mix     *roomMix
 }
@@ -190,6 +193,7 @@ func (a *roomAudio) load(bank roomSamples) {
 		a.streams[i] = stream
 		rl.SetAudioStreamPan(stream, float32(1-i))
 	}
+	a.buffers = new([2][blockSize]float32)
 }
 
 func roomVolume(s p.Snapshot) float32 {

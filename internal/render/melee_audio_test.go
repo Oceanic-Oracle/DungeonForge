@@ -153,7 +153,7 @@ func TestMeleeMuted(t *testing.T) {
 	r.melee.play(meleeCue{})
 	r.melee.stop()
 	r.melee.close()
-	if r.melee.loaded || r.rats[0].samples != nil || r.ambience.mix != nil || r.ambience.streams[0].Buffer != nil {
+	if r.melee.loaded || r.rats[0].samples != nil || r.ambience.mix != nil || r.ambience.streams[0].Buffer != nil || r.ambience.buffers != nil {
 		t.Fatal("muted audio initialized")
 	}
 }
@@ -205,6 +205,10 @@ func TestMeleeDevice(t *testing.T) {
 				t.Fatalf("missing effect for %s", id)
 			}
 		}
+	}
+	staging := r.ambience.buffers
+	if staging == nil {
+		t.Fatal("enabled stereo device has no PCM staging memory")
 	}
 	r.FrontAudio()
 	if r.ambience.mix == nil || !r.ambience.front {
@@ -268,6 +272,9 @@ func TestMeleeDevice(t *testing.T) {
 	if r.ambience.mix == nil || r.ambience.mix.next <= start-blockSize {
 		t.Fatal("ambience did not restart from a fresh mix")
 	}
+	if r.ambience.buffers != staging {
+		t.Fatal("room, menu or reconnect replaced active audio staging memory")
+	}
 	if active() != 0 {
 		t.Fatal("voices survived reconnect")
 	}
@@ -284,5 +291,9 @@ func TestMeleeDevice(t *testing.T) {
 	r.ConfigureAudio(&m, false)
 	if math.Abs(float64(rl.GetMasterVolume()-.53)) > .001 {
 		t.Fatal("cannot restore volume")
+	}
+	r.ambience.close()
+	if r.ambience.buffers != nil || r.ambience.streams[0].Buffer != nil || r.ambience.streams[1].Buffer != nil {
+		t.Fatal("closing the stereo streams retained staging or device handles")
 	}
 }

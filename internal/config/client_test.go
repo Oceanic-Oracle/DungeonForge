@@ -158,3 +158,29 @@ func TestClientSettingsRejectUnknownRenderer(t *testing.T) {
 		t.Fatal("expected renderer validation error")
 	}
 }
+
+func TestManualShadows3DProfile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "client.json")
+	for _, old := range []string{"", "{}", `{"renderer":"voxel","fps":90}`} {
+		if old != "" {
+			if err := os.WriteFile(path, []byte(old), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s, err := LoadClientSettings(path)
+		if err != nil || !s.Shadows3D {
+			t.Fatal("missing field must preserve shadows", old, s, err)
+		}
+	}
+	s, _ := LoadClientSettings(path)
+	for _, enabled := range []bool{false, true, false} {
+		s.Shadows3D = enabled
+		if err := SaveClientSettings(path, s); err != nil {
+			t.Fatal(err)
+		}
+		got, err := LoadClientSettings(path)
+		if err != nil || got != s || got.Renderer != "voxel" || got.FPS != 90 {
+			t.Fatal(got, err)
+		}
+	}
+}

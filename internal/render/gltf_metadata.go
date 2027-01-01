@@ -47,10 +47,24 @@ type gltfMetadata struct {
 }
 
 func readModelMetadata(path string) ([]meshMetadata, error) {
+	meta, _, err := readModelMetadataBank(path, "")
+	return meta, err
+}
+
+// Fingerprint only the three specific bundled roles, using the same bytes
+// already opened for metadata. No extra reads or cache for arbitrary assets.
+func readModelMetadataBank(path, role string) ([]meshMetadata, bool, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
+	meta, err := parseModelMetadata(path, data)
+	if err != nil {
+		return nil, false, err
+	}
+	return meta, recognizedSkeletonBank(role, data), nil
+}
+func parseModelMetadata(path string, data []byte) ([]meshMetadata, error) {
 	if strings.EqualFold(filepath.Ext(path), ".glb") {
 		if len(data) < 20 || string(data[:4]) != "glTF" || binary.LittleEndian.Uint32(data[4:8]) != 2 || uint64(binary.LittleEndian.Uint32(data[8:12])) != uint64(len(data)) {
 			return nil, fmt.Errorf("invalid GLB header")

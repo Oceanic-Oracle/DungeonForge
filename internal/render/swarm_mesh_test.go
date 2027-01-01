@@ -86,3 +86,35 @@ func exportSculptures(t *testing.T, path string, parts []sculpture, names []stri
 		t.Fatal(err)
 	}
 }
+
+func TestVoxelSwarmKeepsLastExactFaceWithoutChangingOtherFaces(t *testing.T) {
+	var s sculpture
+	a, b, c := v3(0, 0, 0), v3(1, 0, 0), v3(0, 1, 0)
+	s.face(0xff0000, a, b, c)
+	s.face(0x0000ff, a, c, b) // opposite winding intentionally remains
+	s.face(0x00ff00, b, c, a) // same winding, cyclic rotation, new colour
+	before := s
+	got := lastSwarmFace(s)
+	if len(got.vertices) != 18 || len(got.paint) != 24 {
+		t.Fatal("wrong face count", len(got.vertices), len(got.paint))
+	}
+	for i, v := range got.vertices {
+		if v != before.vertices[i+9] {
+			t.Fatal("survivor order changed")
+		}
+	}
+	for i, v := range got.paint {
+		if v != before.paint[i+12] {
+			t.Fatal("visible paint changed")
+		}
+	}
+	// The full voxel kit no longer contains same-winding exact overlaps;
+	// the 3D kit is not simplified by this routine.
+	var stats meshAuditStats
+	for i, m := range buildSwarm(true) {
+		auditMeshTriangles(t, fmt.Sprint(i), m, &stats)
+	}
+	if stats.duplicateFaces != 0 || stats.conflictingPaint != 0 || stats.triangles != 8508 {
+		t.Fatal(stats)
+	}
+}

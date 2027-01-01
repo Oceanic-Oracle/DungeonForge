@@ -3,6 +3,7 @@ package render
 import (
 	"fmt"
 	"image/color"
+	"time"
 
 	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
@@ -269,6 +270,11 @@ func visitedRoomLabel(snapshot protocol.Snapshot, id protocol.RoomID) string {
 	return ""
 }
 func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID, messages []string, status string) {
+	r.drawHUDWithCompletion(snapshot, localID, messages, status, "")
+}
+
+func (r *Renderer) drawHUDWithCompletion(snapshot protocol.Snapshot, localID protocol.EntityID, messages []string, status, completion string) {
+	completion = victoryCompletionNotice(snapshot, completion)
 	local, ok := LocalPlayer(snapshot, localID)
 	if !ok {
 		if status != "" {
@@ -280,7 +286,11 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 	rewardLine(fmt.Sprintf(Text("%s  %s  Level %d"), local.Name, Text(config.Classes[local.Class].Name), local.Level), 165, 22, 276, 18, gold)
 	partyY := 58
 	if label := runSeed(r.Run, snapshot.WaitingHost != 0 && !r.WaitingWithoutCopy); label != "" {
-		rewardLine(label, 165, 54, 296, 15, gold)
+		tint := gold
+		if delayed := r.worldDataDelayLabel(snapshot, local, time.Now()); delayed != "" {
+			label, tint = delayed, rgb(0xffcb91)
+		}
+		rewardLine(label, 165, 54, 296, 15, tint)
 		partyY += 20
 	}
 	for _, player := range snapshot.Players {
@@ -333,7 +343,7 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 			messageY -= height + 2
 		}
 	}
-	if status != "" {
+	if status != "" && completion == "" {
 		centerText(Text(status), int32(rl.GetScreenWidth()/2), 110, 16, gold)
 	}
 	if text := visitedRoomLabel(snapshot, spectator(snapshot, local).RoomID); snapshot.King != nil {
@@ -397,12 +407,19 @@ func (r *Renderer) drawHUD(snapshot protocol.Snapshot, localID protocol.EntityID
 	if snapshot.Victory {
 		for _, e := range snapshot.Enemies {
 			if (e.Kind == protocol.Morgrave || e.Kind == protocol.Lich) && e.Dead && snapshot.Tick < e.PhaseTick+45 {
-				centerText(Text("DUNGEON COMPLETED"), cx, 112, 26, gold)
+				drawVictoryTitle(cx, completion)
 				return
 			}
 		}
-		uiWindow("victory", func() { r.drawResults(snapshot) })
+		uiWindow("victory", func() { r.drawResultsWithCompletion(snapshot, completion) })
 	}
+}
+
+// The cinematic title and its completion notice occupy distinct rows even
+// when the first terminal snapshot is the last one received from a host.
+func drawVictoryTitle(cx int32, completion string) {
+	centerText(Text("DUNGEON COMPLETED"), cx, 112, 26, gold)
+	drawCompletionNotice(completion, cx, 146, min(704, int32(rl.GetScreenWidth())-32))
 }
 
 // Combat-end is broadcast to the party. Resource recovery is personal UI:

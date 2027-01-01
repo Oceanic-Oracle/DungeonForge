@@ -56,6 +56,7 @@ type uiMotion struct {
 	now                time.Time
 	frame              uint64
 	reduced, unfocused bool
+	rearming           bool
 	controls           map[string]controlMotion
 	tooltip            string
 	hintFrame          uint64
@@ -118,6 +119,10 @@ func (m *Menu) BeginUIFrame(now time.Time, focused bool) {
 		m.ResetSkillSelection()
 	}
 }
+
+// This passive hint is only used when our window is physically focused but
+// the existing unfocused capture path still owns held controls.
+func (m *Menu) ShowFocusRearm(waiting bool) { motion.rearming = waiting }
 
 func CloseUI() {
 	seal.close()

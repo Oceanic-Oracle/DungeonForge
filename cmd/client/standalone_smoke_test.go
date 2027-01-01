@@ -42,7 +42,7 @@ func TestStandaloneExecutable47a(t *testing.T) {
 	}
 	defer out.Close()
 	cmd := exec.Command(exe, "-config", filepath.Join(t.TempDir(), "client.json"), "-assets", assets, "-mute", "-no-shadows", "-name", "Embedded owner")
-	cmd.Env = append(os.Environ(), "GODEBUG=cgocheck=0", "SDL_VIDEODRIVER=offscreen", "SDL_AUDIODRIVER=dummy", "EGL_PLATFORM=surfaceless")
+	cmd.Env = append(os.Environ(), "SDL_VIDEODRIVER=offscreen", "SDL_AUDIODRIVER=dummy", "EGL_PLATFORM=surfaceless")
 	cmd.Stdout, cmd.Stderr = out, out
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

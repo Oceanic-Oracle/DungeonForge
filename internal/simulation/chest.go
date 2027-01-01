@@ -63,7 +63,37 @@ func (w *World) chestPosition(room *d.Room) p.Vec2 {
 			}
 		}
 	}
+	// A tightly spaced wave grid and three heroes can rule out every
+	// integer site. Only then try the intervening half-grid sites, using
+	// the same clearance rules. Keep every previously valid choice and
+	// the original last-resort center.
+	for radius := 1; radius <= int(room.Bounds.Max.Sub(c).Length()*2); radius++ {
+		for x := -radius; x <= radius; x++ {
+			for y := -radius; y <= radius; y++ {
+				if x != -radius && x != radius && y != -radius && y != radius || x%2 == 0 && y%2 == 0 {
+					continue
+				}
+				v := c.Add(p.Vec2{X: float32(x) * .5, Y: float32(y) * .5})
+				if w.safeChest(room, v) {
+					return v
+				}
+			}
+		}
+	}
 	return c
+}
+
+// chestOfferToken encodes index+1 in the low 8 bits, the authenticated
+// connection sequence in the next 32 bits, and the per-hero offer epoch
+// in the high 24 bits. Server player IDs are tagged with 1<<32, which must
+// not spill into the epoch. Current expedition layouts have far fewer than
+// 255 chests, and training starts a fresh chest list. Reject an exhausted
+// index/epoch instead of silently reusing an old confirmation token.
+func chestOfferToken(id p.EntityID, epoch uint64, index int) uint64 {
+	if index < 0 || index >= 255 || epoch >= 1<<24 {
+		return 0
+	}
+	return (epoch << 40) | (uint64(uint32(id)) << 8) | uint64(index+1)
 }
 
 func (w *World) nearbyDrop(hero *Player) (p.RelicDrop, uint64) {
@@ -73,7 +103,9 @@ func (w *World) nearbyDrop(hero *Player) (p.RelicDrop, uint64) {
 		}
 		for _, drop := range hero.pending {
 			if drop.Room == c.Room {
-				return drop, (hero.chestEpoch << 40) | (uint64(hero.ID) << 8) | uint64(i+1)
+				if token := chestOfferToken(hero.ID, hero.chestEpoch, i); token != 0 {
+					return drop, token
+				}
 			}
 		}
 	}

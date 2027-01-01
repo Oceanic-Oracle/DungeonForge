@@ -11,7 +11,7 @@ func nativeCopy[T any](source *T, count int32) *T {
 		return nil
 	}
 	size := uint32(count) * uint32(unsafe.Sizeof(*source))
-	pointer := (*T)(rl.MemAlloc(size))
+	pointer := (*T)(rayMemAlloc(size))
 	copy(unsafe.Slice(pointer, count), unsafe.Slice(source, count))
 	return pointer
 }

@@ -355,6 +355,15 @@ func (w *World) AddPlayer(id protocol.EntityID, name string, classID protocol.Cl
 			}
 		}
 		for _, enemy := range w.Enemies {
+			// Damage-derived threat belongs to the saved hero, not the
+			// transient transport ID. Keep the existing target selection
+			// and cooldown rules; only move its accumulated input once.
+			if oldID != id {
+				if threat, ok := enemy.Threat[oldID]; ok {
+					enemy.Threat[id] += threat
+					delete(enemy.Threat, oldID)
+				}
+			}
 			if enemy.TargetID == oldID && (enemy.Kind == protocol.BoneRat || enemy.Kind == protocol.ExplodingSkull || enemy.Kind == protocol.Ghoul || enemy.Kind == protocol.Zombie || enemy.Kind == protocol.Spearman || enemy.Kind == protocol.Spirit || enemy.Kind == protocol.Mimic || enemy.Kind == protocol.Necromancer) {
 				enemy.TargetID = id
 			}
@@ -1170,8 +1179,15 @@ func (w *World) damagePlayerAlong(p *Player, damage float32, incoming protocol.V
 		p.shieldCaster.credit(p.shieldSkill, protocol.SkillStats{Blocked: damage * .6})
 		damage *= .4
 	}
-	if w.sanctified(p) {
+	if field := w.sanctuaryAt(p); field != nil {
+		before := damage
 		damage *= .65
+		// Use the same sequential reduction that actually happened after
+		// Aegis. A second overlapping Sanctuary never grants extra credit;
+		// summons and decoys do not inflate a player's support statistics.
+		if p.Owner == 0 && !p.Decoy {
+			w.contributor(field.owner).credit(protocol.Sanctuary, protocol.SkillStats{Blocked: before - damage})
+		}
 	}
 	if p.deal.Chains && w.participants[p] {
 		damage *= .85

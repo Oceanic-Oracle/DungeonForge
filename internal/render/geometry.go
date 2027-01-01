@@ -40,6 +40,7 @@ type PrimitiveGeometry struct {
 	mask                                       roomMask
 	waterTime                                  int32
 	skullGlow                                  int32
+	foregroundUniforms                         foregroundUniforms
 }
 
 func NewPrimitiveGeometry() *PrimitiveGeometry {
@@ -51,7 +52,7 @@ func NewPrimitiveGeometry() *PrimitiveGeometry {
 		material.Shader = shader
 	}
 	water := rl.LoadShaderFromMemory(waterVertexShader, waterFragmentShader)
-	return &PrimitiveGeometry{meshes: map[Shape]rl.Mesh{ShapeCube: rl.GenMeshCube(1, 1, 1), ShapeSphere: rl.GenMeshSphere(.5, 12, 16), ShapeCylinder: rl.GenMeshCylinder(.5, 1, 12)}, material: material, shader: shader, water: water, mask: newRoomMask(shader), waterTime: rl.GetShaderLocation(water, "seconds"), skullGlow: rl.GetShaderLocation(shader, "skullGlow")}
+	return &PrimitiveGeometry{meshes: map[Shape]rl.Mesh{ShapeCube: rl.GenMeshCube(1, 1, 1), ShapeSphere: rl.GenMeshSphere(.5, 12, 16), ShapeCylinder: rl.GenMeshCylinder(.5, 1, 12)}, material: material, shader: shader, water: water, mask: newRoomMask(shader), waterTime: rl.GetShaderLocation(water, "seconds"), skullGlow: rl.GetShaderLocation(shader, "skullGlow"), foregroundUniforms: makeForegroundUniforms(shader)}
 }
 func (g *PrimitiveGeometry) drawWater(p point3) {
 	if g.waterTime < 0 {
@@ -181,8 +182,9 @@ uniform float skullGlow;
 uniform vec3 thunderLight[3];
 out vec4 finalColor;
 in vec3 fragWorldPosition;
-` + roomDarknessGLSL + masonryGLSL + stainGLSL + localLightGLSL + `
-void main(){float diffuse=max(dot(normalize(fragNormal),normalize(-lightDirection)),0.0);float light=0.42+0.58*diffuse;vec3 base=stained(regionalStone(colDiffuse.rgb*fragColor.rgb,fragNormal));
+` + roomDarknessGLSL + masonryGLSL + stainGLSL + localLightGLSL + foregroundRevealGLSL + `
+void main(){if (foregroundHidden(0.0)) discard;
+float diffuse=max(dot(normalize(fragNormal),normalize(-lightDirection)),0.0);float light=0.42+0.58*diffuse;vec3 base=stained(regionalStone(colDiffuse.rgb*fragColor.rgb,fragNormal));
 float flash=0.;
 for(int i=0;i<3;i++){
  vec3 bolt=thunderLight[i];

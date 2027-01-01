@@ -87,3 +87,43 @@ func (m *Menu) displaySlider(id displaySlider, x, y int32) {
 	}
 	rl.DrawPoly(rl.NewVector2(float32(left+length), float32(y)), 4, 9, 0, tint)
 }
+
+// Shadows3DEnabled honors an explicit command-line override for this launch;
+// saving unrelated settings must never copy that override into the profile.
+func (m *Menu) Shadows3DEnabled() bool {
+	if m.ForcedShadows3D != nil {
+		return *m.ForcedShadows3D
+	}
+	return m.Settings.Shadows3D
+}
+
+func (m *Menu) worldGraphicsControls(x, y int32) {
+	drawText(Text("Graphics"), x-222, y+8, 18, white)
+	s := &m.Settings
+	if button("settings.graphics.yes", x-121, y, 65, 34, "3D", s.Renderer == "3d") {
+		s.Renderer = "3d"
+	}
+	if button("settings.graphics.no", x-50, y, 83, 34, Text("Voxel"), s.Renderer == "voxel") {
+		s.Renderer = "voxel"
+	}
+	on := m.Shadows3DEnabled()
+	label := altarText("3D shadows: off", "Тени 3D: выкл.")
+	if on {
+		label = altarText("3D shadows: on", "Тени 3D: вкл.")
+	}
+	enabled := s.Renderer == "3d" && m.ForcedShadows3D == nil
+	if s.Renderer != "3d" {
+		label = altarText("Shadows: 3D only", "Тени: только 3D")
+	} else if m.ForcedShadows3D != nil {
+		label += " (CLI)"
+	}
+	if !enabled {
+		action("settings.shadows", x+39, y, 187, 34, label, false, false)
+		return
+	}
+	// Match the adjacent graphics selectors; gold-filled actions are for
+	// navigation, not a second primary action on the Settings screen.
+	if button("settings.shadows", x+39, y, 187, 34, label, on) {
+		s.Shadows3D = !on
+	}
+}

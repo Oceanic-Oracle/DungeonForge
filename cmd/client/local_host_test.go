@@ -97,3 +97,109 @@ func TestInProcessHostOccupiedPortAndShutdown(t *testing.T) {
 	}
 	fresh.Close()
 }
+
+// Exercise the actual embedded-host entry point with three active QUIC
+// players, not only waiting lobby browsers. Concurrent shutdown must release
+// the game listener and every established client while snapshot senders run.
+func TestInProcessHostShutdownWithActiveParty(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	h, err := startLocalHostOn(ctx, "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	classes := []protocol.ClassID{protocol.Guardian, protocol.Ranger, protocol.Cleric}
+	clients := make([]*network.Client, 0, len(classes))
+	var room protocol.LobbyInfo
+	for i, class := range classes {
+		lobby, err := network.Dial(ctx, h.Address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(lobby.Close)
+		kind, target := protocol.MessageEnter, room
+		if i == 0 {
+			kind, target = protocol.MessageCreate, protocol.LobbyInfo{Limit: 3, HasSeed: true, Seed: 15}
+		}
+		reply, err := lobby.Request(ctx, kind, string(class), target, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			room = reply.Lobby
+		}
+		c, err := lobby.Join(ctx, string(class), class)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(c.Close)
+		clients = append(clients, c)
+	}
+	if err := clients[0].SendAction(protocol.Action{Kind: protocol.ActionStart, Sequence: 1}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range clients {
+	waiting:
+		for {
+			select {
+			case s := <-c.Snapshots():
+				if len(s.Players) == 3 && s.WaitingHost == 0 {
+					break waiting
+				}
+			case err := <-c.Errors():
+				t.Fatalf("could not start actual party before shutdown: %v", err)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+	}
+
+	closed := make(chan struct{}, 2)
+	for range 2 {
+		go func() { h.Close(); closed <- struct{}{} }()
+	}
+	timer := time.NewTimer(3 * time.Second)
+	defer timer.Stop()
+	for range 2 {
+		select {
+		case <-closed:
+		case <-timer.C:
+			t.Fatal("embedded host shutdown blocked while snapshot workers active")
+		}
+	}
+	select {
+	case <-h.done:
+	default:
+		t.Fatal("host shutdown did not finish")
+	}
+	for _, c := range clients {
+		select {
+		case <-c.Done():
+		case <-time.After(2 * time.Second):
+			t.Fatal("active game transport still live after host shutdown")
+		}
+		select {
+		case err := <-c.Errors():
+			t.Logf("peer %d got host shutdown: %T %v", c.PlayerID(), err, err)
+			if !network.IsHostShutdown(err) {
+				t.Errorf("peer %d did not receive explicit host shutdown: %v", c.PlayerID(), err)
+			}
+		case <-time.After(time.Second):
+			t.Errorf("peer %d closed without error notification", c.PlayerID())
+		}
+	}
+	_, port, err := net.SplitHostPort(h.Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, err := net.ResolveUDPAddr("udp4", net.JoinHostPort("0.0.0.0", port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := net.ListenUDP("udp4", addr)
+	if err != nil {
+		t.Fatal("active-party shutdown left the UDP game port occupied", err)
+	}
+	_ = fresh.Close()
+}

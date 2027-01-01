@@ -65,3 +65,42 @@ func TestMovingClericBoltStartsAtRenderedStaff(t *testing.T) {
 		t.Fatalf("bolt traveled from %v to %v", sample(0), sample(1))
 	}
 }
+
+func TestSnapshotAgeOnlyAcceptedNewTick(t *testing.T) {
+	i := NewInterpolator()
+	now := time.Unix(100, 0)
+	if age, ok := i.SnapshotAge(now); ok || age != 0 {
+		t.Fatal("unready age", age, ok)
+	}
+	s := protocol.Snapshot{RunID: 7, Tick: 100}
+	i.Add(s, now)
+	if age, ok := i.SnapshotAge(now.Add(time.Second)); !ok || age != time.Second {
+		t.Fatal(age, ok)
+	}
+	// Later receipt of the exact same or an older state is NOT progress.
+	i.Add(s, now.Add(600*time.Millisecond))
+	old := s
+	old.Tick--
+	i.Add(old, now.Add(800*time.Millisecond))
+	if age, ok := i.SnapshotAge(now.Add(time.Second)); !ok || age != time.Second {
+		t.Fatal("duplicate/stale reset age", age, ok)
+	}
+	s.Tick++
+	i.Add(s, now.Add(time.Second))
+	if age, ok := i.SnapshotAge(now.Add(time.Second)); !ok || age != 0 {
+		t.Fatal("fresh state did not recover", age, ok)
+	}
+	if age, ok := i.SnapshotAge(now); !ok || age != 0 {
+		t.Fatal("negative clock age", age, ok)
+	}
+	s.RunID++
+	s.Tick = 1
+	i.Add(s, now.Add(2*time.Second))
+	if age, ok := i.SnapshotAge(now.Add(2 * time.Second)); !ok || age != 0 {
+		t.Fatal("new session did not rebase", age, ok)
+	}
+	i = NewInterpolator()
+	if age, ok := i.SnapshotAge(now); ok || age != 0 {
+		t.Fatal("reset kept age", age, ok)
+	}
+}

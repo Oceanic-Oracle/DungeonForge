@@ -120,3 +120,25 @@ func Test47aAutoStartQUIC(t *testing.T) {
 		})
 	}
 }
+
+func TestOccupiedRejoinRetryIsBounded(t *testing.T) {
+	now := time.Unix(100, 0)
+	until := now.Add(rejoinSlotRetryWindow)
+	for _, tc := range []struct {
+		now, until time.Time
+		occupied   bool
+		want       bool
+	}{
+		{now, until, true, true},
+		{now, until, false, false},
+		{now, time.Time{}, true, false},
+		{until.Add(-rejoinSlotRetryCadence - time.Second), until, true, true},
+		{until.Add(-rejoinSlotRetryCadence), until, true, false},
+		{until, until, true, false},
+		{until.Add(time.Second), until, true, false},
+	} {
+		if got := shouldRetryOccupiedRejoin(tc.now, tc.until, tc.occupied); got != tc.want {
+			t.Fatalf("retry decision %+v: %v", tc, got)
+		}
+	}
+}

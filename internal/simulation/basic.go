@@ -88,8 +88,12 @@ func (w *World) basicBeam(from, to protocol.Vec2, radius float32) {
 }
 
 func (w *World) basicHeal(p *Player, hp float32) {
-	w.restoreHP(p, p, hp, protocol.BasicAttack)
-	w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: protocol.Heal, Center: p.Position, Radius: .85, Until: w.Time + .45}})
+	w.basicHealTarget(p, p, hp)
+}
+
+func (w *World) basicHealTarget(caster, target *Player, hp float32) {
+	w.restoreHP(caster, target, hp, protocol.BasicAttack)
+	w.Areas = append(w.Areas, zone{Area: protocol.Area{Skill: protocol.Heal, Center: target.Position, Radius: .85, Until: w.Time + .45}})
 }
 
 func (w *World) boltHit(p *Player, first *Enemy) {
@@ -102,7 +106,7 @@ func (w *World) boltHit(p *Player, first *Enemy) {
 	}
 	if p.Upgrades.Basic("Epic") && advance(&p.BasicProgress.Epic, config.BoltHealEvery) {
 		if target, _ := w.healTargets(p, 8); target != nil {
-			w.basicHeal(target, config.BoltHeal)
+			w.basicHealTarget(p, target, config.BoltHeal)
 		}
 	}
 	if !p.Upgrades.Basic("Legendary") {

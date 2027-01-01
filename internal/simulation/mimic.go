@@ -71,6 +71,7 @@ func (w *World) finishMimic(r *d.Room) {
 		h.Relics.Shards += 2
 		h.Relics.Revision++
 		h.Relics.LastTick = w.Tick
+		h.resetCombatEffects()
 	}
 	w.participants = nil
 	w.syncRewardLocks()

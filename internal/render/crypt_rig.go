@@ -239,7 +239,11 @@ func (s *StylizedScene) drawCryptActor(name string, rig *cryptRig, position poin
 	}
 	middle := func(i, j int) point3 { return rl.Vector3Lerp(pos(i), pos(j), .5) }
 	draw := func(part int, mat rl.Matrix) {
-		s.drawSculpture(rig.parts[part], rl.MatrixMultiply(mat, base), tint)
+		world := rl.MatrixMultiply(mat, base)
+		if s.observeCryptPart != nil && tint.A == 255 {
+			s.observeCryptPart(name, s.shadowPass, part, world, base)
+		}
+		s.drawSculpture(rig.parts[part], world, tint)
 	}
 	fixed := func(part, joint int, p, offset point3) {
 		tr := poses[joint]

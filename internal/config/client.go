@@ -35,6 +35,7 @@ type ClientSettings struct {
 	Borderless      bool     `json:"borderless"`
 	Saturation      int      `json:"saturation"`
 	FPS             int      `json:"fps"`
+	Shadows3D       bool     `json:"shadows_3d"`
 	Renderer        string   `json:"renderer"`
 	Debug           bool     `json:"debug"`
 	Assets          string   `json:"assets"`
@@ -44,7 +45,7 @@ type ClientSettings struct {
 func DefaultClientSettings() ClientSettings {
 	return ClientSettings{Bindings: DefaultBindings(), EffectsVolume: 100, CombatVolume: 100, AmbienceVolume: 100, InterfaceVolume: 75,
 		Language: "ru", Fullscreen: true, Borderless: true, Saturation: DefaultSaturation,
-		FPS: 60, Renderer: "3d", Assets: "assets/stylized", Server: "127.0.0.1:7777"}
+		FPS: 60, Shadows3D: true, Renderer: "3d", Assets: "assets/stylized", Server: "127.0.0.1:7777"}
 }
 
 // Older profiles only have fullscreen. They used a monitor-sized window,

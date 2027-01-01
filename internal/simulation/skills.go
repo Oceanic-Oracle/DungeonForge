@@ -27,14 +27,18 @@ func (w *World) insideArea(a protocol.Area, pos protocol.Vec2) bool {
 	return pos.Distance(a.Center) <= a.Radius && w.Dungeon.LineClear(a.Center, pos)
 }
 
-func (w *World) sanctified(p *Player) bool {
-	for _, a := range w.Areas {
+// Preserve the existing first-covering-field, non-stacking rule. Return
+// that same zone so ordinary protection can be attributed to its caster.
+func (w *World) sanctuaryAt(p *Player) *zone {
+	for i := range w.Areas {
+		a := &w.Areas[i]
 		if a.Skill == protocol.Sanctuary && w.insideArea(a.Area, p.Position) {
-			return true
+			return a
 		}
 	}
-	return false
+	return nil
 }
+func (w *World) sanctified(p *Player) bool { return w.sanctuaryAt(p) != nil }
 func (e *Enemy) interrupt(tick uint64) {
 	if e.ImpactTick != 0 {
 		e.ImpactTick = 0
@@ -51,6 +55,16 @@ func (e *Enemy) interrupt(tick uint64) {
 	e.Velocity = protocol.Vec2{}
 	if e.Brain != nil {
 		e.Brain.Interrupt()
+	}
+}
+
+// All Aegis sources confer the same protection. A shorter shield does not
+// replace the active deadline or its owner; equal/greater deadlines retain
+// the existing latest-grant ownership rule used by the castable Aegis.
+func (h *Player) grantShield(caster *Player, skill protocol.SkillID, until float32) {
+	if h.ShieldUntil <= until {
+		h.ShieldUntil = until
+		h.shieldCaster, h.shieldSkill = caster, skill
 	}
 }
 
@@ -157,10 +171,7 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 		area(p.Position, a.Radius, .6)
 		for _, ally := range w.Players {
 			if !ally.Dead && (ally == p || visible(ally.Position)) {
-				if ally.ShieldUntil <= w.Time+a.Duration {
-					ally.shieldCaster, ally.shieldSkill = p, id
-				}
-				ally.ShieldUntil = max(ally.ShieldUntil, w.Time+a.Duration)
+				ally.grantShield(p, id, w.Time+a.Duration)
 				if a.Legendary {
 					w.cleanse(ally)
 				}
@@ -217,10 +228,7 @@ func (w *World) applySkillStats(p *Player, id protocol.SkillID, dir, point proto
 				if !ally.Dead && w.insideArea(z.Area, ally.Position) {
 					pulse.Allies = append(pulse.Allies, protocol.LightContact{ID: ally.ID, At: ally.Position})
 					ally.Resources.Mana = min(ally.Resources.MaxMana, ally.Resources.Mana+a.ManaBonus)
-					if ally.ShieldUntil <= w.Time+a.ShieldDuration {
-						ally.shieldCaster, ally.shieldSkill = p, id
-					}
-					ally.ShieldUntil = max(ally.ShieldUntil, w.Time+a.ShieldDuration)
+					ally.grantShield(p, id, w.Time+a.ShieldDuration)
 				}
 			}
 			w.lightPulses = append(w.lightPulses, pulse)

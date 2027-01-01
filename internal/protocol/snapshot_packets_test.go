@@ -36,17 +36,25 @@ func TestSnapshotFragmentsRoundTripOutOfOrder(t *testing.T) {
 
 func TestSameTickDifferentRuns(t *testing.T) {
 	var a SnapshotAssembler
-	encoded, err := EncodeDatagram(Datagram{Snapshot: &Snapshot{RunID: 2, Tick: 1}})
-	if err != nil {
-		t.Fatal(err)
+	old := snapshotFragmentsForTest(t, 1, 1)
+	next := snapshotFragmentsForTest(t, 2, 1)
+	if _, done, err := a.Push(old[0]); err != nil || done {
+		t.Fatal("old partial", err)
 	}
-	for i, id := range []uint64{1, 2, 2} {
-		index := uint16(i % 2)
-		parts := [][]byte{encoded[:10], encoded[10:]}
-		s, done, err := a.Push(SnapshotFragment{RunID: id, Tick: 1, Index: index, Count: 2, Data: parts[index]})
-		if err != nil || done != (i == 2) || done && s.RunID != 2 {
+	var got *Snapshot
+	// Receive the new run out of order. Its first fragment must discard the
+	// prior run's part rather than filling an incomplete frame with it.
+	for i := len(next) - 1; i >= 0; i-- {
+		s, complete, err := a.Push(next[i])
+		if err != nil || complete != (i == 0) {
 			t.Fatal("mixed runs", i, err)
 		}
+		if complete {
+			got = s
+		}
+	}
+	if got == nil || got.RunID != 2 || got.Tick != 1 {
+		t.Fatal(got)
 	}
 }
 
@@ -55,16 +63,23 @@ func TestFragmentValidationAndReplacement(t *testing.T) {
 	if _, _, err := assembler.Push(SnapshotFragment{Tick: 1, Count: 0}); err == nil {
 		t.Fatal("accepted zero count")
 	}
-	_, complete, err := assembler.Push(SnapshotFragment{Tick: 1, Index: 0, Count: 2, Data: []byte{1}})
+	old := snapshotFragmentsForTest(t, 0, 1)
+	_, complete, err := assembler.Push(old[0])
 	if err != nil || complete {
-		t.Fatal("unexpected completion")
+		t.Fatal("unexpected completion", err)
 	}
-	encoded, err := EncodeDatagram(Datagram{Snapshot: &Snapshot{Tick: 2}})
-	if err != nil {
-		t.Fatal(err)
+	next := snapshotFragmentsForTest(t, 0, 2)
+	var got *Snapshot
+	for _, f := range next {
+		s, complete, err := assembler.Push(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if complete {
+			got = s
+		}
 	}
-	got, complete, err := assembler.Push(SnapshotFragment{Tick: 2, Index: 0, Count: 1, Data: encoded})
-	if err != nil || !complete || got.Tick != 2 {
+	if got == nil || got.Tick != 2 {
 		t.Fatal("new tick did not replace partial snapshot")
 	}
 }

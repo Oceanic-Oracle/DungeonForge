@@ -31,7 +31,7 @@ type flameBatch struct {
 	pixels                  []color.RGBA
 	brazier                 rl.Shader
 	clock, eyeFuel, sources int32
-	params                  [combatBatchSize * 8]float32
+	params                  []float32
 	atlas                   rl.Texture2D
 	items                   []flame
 	mesh                    rl.Mesh
@@ -76,6 +76,9 @@ func flamePixels() []byte {
 	return data
 }
 func (b *flameBatch) init() {
+	// raylib receives this slice through cgo: keep its backing array separate
+	// from Renderer, which also owns maps, slices and other Go pointers.
+	b.params = make([]float32, combatBatchSize*8)
 	b.wake.init()
 	b.brazier = rl.LoadShaderFromMemory(brazierVertex, brazierFragment)
 	if rl.IsShaderValid(b.brazier) && b.brazier.ID != rl.GetShaderIdDefault() {
@@ -97,8 +100,7 @@ func (b *flameBatch) init() {
 	b.xyz = make([]float32, vertices*3)
 	b.uv = make([]float32, vertices*2)
 	b.rgba = make([]byte, vertices*4)
-	b.mesh = rl.Mesh{VertexCount: vertices, TriangleCount: vertices / 3, Vertices: &b.xyz[0], Texcoords: &b.uv[0], Colors: &b.rgba[0]}
-	rl.UploadMesh(&b.mesh, true)
+	b.mesh = uploadDynamicMesh(rl.Mesh{VertexCount: vertices, TriangleCount: vertices / 3, Vertices: &b.xyz[0], Texcoords: &b.uv[0], Colors: &b.rgba[0]})
 }
 func (b *flameBatch) close() {
 	b.releaseTrails()

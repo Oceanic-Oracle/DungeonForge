@@ -41,8 +41,7 @@ func TestDialogFrames(t *testing.T) {
 	for range 2 {
 		for _, size := range [][2]int{{800, 540}, {1280, 720}} {
 			w, h := size[0], size[1]
-			rl.SetWindowSize(w, h)
-			rl.PollInputEvents()
+			resizeCaptureWindow(t, w, h)
 			for _, lang := range []string{"ru", "en"} {
 				SetLanguage(lang)
 				for _, kind := range []string{"reward", "chest", "deal"} {
@@ -136,15 +135,13 @@ func TestDialogFrames(t *testing.T) {
 					if w == 800 && lang == "ru" {
 						// Keep the same open dialog and camera through a live resize
 						// and language change, then switch to immediate rendering.
-						rl.SetWindowSize(1280, 720)
-						rl.PollInputEvents()
+						resizeCaptureWindow(t, 1280, 720)
 						SetLanguage("en")
 						frame(delay+181, "", true)
 						if motion.layer.Texture.Width != 1280 || motion.layer.Texture.Height != 720 || motion.opacity.at(motion.now) != 1 {
 							t.Fatal(kind, "resize restarted the transition or reused the old buffer")
 						}
-						rl.SetWindowSize(w, h)
-						rl.PollInputEvents()
+						resizeCaptureWindow(t, w, h)
 						SetLanguage(lang)
 						menu.Settings.ReducedMotion = true
 						frame(delay+182, "", true)

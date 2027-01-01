@@ -211,7 +211,7 @@ func nativeAnimationBuffer(count int32) unsafe.Pointer {
 		return nil
 	}
 	size := uint32(count * 4)
-	pointer := rl.MemAlloc(size)
+	pointer := rayMemAlloc(size)
 	clear(unsafe.Slice((*byte)(pointer), size))
 	return pointer
 }
@@ -237,6 +237,12 @@ func prepareAnimationMeshes(model rl.Model) {
 
 func (s *StylizedScene) loadAnimations(name, path string, model rl.Model) {
 	if !isActorModel(name) {
+		return
+	}
+	// Static geometry is a valid glTF, but cannot supply an actor's poses.
+	// The native binding cannot convert a null animation set. Preserve the
+	// model for normal requiredActorError diagnostics instead of loading it.
+	if model.BoneCount < 1 || model.Bones == nil {
 		return
 	}
 	if s.cryptActors[name] == nil {
@@ -584,7 +590,11 @@ func (s *StylizedScene) drawActorAttachments(targetName string, position rl.Vect
 }
 
 func (s *StylizedScene) closeAnimations() {
-	for _, set := range s.animationSets {
+	// Drop non-owning references before freeing the unique native allocations.
+	s.undeadBank = nil
+	clear(s.animations)
+	for name, set := range s.animationSets {
+		delete(s.animationSets, name)
 		if len(set) > 0 {
 			rl.UnloadModelAnimations(set)
 		}

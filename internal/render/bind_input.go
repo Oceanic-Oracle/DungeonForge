@@ -252,3 +252,18 @@ func AnyBindMouseDown() bool {
 	}
 	return false
 }
+
+// Logical backend state is a second barrier after the physical focus probe,
+// and a best-effort fallback where that probe is unavailable. Called only
+// during focus reacquisition, not to monitor ordinary or unfocused input.
+func AnyReportedControlDown() bool {
+	if AnyBindMouseDown() || rl.IsKeyDown(rl.KeyEnter) || rl.IsKeyDown(rl.KeyBackspace) {
+		return true
+	}
+	for _, key := range bindKeyboard {
+		if rl.IsKeyDown(key) {
+			return true
+		}
+	}
+	return false
+}

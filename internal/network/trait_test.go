@@ -2,6 +2,7 @@ package network
 
 import (
 	"context"
+	"dungeonforge/internal/config"
 	"dungeonforge/internal/dungeon"
 	"dungeonforge/internal/protocol"
 	"reflect"
@@ -129,7 +130,13 @@ func TestStormTrainingQUIC(t *testing.T) {
 		pause(host, func(room *party) {
 			w := room.world
 			for i, c := range clients {
-				w.Players[c.PlayerID()].Position = w.Dungeon.Room("thunder").Bounds.Center().Add(protocol.Vec2{X: float32(i) * 2, Y: 1})
+				hero := w.Players[c.PlayerID()]
+				hero.Position = w.Dungeon.Room("thunder").Bounds.Center().Add(protocol.Vec2{X: float32(i) * 2, Y: 1})
+				// This wire fixture isolates one full storm's lifetime, not
+				// survival balance. A stationary hero could legitimately wipe
+				// before the afterglow ends; allow the real damage to land
+				// without defeating the whole party midway through the cast.
+				hero.Resources.HP, hero.Resources.MaxHP = 1000, 1000
 			}
 		})
 		var first protocol.TraitArea
@@ -143,8 +150,37 @@ func TestStormTrainingQUIC(t *testing.T) {
 			}
 			t.Log(size, c.Run.Mode, c.Run.Seed, snap.Tick, a)
 		}
+		// Initial strikes appear near Until+1. Waiting nearly the entire
+		// 171-tick active/trace lifetime in one wall-clock wait leaves
+		// almost no scheduling margin in the six-second snapshot helper.
+		// Observe the same cast halfway through, then verify its actual
+		// expiry; keep the server's overall test context unchanged.
+		midpoint := first.Until + config.StormDuration/2
+		expiry := first.Until + config.StormDuration + config.StormTrace
+		assertActive := func(s protocol.Snapshot) {
+			if len(s.TraitAreas) != 1 || s.TraitAreas[0].CastID != first.CastID || !s.TraitAreas[0].Active {
+				t.Fatalf("storm disappeared before expiry at tick %d: areas=%+v victory=%v defeat=%v players=%+v enemies=%+v", s.Tick, s.TraitAreas, s.Victory, s.Defeat, s.Players, s.Enemies)
+			}
+		}
 		for _, c := range clients {
-			waitSnapshot(t, c, func(s protocol.Snapshot) bool { return s.Tick >= first.Until+172 && len(s.TraitAreas) == 0 })
+			middle := waitSnapshot(t, c, func(s protocol.Snapshot) bool { return s.Tick >= midpoint })
+			if middle.Tick >= expiry {
+				t.Fatal("missed the active storm interval", middle.Tick, expiry)
+			}
+			assertActive(middle)
+		}
+		for i, c := range clients {
+			ended := waitSnapshot(t, c, func(s protocol.Snapshot) bool {
+				if s.Tick < expiry {
+					assertActive(s)
+					return false
+				}
+				if len(s.TraitAreas) != 0 {
+					t.Fatalf("storm remained after expiry at tick %d (expiry %d): %+v", s.Tick, expiry, s.TraitAreas)
+				}
+				return true
+			})
+			t.Logf("party %d peer %d storm expiry=%d, observed=%d", size, i, expiry, ended.Tick)
 		}
 	}
 }

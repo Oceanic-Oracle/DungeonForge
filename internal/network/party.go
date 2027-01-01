@@ -241,15 +241,18 @@ func (s *Server) admit(id protocol.EntityID, req protocol.Message, prepared *par
 			log.Printf("lobby=%d run=%x mode=%s seed=%d generator=%d schema=%d attempt=%d fallback=%t sha256=%x", p.id, p.meta.RunID, p.meta.Mode, p.meta.Seed, p.meta.Generator, p.meta.Schema, p.meta.Attempt, p.meta.Fallback, p.meta.MapHash)
 		} else {
 			p = s.rooms[req.Lobby.ID]
-			if p == nil || (p.started && p.roster[name] == "") {
+			// Lobby numbers are reused after a server restart. An automatic
+			// rejoin names the previous run as well; reject a stale identity
+			// before reserving any slot. A deliberate fresh Enter has RunID 0.
+			if p == nil || req.RunID != 0 && p.meta.RunID != req.RunID || (p.started && p.roster[name] == "") {
 				return reject("Lobby unavailable")
 			}
 			if len(p.members) >= p.limit {
-				return reject("Lobby full")
+				return rejectOccupiedReenter(req, p.meta.RunID, "Lobby full")
 			}
 			for _, other := range p.members {
 				if strings.EqualFold(name, other) {
-					return reject("name is already in use")
+					return rejectOccupiedReenter(req, p.meta.RunID, "name is already in use")
 				}
 			}
 		}

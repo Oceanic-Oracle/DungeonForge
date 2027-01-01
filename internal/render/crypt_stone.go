@@ -80,16 +80,37 @@ func sealRadius(bounds dungeon.Rect) float32 {
 }
 
 func paving(bounds dungeon.Rect, variant int, seal bool) rl.Mesh {
-	var b sculpture
+	b := pavingSculpture(bounds, variant, seal)
+	return b.upload()
+}
+
+// Generate the same tiles once, then reserve their vertex attributes before
+// tessellation. The resulting mesh stays fully ready at map install; entering
+// a room never has to build or upload a floor during gameplay.
+func pavingSculpture(bounds dungeon.Rect, variant int, seal bool) sculpture {
 	width, depth := bounds.Max.X-bounds.Min.X, bounds.Max.Y-bounds.Min.Y
+	var tiles []cryptFlagstone
+	eachCryptFlagstone(bounds, variant, func(tile cryptFlagstone) { tiles = append(tiles, tile) })
+	// Base box: 6 quads. Each octagonal tile: 8 triangles and 8 quads.
+	vertices := 36 + len(tiles)*72
+	if seal && width > 6 {
+		// 4 rings of 96 quads; each ray contributes 4 five-sided rods,
+		// two triangles and one extra rod (= 306 vertices).
+		vertices += 4*96*6 + max(0, 6+variant)*306
+	}
+	var b sculpture
+	b.vertices = make([]float32, 0, vertices*3)
+	b.normals = make([]float32, 0, vertices*3)
+	b.texcoords = make([]float32, 0, vertices*2)
+	b.paint = make([]uint8, 0, vertices*4)
 	b.box(0x171719, v3(0, -.071, 0), width, .08, depth)
-	eachCryptFlagstone(bounds, variant, func(tile cryptFlagstone) {
+	for _, tile := range tiles {
 		for i := range tile.top {
 			j := (i + 1) % len(tile.top)
 			b.face(tile.tint, tile.center, tile.top[i], tile.top[j])
 			b.quad(tile.tint-0x151515, tile.bottom[i], tile.bottom[j], tile.top[j], tile.top[i])
 		}
-	})
+	}
 	if seal && width > 6 {
 		// Inlaid chapter seals, with a different number of rays in each hall.
 		radius := sealRadius(bounds)
@@ -117,7 +138,7 @@ func paving(bounds dungeon.Rect, variant int, seal bool) rl.Mesh {
 			b.rod(0x403629, p(a, .68), p(a+math.Pi*4/float64(count), .68), .018, .018, 5)
 		}
 	}
-	return b.upload()
+	return b
 }
 
 func pillar(b *sculpture, x, z float32) {
@@ -185,18 +206,6 @@ func arcade() rl.Mesh {
 }
 
 func brazier() rl.Mesh {
-	var b sculpture
-	b.loft(basalt, point3{}, 8, section{0, .35, .35, 0}, section{.22, .29, .29, 0}, section{.35, .17, .17, 0}, section{1.08, .104, .104, 0}, section{1.31, .284, .284, 0}, section{1.43, .31, .31, 0})
-	for _, y := range []float32{.23, 1.07, 1.407} {
-		w := float32(.312)
-		if y == 1.07 {
-			w = .18
-		}
-		b.rod(oldGold, v3(0, y, 0), v3(0, y+.041, 0), w, w, 12)
-	}
-	for j := 0; j < 10; j++ {
-		u := radial(float64(j) * math.Pi / 5)
-		b.rod(steel, v3(u.X*.167, 1.12, u.Z*.167), v3(u.X*.362, 1.85, u.Z*.362), .034, .004, 6)
-	}
+	b := forgeBrazier()
 	return b.upload()
 }

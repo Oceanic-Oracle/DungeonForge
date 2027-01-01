@@ -110,3 +110,11 @@ func TestFrameRejectsInvalidLength(t *testing.T) {
 		t.Fatal("accepted oversized frame")
 	}
 }
+
+func TestReliableFrameWriterRejectsOversizeBeforeWriting(t *testing.T) {
+	var b bytes.Buffer
+	message := Message{Kind: MessageMap, Map: make([]byte, MaxFrameSize+1)}
+	if err := WriteMessage(&b, message); err == nil || b.Len() != 0 {
+		t.Fatal("oversized reliable frame written", b.Len(), err)
+	}
+}

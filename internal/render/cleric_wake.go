@@ -54,7 +54,7 @@ type clericWakeBatch struct {
 	bounds int32
 	slots  []clericWake
 	used   int
-	pixels [wakeMaskSize * wakeMaskSize]color.RGBA
+	pixels []color.RGBA
 }
 
 func (b *clericWakeBatch) init() {
@@ -122,7 +122,12 @@ func (b *clericWakeBatch) slot(d *dungeon.Dungeon, f firePath) *clericWake {
 	}
 	m := &b.slots[b.used]
 	b.used++
-	m.buildAt(d, f, b.pixels[:], wakeMaskSize)
+	// UpdateTexture may read this storage through cgo. Do not embed its
+	// backing array in the renderer; allocate it once on the first miss.
+	if b.pixels == nil {
+		b.pixels = make([]color.RGBA, wakeMaskSize*wakeMaskSize)
+	}
+	m.buildAt(d, f, b.pixels, wakeMaskSize)
 	m.tongues = wakeTongues(m.tongues, f)
 	if m.texture.ID == 0 {
 		img := rl.GenImageColor(wakeMaskSize, wakeMaskSize, rl.Blank)
@@ -131,7 +136,7 @@ func (b *clericWakeBatch) slot(d *dungeon.Dungeon, f firePath) *clericWake {
 		rl.SetTextureFilter(m.texture, rl.FilterBilinear)
 		rl.SetTextureWrap(m.texture, rl.WrapClamp)
 	}
-	rl.UpdateTexture(m.texture, b.pixels[:])
+	rl.UpdateTexture(m.texture, b.pixels)
 	return m
 }
 

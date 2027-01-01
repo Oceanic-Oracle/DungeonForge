@@ -348,8 +348,7 @@ func (b *kingFractureFX) drawMesh(r *Renderer) {
 		return
 	}
 	if b.mesh.VertexCount == 0 {
-		b.mesh = rl.Mesh{VertexCount: fractureVerts, TriangleCount: fractureVerts / 3, Vertices: &b.xyz[0], Normals: &b.normal[0], Colors: &b.rgba[0]}
-		rl.UploadMesh(&b.mesh, true)
+		b.mesh = uploadDynamicMesh(rl.Mesh{VertexCount: fractureVerts, TriangleCount: fractureVerts / 3, Vertices: &b.xyz[0], Normals: &b.normal[0], Colors: &b.rgba[0]})
 	}
 	m := b.mesh
 	m.VertexCount = int32(b.count)

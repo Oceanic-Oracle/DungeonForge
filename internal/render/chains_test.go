@@ -24,8 +24,7 @@ func TestChainsFrames(t *testing.T) {
 	defer LoadUIFont()()
 	defer SetLanguage("en")
 	for _, size := range [][2]int{{800, 540}, {1280, 720}} {
-		rl.SetWindowSize(size[0], size[1])
-		rl.PollInputEvents()
+		resizeCaptureWindow(t, size[0], size[1])
 		r := New()
 		w, err := simulation.NewWorldWithLayout(p.TrainingSeed, dungeon.TrainingLayout(p.TrainingSeed))
 		if err != nil {

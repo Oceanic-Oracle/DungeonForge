@@ -35,6 +35,8 @@ func TestGraphicsRoundTrip(t *testing.T) {
 		t.Fatal("missing voxel shader")
 	}
 	graphicsRoundTrip(t, r)
+	// A t.Run callback starts a different goroutine, without this window's GL context.
+	heroInputSocketRegression(t, r)
 }
 
 func graphicsRoundTrip(t *testing.T, r *Renderer) {
@@ -288,18 +290,14 @@ func graphicsRoundTrip(t *testing.T, r *Renderer) {
 	for i := 0; i < 4; i++ {
 		r.stylized.time += .18
 		frame(fmt.Sprintf("run-%d", i))
-		for _, name := range []string{"ranger", "cleric"} {
-			s := r.stylized
-			rig := s.cryptActors[name]
-			poses := s.poseTransforms[name]
-			grip := rl.Vector3Scale(poses[rig.grip].Translation, s.placements[name].scale.Y)
-			if name == "ranger" {
-				if grip.X > -.4 || grip.Y < .48 || grip.Z < .12 {
-					t.Errorf("bow outside carry position at step %d: %v", i, grip)
-				}
-			} else if grip.Z < .3 || grip.X > -.25 || grip.Y < .78 {
-				t.Errorf("%s running grip at step %d: %v", name, i, grip)
-			}
+		// The cleric carry bounds are checked on final submitted sockets in
+		// heroInputSocketRegression, driven by actual movement, not a raw clip.
+		s := r.stylized
+		rig := s.cryptActors["ranger"]
+		poses := s.poseTransforms["ranger"]
+		grip := rl.Vector3Scale(poses[rig.grip].Translation, s.placements["ranger"].scale.Y)
+		if grip.X > -.4 || grip.Y < .48 || grip.Z < .12 {
+			t.Errorf("bow outside carry position at step %d: %v", i, grip)
 		}
 	}
 	{ // Compare the cast and base stance at identical render times.
@@ -948,7 +946,10 @@ func checkGuardianTips(t *testing.T, r *Renderer, players []protocol.PlayerState
 		if p.Velocity.Y == 0 {
 			t.Logf("%s step=%d %d%% tip=(%.2f %.2f %.2f)", r.Mode(), p.SwordStep, percent, tip.X, tip.Y, tip.Z)
 		}
-		if percent == 60 && (math.Abs(float64(tip.X)) > .22 || tip.Z < 1.95 || tip.Z > 2.42) {
+		// For 3D retain the same bounds on actual contact frames in
+		// heroInputSocketRegression; this synthetic helper only reconstructs
+		// pre-correction clip transforms rather than final mesh submissions.
+		if r.stylized == nil && percent == 60 && (math.Abs(float64(tip.X)) > .22 || tip.Z < 1.95 || tip.Z > 2.42) {
 			t.Errorf("step %d contact off centre %v", p.SwordStep, tip)
 		}
 	}

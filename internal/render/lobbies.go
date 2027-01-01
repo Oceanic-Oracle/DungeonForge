@@ -9,7 +9,49 @@ import (
 	rl "github.com/gen2brain/raylib-go/raylib"
 )
 
+func (m *Menu) invalidateManualDiscovery() {
+	m.manualDiscoveryIssue = ""
+	m.manualSearchRevision++
+}
+
+func (m *Menu) ManualSearchRevision() uint64 { return m.manualSearchRevision }
+
+func (m *Menu) manualInputMatches(address string) bool {
+	if address == "" || address != m.ManualEndpoint {
+		return false
+	}
+	current, err := network.NormalizeAddress(m.manual.value)
+	return err == nil && current == address
+}
+
+// A background result may arrive after editing, repeating the same search,
+// or leaving/reopening the browser. Only the exact current search can set
+// the diagnostic beside the address field, independently of other rooms.
+func (m *Menu) ApplyManualDiscoveryStatus(generation, revision uint64, address string, unavailable bool) {
+	if generation != m.FrontGeneration() || revision != m.manualSearchRevision || !m.BrowserOpen() || !m.manualInputMatches(address) {
+		return
+	}
+	m.manualDiscoveryIssue = ""
+	if unavailable {
+		m.manualDiscoveryIssue = "Entered server unavailable"
+	}
+}
+
+func (m *Menu) manualInputEdited(previous string) {
+	if m.manual.value != previous {
+		m.invalidateManualDiscovery()
+	}
+}
+
+func (m *Menu) manualDiscoveryCaption() string {
+	if m.manualDiscoveryIssue != "" && m.manualInputMatches(m.ManualEndpoint) {
+		return m.manualDiscoveryIssue
+	}
+	return ""
+}
+
 func (m *Menu) SetManualAddress(text string) {
+	m.invalidateManualDiscovery()
 	m.manual.value = strings.TrimSpace(text)
 	if m.manual.value == "" {
 		m.ManualEndpoint = ""
@@ -20,6 +62,7 @@ func (m *Menu) SetManualAddress(text string) {
 	}
 }
 func (m *Menu) searchManual() {
+	m.invalidateManualDiscovery()
 	text := strings.TrimSpace(m.manual.value)
 	if text == "" {
 		m.ManualEndpoint = ""
@@ -56,7 +99,9 @@ func (m *Menu) browser(x, y int32) {
 	const rows = 4
 	// This is an actual address query, not a row invented for the user.
 	drawText(Text("Direct address"), x-300, y-154, 17, mist)
+	previous := m.manual.value
 	m.manual.field(x-160, y-165, false, m.manual.value)
+	m.manualInputEdited(previous)
 	if m.manual.value == "" && !m.manual.focus {
 		drawText(Text("Enter IP or host:port"), x-150, y-153, 16, mist)
 	}
@@ -65,6 +110,8 @@ func (m *Menu) browser(x, y int32) {
 	}
 	if m.manualIssue != "" {
 		caption(Text(m.manualIssue), x, y-119, 600, 16, gold)
+	} else if issue := m.manualDiscoveryCaption(); issue != "" {
+		caption(Text(issue), x, y-119, 600, 16, gold)
 	} else if m.DiscoveryBusy {
 		caption(Text("Finding network lobbies"), x, y-119, 600, 16, mist)
 	} else {

@@ -59,7 +59,7 @@ func (w *World) applyDash(p *Player, path []protocol.Vec2) {
 	switch p.Class {
 	case protocol.Guardian:
 		if rare {
-			p.ShieldUntil = max(p.ShieldUntil, w.Time+config.DashShieldSeconds)
+			p.grantShield(p, protocol.Dash, w.Time+config.DashShieldSeconds)
 		}
 		if epic {
 			for _, e := range w.Enemies {
@@ -89,7 +89,7 @@ func (w *World) applyDash(p *Player, path []protocol.Vec2) {
 		if epic {
 			for _, ally := range w.Players {
 				if ally != p && !ally.Dead && w.onDashPath(path, ally.Position) {
-					ally.ShieldUntil = max(ally.ShieldUntil, w.Time+config.AllyShieldSeconds)
+					ally.grantShield(p, protocol.Dash, w.Time+config.AllyShieldSeconds)
 				}
 			}
 		}

@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"math"
 	"slices"
+	"time"
 )
 
 var (
@@ -78,11 +79,30 @@ type Menu struct {
 	ManualEndpoint             string
 	manual                     seedEditor
 	manualIssue                string
+	manualDiscoveryIssue       string
+	manualSearchRevision       uint64
 	frontGeneration            uint64
 	Progression                config.Progression
 	History                    config.History
+	HistoryReadProblem         bool
+	HistorySaveProblem         bool
+	CompletionSaveProblem      bool
+	UpgradeJournal             config.UpgradeJournal
+	SkillJournal               config.SkillJournal
+	SkillJournalReadProblem    bool
+	SkillJournalSaveProblem    bool
+	journalSkills              bool
+	JournalReadProblem         bool
+	JournalSaveProblem         bool
+	journalOpen                bool
+	journalRarity              string
+	journalPage                int
 	statsClass                 protocol.ClassID
 	runPage                    int
+	historySelected            uint64
+	historyBuild               historyBuildView
+	historyCopied              uint64
+	historyCopyUntil           time.Time
 	historyOpen                bool
 	bindings                   bindingPanel
 	Party                      protocol.LobbyInfo
@@ -101,6 +121,7 @@ type Menu struct {
 	trainingPassive            protocol.Passive
 	trainingClass              protocol.ClassID
 	Settings                   config.ClientSettings
+	ForcedShadows3D            *bool // a launch override, never written to the profile
 	Selected                   protocol.ClassID
 	Resume, Quit               bool
 	Warning                    string
@@ -142,6 +163,7 @@ func (m *Menu) NeedsServer() bool {
 	return m.screen == soloScreen || m.screen == createScreen || m.screen == trainingScreen && m.TrainingUnlocked()
 }
 func (m *Menu) Home() {
+	m.historyBuild = historyBuildView{}
 	m.ResetOverlay()
 	m.frontGeneration++
 	m.screen = homeScreen
@@ -177,6 +199,7 @@ func (m *Menu) LeftParty() {
 }
 
 func (m *Menu) selectFront(screen menuScreen) {
+	m.historyBuild = historyBuildView{}
 	m.frontGeneration++
 	m.screen = screen
 	m.Server = protocol.LobbySettings{}
@@ -189,6 +212,7 @@ func (m *Menu) selectFront(screen menuScreen) {
 		m.seed.random()
 	}
 	if screen == lobbyListScreen {
+		m.invalidateManualDiscovery()
 		m.DiscoveryRefresh = true
 		m.DiscoveryBusy = true
 		m.DiscoveryError = ""
@@ -243,6 +267,23 @@ func (m *Menu) frontContents(loading string, w, h int32) {
 	x, y := w/2, h/2
 	if m.AtHome() && !m.options && loading == "" {
 		m.mainMenu(w/4, y)
+		var messages []string
+		if m.LobbyError != "" {
+			messages = append(messages, Text(m.LobbyError))
+		}
+		if m.HistorySaveProblem || m.CompletionSaveProblem {
+			messages = append(messages, altarText("Profile save failed; retrying", "Ошибка записи профиля; повторяем"))
+		}
+		if len(messages) != 0 {
+			width := min(w/2-48, int32(420))
+			center := w * 3 / 4
+			height := int32(42 + (len(messages)-1)*22)
+			top := h - 66 - height
+			panel(center-width/2, top, width, height, uiBronze)
+			for i, message := range messages {
+				caption(message, center, top+12+int32(i)*22, width-20, 18, gold)
+			}
+		}
 		const size = 20
 		drawText(config.GameVersion, w-24-textWidth(config.GameVersion, size), h-20-size, size, mist)
 		return
@@ -513,11 +554,7 @@ func (m *Menu) controls(game bool, x, y, width int32) {
 		}
 		return value
 	}
-	if pair("settings.graphics", -110, Text("Graphics"), "3D", Text("Voxel"), s.Renderer == "3d") {
-		s.Renderer = "3d"
-	} else {
-		s.Renderer = "voxel"
-	}
+	m.worldGraphicsControls(x, y-110)
 	m.displaySlider(saturationSlider, x, y+saturationY)
 	m.displaySlider(fpsSlider, x, y-20)
 	if uiFont.Texture.ID == 0 {

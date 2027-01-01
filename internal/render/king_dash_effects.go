@@ -242,8 +242,7 @@ func (b *kingWakeFX) drawMesh() {
 		return
 	}
 	if b.mesh.VertexCount == 0 {
-		b.mesh = rl.Mesh{VertexCount: kingWakeVertices, TriangleCount: kingWakeVertices / 3, Vertices: &b.xyz[0], Colors: &b.rgba[0]}
-		rl.UploadMesh(&b.mesh, true)
+		b.mesh = uploadDynamicMesh(rl.Mesh{VertexCount: kingWakeVertices, TriangleCount: kingWakeVertices / 3, Vertices: &b.xyz[0], Colors: &b.rgba[0]})
 		b.material = rl.LoadMaterialDefault()
 	}
 	m := b.mesh

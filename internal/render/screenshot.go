@@ -24,6 +24,19 @@ func captureFramebuffer() *rl.Image {
 
 func finishFrame() {
 	finishUI()
+	if motion.rearming {
+		// A narrow edge notice, not an interactive modal. The world keeps
+		// running; simply releasing the held controls restores input.
+		x := int32(rl.GetScreenWidth() / 2)
+		label := altarText("Release keys and buttons", "Отпустите клавиши и кнопки")
+		const size = int32(14)
+		width := min(textWidth(label, size)+18, int32(rl.GetScreenWidth())-16)
+		// Use the very top margin: hero title starts at y15, map panel at
+		// y16 and boss text at y14. Do not cover those interactive/HUD rows.
+		rl.DrawRectangle(x-width/2, 0, width, 14, ink)
+		rl.DrawRectangle(x-width/2, 13, width, 1, gold)
+		rewardLine(label, x, -1, width-8, size, gold)
+	}
 	if BindPressed(config.BindScreenshot, false) {
 		dir := "screenshots"
 		// The client is also commonly launched with bin as its working directory.

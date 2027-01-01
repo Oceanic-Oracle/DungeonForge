@@ -107,11 +107,17 @@ func (w *World) rewardCombat(room *d.Room) {
 		w.combatClears++
 	}
 	for hero := range w.participants {
-		hero.passive = passiveCombat{}
-		hero.sealUsed = false
-		hero.spursUntil = 0
+		hero.resetCombatEffects()
 	}
 	w.participants = nil
+}
+
+// A combat can finish without granting normal room-clear rewards (Mimic).
+// Scope these temporary effects to the actual participant, not every hero.
+func (hero *Player) resetCombatEffects() {
+	hero.passive = passiveCombat{}
+	hero.sealUsed = false
+	hero.spursUntil = 0
 }
 
 func (w *World) equip(hero *Player, a p.Action) error {

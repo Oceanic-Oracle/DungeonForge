@@ -284,11 +284,19 @@ func (m *Menu) drawRelics(hero p.PlayerState, x, y, width int32, send func(p.Act
 	}
 	half := (width - 34) / 2
 	confirm := func(a p.Action) {
-		if button("relic.cancel", x+22+half, y+354, half, 44, Text("Cancel"), false) {
+		by, label := y+354, altarText("Confirm", "Применить")
+		if a.Kind == p.ActionDismantleRelic {
+			// The original full-width Dismantle button occupies y+366..402.
+			// Destructive confirmation must occupy a disjoint row, just as
+			// the chest's preview does. A second click at the original
+			// position cannot send the irreversible action.
+			by, label = y+314, altarText("Disassemble", "Разобрать")
+		}
+		if button("relic.cancel", x+22+half, by, half, 44, Text("Cancel"), false) {
 			m.CancelRelicSelection()
 			return
 		}
-		if a.Kind != "" && action("relic.confirm", x+12, y+354, half, 44, altarText("Confirm", "Применить"), true, true) {
+		if a.Kind != "" && action("relic.confirm", x+12, by, half, 44, label, true, true) {
 			a.RelicRevision = r.Revision
 			m.relicPending = true
 			m.relicError = ""

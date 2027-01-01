@@ -24,7 +24,7 @@ void main() {
 
 const styledFragmentShader = `#version 330
 in vec3 fragWorldPosition;
-` + roomDarknessGLSL + masonryGLSL + stainGLSL + localLightGLSL + `
+` + roomDarknessGLSL + masonryGLSL + stainGLSL + localLightGLSL + foregroundRevealGLSL + `
 in vec3 localPosition;
 in vec3 fragNormal;
 in vec2 fragTexCoord;
@@ -97,6 +97,7 @@ float keyShadow(vec3 normal, vec3 keyDirection) {
 }
 
 void main() {
+    if (foregroundHidden(localPosition.x)) discard;
     if (ghost > 0.5) { finalColor = vec4(vec3(0.82 + 0.18 * abs(normalize(fragNormal).y)),0.55); return; }
     vec4 texel = texture(texture0, fragTexCoord);
     vec3 albedo = stained(regionalStone(colDiffuse.rgb * fragColor.rgb * texel.rgb,fragNormal));

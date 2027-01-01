@@ -21,6 +21,7 @@ func LoadUIFont() func() {
 	for c := 'А'; c <= 'я'; c++ {
 		points = append(points, c)
 	}
+	points = append(points, '…') // pending relic/chest status; preserve existing glyph order
 	for _, path := range []string{
 		filepath.Join(os.Getenv("WINDIR"), "Fonts", "seguisb.ttf"),
 		filepath.Join(os.Getenv("WINDIR"), "Fonts", "arial.ttf"),
@@ -423,6 +424,8 @@ var translations = map[string]string{
 	"Waiting for world data":                 "Загрузка мира",
 	"Waiting for hero":                       "Загрузка героя",
 	"Server unavailable":                     "Сервер недоступен",
+	"Entered server unavailable":             "Указанный сервер недоступен",
+	"Host ended the game":                    "Хост завершил игру",
 	"Connection lost":                        "Соединение потеряно",
 	"  /  Retry in %ds":                      "  /  Повтор через %d с",
 	"server is full (3 players)":             "На сервере нет свободных мест",

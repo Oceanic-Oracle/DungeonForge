@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -20,6 +21,8 @@ type RunRecord struct {
 	Won                            bool
 	Hero                           protocol.HeroStats
 	Seconds, Rooms, Morgrave, Lich int
+	Layout                         *RunMapSignature `json:"layout,omitempty"`
+	Build                          *RunBuild        `json:"build,omitempty"`
 }
 
 func RunRecordFromSnapshot(run protocol.Welcome, s protocol.Snapshot) (RunRecord, bool) {
@@ -28,7 +31,7 @@ func RunRecordFromSnapshot(run protocol.Welcome, s protocol.Snapshot) (RunRecord
 	}
 	for _, h := range s.Stats.Heroes {
 		if h.ID == run.PlayerID && h.Class == run.Class {
-			return RunRecord{Finished: time.Now().Unix(), RunID: s.RunID, Seed: run.Seed, Won: s.Victory, Hero: h, Seconds: s.Stats.Seconds, Rooms: s.Stats.Rooms, Morgrave: s.Stats.Morgrave, Lich: s.Stats.Lich}, true
+			return RunRecord{Finished: time.Now().Unix(), RunID: s.RunID, Seed: run.Seed, Won: s.Victory, Hero: h, Seconds: s.Stats.Seconds, Rooms: s.Stats.Rooms, Morgrave: s.Stats.Morgrave, Lich: s.Stats.Lich, Layout: runMapSignature(run), Build: runBuildFromSnapshot(run, s)}, true
 		}
 	}
 	return RunRecord{}, false
@@ -42,6 +45,12 @@ type History map[uint64]RunRecord
 
 func (h History) Summary(class protocol.ClassID) Career {
 	var c Career
+	// History is a map and the overview recomputes it every frame. Summing
+	// the stored float32 statistics directly would round at each addition,
+	// making the displayed tenths depend on a changing map iteration order.
+	// Accumulate the five lifetime totals at higher precision and convert
+	// only once to the existing HeroStats representation.
+	var damage, taken, healing, blocked, bossDamage float64
 	for _, r := range h {
 		if class != "" && r.Hero.Class != class {
 			continue
@@ -57,21 +66,56 @@ func (h History) Summary(class protocol.ClassID) Career {
 		c.Rooms += r.Rooms
 		c.Morgrave += r.Morgrave
 		c.Lich += r.Lich
-		c.Hero.Damage += r.Hero.Damage
-		c.Hero.Taken += r.Hero.Taken
-		c.Hero.Healing += r.Hero.Healing
-		c.Hero.Blocked += r.Hero.Blocked
+		damage += float64(r.Hero.Damage)
+		taken += float64(r.Hero.Taken)
+		healing += float64(r.Hero.Healing)
+		blocked += float64(r.Hero.Blocked)
 		c.Hero.Kills += r.Hero.Kills
 		c.Hero.Relics += r.Hero.Relics
 		c.Hero.Deaths += r.Hero.Deaths
 		c.Hero.Mimics += r.Hero.Mimics
-		c.Hero.BossDamage += r.Hero.BossDamage
+		bossDamage += float64(r.Hero.BossDamage)
 	}
+	c.Hero.Damage = float32(damage)
+	c.Hero.Taken = float32(taken)
+	c.Hero.Healing = float32(healing)
+	c.Hero.Blocked = float32(blocked)
+	c.Hero.BossDamage = float32(bossDamage)
 	return c
+}
+
+func historyRecordName(id uint64) string { return fmt.Sprintf("%016x.json", id) }
+
+var errInvalidHistoryRecord = errors.New("invalid history record")
+
+func validHistoryRecord(r RunRecord) bool {
+	return r.Seconds >= 0 && validCompletion(Completion{Class: r.Hero.Class, RunID: r.RunID})
+}
+
+func readHistoryRecord(path string) (RunRecord, error) {
+	var r RunRecord
+	info, err := os.Lstat(path)
+	if err != nil {
+		return r, err
+	}
+	if !info.Mode().IsRegular() {
+		return r, fmt.Errorf("history path is not a regular file: %s", path)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return r, err
+	}
+	if json.Unmarshal(raw, &r) != nil || !validHistoryRecord(r) || filepath.Base(path) != historyRecordName(r.RunID) {
+		return RunRecord{}, fmt.Errorf("%w: %s", errInvalidHistoryRecord, path)
+	}
+	return r, nil
 }
 
 func LoadHistory(profile string) (History, error) {
 	h := History{}
+	if profile == "" {
+		return h, errors.New("missing profile directory")
+	}
 	dir := filepath.Join(profile, "runs")
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -85,10 +129,9 @@ func LoadHistory(profile string) (History, error) {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
-		var r RunRecord
-		if err != nil || json.Unmarshal(raw, &r) != nil || r.RunID == 0 || r.Seconds < 0 || !validCompletion(Completion{Class: r.Hero.Class, RunID: r.RunID}) {
-			problem = fmt.Errorf("invalid history entry %s", entry.Name())
+		r, err := readHistoryRecord(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			problem = errors.Join(problem, err)
 			continue
 		}
 		h[r.RunID] = r
@@ -96,32 +139,46 @@ func LoadHistory(profile string) (History, error) {
 	return h, problem
 }
 
+var historyWriteMu sync.Mutex
+
 func (h History) Save(profile string, r RunRecord) error {
+	if profile == "" || h == nil || !validHistoryRecord(r) {
+		return errors.New("invalid run record or profile")
+	}
+	historyWriteMu.Lock()
+	defer historyWriteMu.Unlock()
 	if _, ok := h[r.RunID]; ok {
 		return nil
 	}
-	data, err := json.Marshal(r)
-	if err != nil {
-		return err
-	}
 	dir := filepath.Join(profile, "runs")
-	if err = os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".run-*")
+	// Other local processes can have a stale in-memory history. Serialize the
+	// read/atomic-write pair with an OS lock that even a killed process releases.
+	// The lock file is deliberately retained; deleting it could split waiters
+	// across different file objects. It contains no records and LoadHistory ignores it.
+	lock, err := os.OpenFile(filepath.Join(dir, ".history.lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
+	defer lock.Close()
+	if err := lockHistoryFile(lock); err != nil {
 		return err
 	}
-	name := filepath.Join(dir, fmt.Sprintf("%016x.json", r.RunID))
-	if err = os.Rename(f.Name(), name); err != nil {
+	defer unlockHistoryFile(lock)
+	name := filepath.Join(dir, historyRecordName(r.RunID))
+	prior, err := readHistoryRecord(name)
+	if err == nil {
+		h[r.RunID] = prior
+		return nil
+	}
+	// A malformed record can be repaired only from the actual accepted finish;
+	// never replace a record that could not be read for another reason.
+	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errInvalidHistoryRecord) {
+		return err
+	}
+	if err := writeJournalMarker(name, ".run-*", r); err != nil {
 		return err
 	}
 	h[r.RunID] = r

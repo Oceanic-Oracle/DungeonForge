@@ -153,8 +153,8 @@ func newAnimationMixer(model rl.Model) *animationMixer {
 	if model.BoneCount <= 0 {
 		return nil
 	}
-	poses := (*rl.Transform)(rl.MemAlloc(uint32(model.BoneCount) * uint32(unsafe.Sizeof(rl.Transform{}))))
-	framePoses := (**rl.Transform)(rl.MemAlloc(uint32(unsafe.Sizeof(uintptr(0)))))
+	poses := (*rl.Transform)(rayMemAlloc(uint32(model.BoneCount) * uint32(unsafe.Sizeof(rl.Transform{}))))
+	framePoses := (**rl.Transform)(rayMemAlloc(uint32(unsafe.Sizeof(uintptr(0)))))
 	*framePoses = poses
 	return &animationMixer{animation: rl.ModelAnimation{BoneCount: model.BoneCount, FrameCount: 1, Bones: model.Bones, FramePoses: framePoses}, poses: poses}
 }
@@ -255,6 +255,6 @@ func (m *animationMixer) close() {
 	if m == nil {
 		return
 	}
-	rl.MemFree(unsafe.Pointer(m.animation.FramePoses))
-	rl.MemFree(unsafe.Pointer(m.poses))
+	rayMemFree(unsafe.Pointer(m.animation.FramePoses))
+	rayMemFree(unsafe.Pointer(m.poses))
 }
