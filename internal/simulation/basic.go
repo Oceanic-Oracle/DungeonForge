@@ -34,11 +34,15 @@ func (w *World) swing(p *Player, damage float32) {
 	for _, e := range targets {
 		first := len(w.HitEffects)
 		hp := e.HP
-		w.damageEnemy(e, basicDamage(e, damage, p.bonus(protocol.Feather)+bonus, p.bonus(protocol.Fang), p.bonus(protocol.HunterTip)), p.ID)
+		hit := basicDamage(e, damage, p.bonus(protocol.Feather)+bonus, p.bonus(protocol.Fang), p.bonus(protocol.HunterTip))
+		if w.knightParry(e, p.Position.Sub(e.Position), hit) {
+			continue
+		}
+		w.dealDirectionalHit(e, hit, p.ID, protocol.BasicAttack, p, p.Position.Sub(e.Position), false)
 		if e.HP < hp && e.RoomID == p.RoomID && isFootworkThreat(e) {
 			returnCut = true
 		}
-		if e.HP < hp && !e.Dead && !e.immovable() && p.swordStep == 3 && e.RoomID == p.RoomID {
+		if e.HP < hp && !e.Dead && e.State != config.GuardBreak && !e.immovable() && p.swordStep == 3 && e.RoomID == p.RoomID {
 			duration := config.SwordFinisherFlinch
 			if e.Elite {
 				duration *= .5

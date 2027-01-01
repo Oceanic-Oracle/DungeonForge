@@ -88,6 +88,17 @@ func mazeWavePack(recipe int, profile mazeWaveProfile) []p.EnemyKind {
 // Validate both the original rows and explicitly authored equal-budget
 // alternatives. Classic hordes and training never enter this branch.
 func validMazeWavePack(kinds []p.EnemyKind) bool {
+	// Only the two exact, equal-tier rewrites of actual v18 formations are
+	// accepted; special packs never allow a new healer/control combination.
+	if slices.Contains(kinds, p.CaveSpider) || slices.Contains(kinds, p.PossessedKnight) {
+		for _, row := range campaignMobileWaves {
+			if slices.Equal(kinds, row) {
+				return true
+			}
+		}
+		return false
+	}
+
 	for recipe, original := range mazePacks {
 		if slices.Equal(kinds, original) {
 			return true
@@ -199,3 +210,23 @@ func composeMazeWaves(selected []int) [][]p.EnemyKind {
 	}
 	return packs
 }
+
+var campaignMobileWaves = func() [][]p.EnemyKind {
+	var approved [][]p.EnemyKind
+	for i, base := range mazePacks {
+		list := [][]p.EnemyKind{base}
+		for _, v := range mazePackVariants[i] {
+			if v != nil {
+				list = append(list, v)
+			}
+		}
+		for _, row := range list {
+			for _, role := range []p.EnemyKind{p.CaveSpider, p.PossessedKnight} {
+				if res, _ := mobileWaveVariant(row, role); res != nil {
+					approved = append(approved, res)
+				}
+			}
+		}
+	}
+	return approved
+}()

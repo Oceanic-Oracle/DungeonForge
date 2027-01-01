@@ -25,6 +25,8 @@ func hordeLift(e p.EnemyState, tick float64) float32 {
 		depth = 1.65
 	case p.Spirit:
 		depth = 2.65
+	case p.BoneGolem:
+		depth = 3.34
 	case p.Ghoul:
 		depth = 1.75
 	}

@@ -409,9 +409,15 @@ func (r *Renderer) drawDarkMagic(s p.Snapshot) {
 			g.glow(staff, .27+.34*u, .34+.24*u, .9, jade)
 			g.sickle(staff, time*12, .17+.39*u)
 		case p.CorpseBlast:
-			at := worldPosition(e.SwarmPoint, .25)
-			g.tether(staff, at, time, .77, .084, violet, false)
-			g.glow(at, .42+.32*u, .62+.51*u, .88, amber)
+			if c, ok := corpseBlastTarget(s, e, now); ok &&
+				(r.dungeon == nil || r.dungeon.Lit(c.Position)) {
+				at := worldPosition(c.Position, .22)
+				g.tether(staff, at, time, .67, .063, violet, false)
+				// Low light clings to the bones, instead of obscuring them
+				// with a large rising orb. The material light comes from
+				// this same confirmed body in lightScene.
+				g.glow(at, .41, .15+.08*u, .28+.2*u, amber)
+			}
 		case p.CorpseBlast + "_end":
 			for j := range 18 {
 				d := radial(float64(j) * 2.39996)

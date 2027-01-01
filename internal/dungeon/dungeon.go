@@ -297,7 +297,7 @@ func (d *Dungeon) LineClear(a, b protocol.Vec2) bool {
 	// including grazing hits that fall between the floor samples.
 	for i := range d.Props {
 		prop := &d.Props[i]
-		if prop.Kind != Column {
+		if prop.Kind != Column && prop.Kind != GargoyleEffigy {
 			continue
 		}
 		t := float32(0)

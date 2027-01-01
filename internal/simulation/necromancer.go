@@ -9,7 +9,7 @@ import (
 
 func skeleton(k p.EnemyKind) bool {
 	switch k {
-	case p.SkeletonWarrior, p.SkeletonCleric, p.SkeletonArcher, p.Spearman:
+	case p.SkeletonWarrior, p.SkeletonCleric, p.SkeletonArcher, p.Spearman, p.Shieldbearer:
 		return true
 	}
 	return false
@@ -32,7 +32,7 @@ func (w *World) graveTarget(e *Enemy, h *Player) (*Enemy, string) {
 		action := p.RaiseDead
 		if score <= config.CorpseBlastRadius && w.Dungeon.LineClear(c.Position, h.Position) {
 			action = p.CorpseBlast
-		} else if c.raisedBy != 0 || !skeleton(c.Kind) {
+		} else if c.raisedBy != 0 || c.golemShard || !skeleton(c.Kind) {
 			continue
 		}
 		if score < best || score == best && (corpse == nil || c.ID < corpse.ID) {
@@ -125,7 +125,7 @@ func (w *World) resolveDarkCasts() {
 	}
 	var active []*Enemy
 	for _, e := range w.Enemies {
-		if !e.Dead && e.ImpactTick != 0 && (e.Kind == p.Necromancer || e.Kind == p.Mimic) {
+		if !e.Dead && e.ImpactTick != 0 && (e.Kind == p.Necromancer || e.Kind == p.Mimic || e.Kind == p.Gargoyle) {
 			active = append(active, e)
 		}
 	}
@@ -137,6 +137,10 @@ func (w *World) resolveDarkCasts() {
 		if e.Dead || e.ImpactTick == 0 {
 			continue
 		}
+		if e.Kind == p.Gargoyle {
+			w.resolveGargoyle(e)
+			continue
+		}
 		if e.Kind == p.Mimic {
 			w.resolveMimic(e)
 			continue
@@ -144,7 +148,7 @@ func (w *World) resolveDarkCasts() {
 		switch e.State {
 		case p.RaiseDead, p.CorpseBlast:
 			c := w.Enemies[e.HealTargetID]
-			if !w.validRemains(e, c) || e.State == p.RaiseDead && (c.raisedBy != 0 || !skeleton(c.Kind)) {
+			if !w.validRemains(e, c) || e.State == p.RaiseDead && (c.raisedBy != 0 || c.golemShard || !skeleton(c.Kind)) {
 				e.interrupt(w.Tick)
 				continue
 			}

@@ -30,7 +30,7 @@ func (e *Enemy) anchored() bool {
 	return false
 }
 func (e *Enemy) immovable() bool {
-	return e.anchored() || e.fusing() || e.Kind == protocol.BoneRat && e.ImpactTick != 0
+	return e.gargoyleSleeping || e.Kind == protocol.Gargoyle && e.ImpactTick != 0 || e.spiderFixed() || e.anchored() || e.fusing() || e.Kind == protocol.BoneRat && e.ImpactTick != 0
 }
 
 func (k *kingFight) snapshot() *protocol.KingState {

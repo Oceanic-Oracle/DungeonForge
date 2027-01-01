@@ -110,7 +110,12 @@ func rangerCast46(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 			e = victims[0].e
 			z.Path[0] = e.Position
 			z.VolleyCount = 1
-			w.skillDamage(e, a.Damage, h.ID, id)
+			if w.knightParry(e, dir.Mul(-1), a.Damage) {
+				e = nil
+				victims = nil
+			} else {
+				w.dealDirectionalHit(e, a.Damage, h.ID, id, h, dir.Mul(-1), false)
+			}
 		}
 		switch id {
 		case p.HareTurn:
@@ -144,7 +149,7 @@ func rangerCast46(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 				n := victims[1].e
 				z.Path = append(z.Path, n.Position)
 				z.VolleyCount = 2
-				w.skillDamage(n, a.SplashDamage, h.ID, id)
+				w.dealDirectionalHit(n, a.SplashDamage, h.ID, id, h, dir.Mul(-1), false)
 			}
 			z.Path = append(z.Path, h.Position)
 		case p.Flintskip:
@@ -168,10 +173,11 @@ func rangerCast46(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 						break
 					}
 					seen[n.ID] = true
+					previous := from
 					from = n.Position
 					z.Path = append(z.Path, from)
 					z.VolleyCount++
-					w.skillDamage(n, a.SplashDamage+float32(i)*a.BonusDamage, h.ID, id)
+					w.dealDirectionalHit(n, a.SplashDamage+float32(i)*a.BonusDamage, h.ID, id, h, previous.Sub(n.Position), false)
 				}
 			}
 			z.Until = w.Time + .65

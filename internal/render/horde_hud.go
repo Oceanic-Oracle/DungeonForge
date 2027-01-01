@@ -85,6 +85,12 @@ func (r *Renderer) campaignHordeHUD(s p.Snapshot, roomID p.RoomID) (liveHordeSta
 	return hordeHUD(s, roomID)
 }
 
+// The combat label planner reserves exactly the same panel rectangle.
+func (v liveHordeStatus) bounds(screenW int32) rl.Rectangle {
+	width := min(max(textWidth(v.title, 16), textWidth(v.line, 15))+26, screenW-32)
+	return rl.NewRectangle(float32(screenW-width-16), 134, float32(width), 43)
+}
+
 func (r *Renderer) drawHordeHUD(s p.Snapshot, roomID p.RoomID) {
 	view, ok := r.campaignHordeHUD(s, roomID)
 	if !ok {
@@ -94,11 +100,8 @@ func (r *Renderer) drawHordeHUD(s p.Snapshot, roomID p.RoomID) {
 	if view.warning {
 		edge, tint = rgb(0xd99556), rgb(0xffcb91)
 	}
-	width := max(textWidth(view.title, 16), textWidth(view.line, 15)) + 26
-	width = min(width, int32(rl.GetScreenWidth())-32)
-	x := int32(rl.GetScreenWidth()) - width - 16
-	// Room title, navigation shortcuts and terrain hint occupy y=16..129.
-	const y = 134
+	bounds := view.bounds(int32(rl.GetScreenWidth()))
+	x, y, width := int32(bounds.X), int32(bounds.Y), int32(bounds.Width)
 	panel(x, y, width, 43, edge)
 	if view.warning {
 		rl.DrawRectangle(x+2, y+2, 3, 39, edge)

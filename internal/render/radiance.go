@@ -149,7 +149,7 @@ func (r *Renderer) seals(s p.Snapshot) {
 		if pulse.Skill == p.HolyFire {
 			q := worldPosition(pulse.Center, .87)
 			gleam(q, .75*(1-u), rl.Fade(white, 1-u))
-			r.flames.add(flame{q, point3{}, 1.05, 1.35, float32(pulse.Tick % 503), 1 - u, sacredFire})
+			r.flames.add(flame{q, point3{}, 1.05, 1.35, float32(pulse.Tick % 503), (1 - u) * r.skillLight.decorativeOpacity(q), sacredFire})
 		}
 		for _, hit := range pulse.Foes {
 			q := hit.At

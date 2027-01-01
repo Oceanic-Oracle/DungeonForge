@@ -126,6 +126,16 @@ func (r *Renderer) lightScene(s p.Snapshot) {
 			l.add(q, y, radius, rl.Vector3Scale(c, scale), false)
 		}
 	}
+	// A small warm light illuminates the actual remains material during
+	// CorpseBlast. Unlike a floor glyph it changes only visible surfaces.
+	// Avoid leaking a light source from an unseen/occluded corpse.
+	viewer := p.Vec2{X: r.cameraTarget.X, Y: r.cameraTarget.Z}
+	for _, e := range s.Enemies {
+		if c, ok := corpseBlastTarget(s, e, swarmTime(s)); ok && r.dungeon.Lit(c.Position) && r.dungeon.LineClear(viewer, c.Position) {
+			u := lichFraction(swarmTime(s), e.PhaseTick, e.ImpactTick)
+			fire(c.Position, .22, 1.15, .55+.60*u, v3(1.65, .72, .24))
+		}
+	}
 	if s.Curse.Open {
 		fire(s.Curse.Position, 1, 4.6, .88+.09*float32(math.Sin(float64(t)*2)), v3(1.45, .05, .16))
 	}

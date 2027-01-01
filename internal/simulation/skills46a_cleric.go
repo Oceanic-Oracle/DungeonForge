@@ -105,7 +105,13 @@ func cleric46Cast(w *World, h *Player, id p.SkillID, dir, point p.Vec2, a config
 				continue
 			}
 			before := e.HP
-			w.skillDamage(e, a.Damage+float32(len(z.Path)-1)*a.BonusDamage, h.ID, id)
+			hit := a.Damage + float32(len(z.Path)-1)*a.BonusDamage
+			if w.knightParry(e, dir.Mul(-1), hit) {
+				z.Path = append(z.Path, e.Position)
+				z.Path[0] = e.Position
+				break
+			}
+			w.dealDirectionalHit(e, hit, h.ID, id, h, dir.Mul(-1), false)
 			if e.HP < before {
 				z.Path = append(z.Path, e.Position)
 				if a.Healing > 0 && !h.Dead {

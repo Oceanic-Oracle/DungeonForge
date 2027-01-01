@@ -27,10 +27,14 @@ type spearQAClock struct {
 
 func spearQA(t *testing.T, num int, classes ...p.ClassID) *spearQAClock {
 	t.Helper()
+	return trainingActorClock(t, "spears", num, classes...)
+}
+func trainingActorClock(t *testing.T, leaf p.RoomID, num int, classes ...p.ClassID) *spearQAClock {
+	t.Helper()
 	q := &spearQAClock{t: t, s: NewServer("127.0.0.1:0", 15)}
 	q.s.layout = dungeon.TrainingLayout(15)
 	for _, r := range q.s.layout.Rooms {
-		if r.ID == "spears" {
+		if r.ID == leaf {
 			r.Spawns = r.Spawns[:num]
 		}
 	}
@@ -51,7 +55,7 @@ func spearQA(t *testing.T, num int, classes ...p.ClassID) *spearQAClock {
 	}
 	q.pump(func() bool { return q.room.started })
 	q.w = q.room.world
-	q.arena = q.w.Dungeon.Room("spears")
+	q.arena = q.w.Dungeon.Room(leaf)
 	if q.arena == nil {
 		t.Fatal("missing training gallery")
 	}

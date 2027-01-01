@@ -33,7 +33,7 @@ func makeCryptWorld(d *dungeon.Dungeon) cryptWorld {
 	return w
 }
 func plainFloor(r *dungeon.Room) bool {
-	return r.Role == dungeon.RoleAltar || dungeon.BossArenaTheme(r) != "" || r.ID == "spears"
+	return r.Role == dungeon.RoleAltar || dungeon.BossArenaTheme(r) != "" || r.ID == "spears" || r.ID == "possessed_knight"
 }
 
 func (w *cryptWorld) replaceFloors(d *dungeon.Dungeon) {
@@ -122,6 +122,9 @@ func (s *StylizedScene) DrawDungeon(snapshot protocol.Snapshot, target point3) {
 		s.contact(worldPosition(p.Position, 0), p.Half.X*1.35+p.Radius+.39, p.Half.Y*1.35+p.Radius+.39, p.Yaw, 206)
 		switch p.Kind {
 		case dungeon.Column:
+			if s.dungeon.CampaignGargoyleColumn(p) {
+				continue
+			}
 			base := p.Radius / .424
 			mask.withRoomStone(s.dungeon, p.Position, func() {
 				scale := v3(base, columnHeight(p.Position, target, ModeStylized), base)

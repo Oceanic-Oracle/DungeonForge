@@ -7,7 +7,7 @@ import (
 	"slices"
 )
 
-const MazeVersion = 18
+const MazeVersion = 19
 
 const (
 	MinMazeRooms = 36
@@ -158,6 +158,15 @@ var mazeHeavy = [][]protocol.EnemyKind{{W, W, A}, {W, W, A, C}, {W, W, A, W}, {W
 var hardGroup = []protocol.EnemyKind{W, W, A, C}
 
 func mazeLayout(seed int64, attempt int, cosmetic int64) Layout {
+	l := legacyRoleLayout(seed, attempt, cosmetic)
+	l.placeCampaignRoles(seed, attempt)
+	l.placeCampaignRoleWaves(seed, attempt)
+	return l
+}
+
+// Build the accepted v18 geography, encounter budgets, rewards and horde
+// cadence before performing the v19 campaign's private substitutions.
+func legacyRoleLayout(seed int64, attempt int, cosmetic int64) Layout {
 	l := patrolLayout(seed, attempt, cosmetic)
 	l.varyEncounters(seed, attempt)
 	l.assignRegions(seed)

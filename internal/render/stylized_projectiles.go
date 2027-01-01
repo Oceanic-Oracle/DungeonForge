@@ -39,7 +39,7 @@ func (s *StylizedScene) DrawProjectile(projectile protocol.ProjectileState) bool
 		return true
 	}
 	if projectile.Hostile {
-		tint = color.RGBA{R: 255, G: 185, B: 155, A: 255}
+		tint = color.RGBA{R: 255, G: 226, B: 176, A: 255}
 	}
 	return s.drawModel("arrow", center, v3(1, 1, 1), yaw, tint)
 }
@@ -73,4 +73,32 @@ func (s *StylizedScene) drawHolyBolt(projectile protocol.ProjectileState, center
 		ghost.A = uint8(105 - index*16)
 		rl.DrawSphereEx(position, .105-float32(index)*.012, 8, 10, ghost)
 	}
+}
+
+// A short hot ferrule on the real shaft plus a thin, fading wake. Keep the
+// existing arrow mesh (including the voxel shaft/fletching) as its silhouette.
+func (r *Renderer) drawHostileArrowWake(q protocol.ProjectileState) {
+	if !q.Hostile || q.Kind != protocol.Arrow || r.dungeon != nil && !r.dungeon.Lit(q.Position) {
+		return
+	}
+	dir := q.Velocity.Normalize()
+	if dir == (protocol.Vec2{}) {
+		return
+	}
+	h := q.Height
+	if h <= 0 {
+		h = .65
+	}
+	center := worldPosition(q.Position, h)
+	axis := worldPosition(dir, 0)
+	rl.DrawCylinderEx(rl.Vector3Subtract(center, rl.Vector3Scale(axis, .08)),
+		rl.Vector3Add(center, rl.Vector3Scale(axis, .16)), .078, .058, 6, rgb(0xffedc4))
+	length := threatWakeLength(r.dungeon, q, .85, q.Position.Sub(q.SpawnPosition).Dot(dir))
+	if length <= .025 {
+		return
+	}
+	g := newLichSpellMesh(&r.kingWake, r.camera, r.dungeon, "", q.Position, true)
+	path := [...]point3{center, rl.Vector3Subtract(center, rl.Vector3Scale(axis, length*.34)), rl.Vector3Subtract(center, rl.Vector3Scale(axis, length))}
+	g.stroke(path[:], .08, .83, 0xffb467, true)
+	g.flush()
 }

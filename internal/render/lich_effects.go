@@ -330,6 +330,9 @@ func lichActionTint(action p.LichAction) uint32 {
 // the cosmetic wake is clamped to distance already traveled since spawn.
 func (g *lichSpellMesh) bolt(q p.ProjectileState, time float32) {
 	dir := q.Velocity.Normalize()
+	if g.dungeon != nil && !g.dungeon.Lit(q.Position) {
+		return
+	}
 	if dir.Dot(dir) < .95 {
 		dir = p.Vec2{Y: 1}
 	}
@@ -345,15 +348,15 @@ func (g *lichSpellMesh) bolt(q p.ProjectileState, time float32) {
 	radius := max(float32(.18), q.Radius)
 	lag := (config.LichVolleySpeed - q.Velocity.Length()) / 4
 	hue := arrivalTint(0x45dcd4, 0xde78ff, lag)
-	g.glow(at, radius*2.35, radius*1.93, .66, hue)
+	g.glow(at, radius*1.76, radius*1.48, .55, hue)
 	g.shard(at, axis, radius*.89, radius*2.74, 1, lichFXWhite)
 	travel := max(float32(0), q.Position.Sub(q.SpawnPosition).Dot(dir))
-	reach := min(float32(3.1), q.Velocity.Length()*.145, travel)
+	reach := threatWakeLength(g.dungeon, q, min(1.48, q.Velocity.Length()*.10), travel)
 	if reach <= .025 {
 		return
 	}
-	// Two broad ragged comet wings (not three hair-thin lines) and an
-	// energetic spine. The tail has no samples BEFORE the real origin.
+	// Two close, swept wings and a bright spine. The compact tail stays
+	// behind the live dart and never begins before its real origin.
 	// 192 vertices versus the old ~300 despite a much stronger profile.
 	seed := float32(q.ID%317) * .61
 	for n := 0; n < 2; n++ {
@@ -361,15 +364,19 @@ func (g *lichSpellMesh) bolt(q p.ProjectileState, time float32) {
 		for i := range path {
 			u := float32(i) / float32(len(path)-1)
 			w := kingSin(math.Pi * u)
-			side := dir.Perp().Mul(w * (float32(2*n-1)*.18 + .09*kingSin(seed+u*5.2+time*8)))
+			bend := float32(0)
+			if !motion.reduced {
+				bend = .035 * kingSin(seed+u*5.2+time*8)
+			}
+			side := dir.Perp().Mul(w * (float32(2*n-1)*.085 + bend))
 			p := q.Position.Sub(dir.Mul(reach * u)).Add(side)
-			path[i] = worldPosition(p, h+w*.15*kingCos(seed+float32(n)*2.09+u*3.4))
+			path[i] = worldPosition(p, h+w*.065*kingCos(seed+float32(n)*2.09+u*3.4))
 		}
 		tint := hue
 		if n == 1 {
 			tint = 0x9faaf5
 		}
-		g.stroke(path[:], .18, .92, tint, true)
+		g.stroke(path[:], .095, .85, tint, true)
 	}
 	spine := [3]point3{at, worldPosition(q.Position.Sub(dir.Mul(reach*.36)), h), worldPosition(q.Position.Sub(dir.Mul(reach*.72)), h)}
 	g.stroke(spine[:], .055, .92, 0xcaffff, true)
@@ -629,6 +636,7 @@ func (r *Renderer) drawLichEffects(s p.Snapshot) {
 		bounds = nil
 	}
 	g := newLichSpellMesh(&r.kingWake, r.camera, bounds, boss.RoomID, boss.Position, true)
+	g.dungeon = r.dungeon // retained live bolts still respect real walls after a boss dies
 	g.scene, g.mode = r.stylized, r.mode
 	for _, q := range s.Projectiles {
 		if q.Kind == p.LichBolt {

@@ -77,7 +77,7 @@ func (r *Renderer) drawSkills(s protocol.Snapshot) {
 			ring(p.Position, 1.3, .65, rl.Lime)
 		}
 		if p.ID == r.effects.aura.owner && p.Class == protocol.Guardian {
-			r.effects.aura.draw(p, frameTime(s), r.stylized == nil, &r.flames)
+			r.effects.aura.draw(p, frameTime(s), r.stylized == nil, &r.flames, r.skillLight.decorativeOpacity(worldPosition(p.Position, 1.1)))
 		}
 	}
 	for _, e := range s.Enemies {

@@ -101,3 +101,124 @@ func TestEnemyPlateLichWardNearHero(t *testing.T) {
 		t.Fatal("critical label escaped old visibility bounds", rejected)
 	}
 }
+
+func TestEnemyPlateActionPriority49C(t *testing.T) {
+	for _, v := range []struct {
+		kind  p.EnemyKind
+		state string
+		want  int
+	}{
+		{p.Necromancer, p.RaiseDead, plateAction}, {p.Necromancer, p.LifeDrain, plateAction},
+		{p.Necromancer, p.CorpseBlast, plateThreat}, {p.Necromancer, p.SickleCast, plateThreat},
+		{p.Mimic, p.MimicSwallow, plateAction}, {p.Mimic, p.MimicReel, plateThreat},
+		{p.Mimic, p.MimicLeap, plateThreat}, {p.SkeletonCleric, "heal", plateAction},
+		{p.LichPrison, "", plateAction}, {p.LichCrystal, "", plateObjective},
+		{p.ExplodingSkull, "fuse", plateThreat}, {p.Spirit, "scream", plateThreat}, {p.Ghoul, "leap", plateThreat},
+		{p.Necromancer, "move", plateState}, {p.BoneRat, "move", plateOrdinary},
+	} {
+		if got, _ := enemyPlateStyle(p.EnemyState{Kind: v.kind, State: v.state}); got != v.want {
+			t.Errorf("%s/%s priority %d want %d", v.kind, v.state, got, v.want)
+		}
+	}
+	if !(plateThreat > plateAction && plateAction > plateObjective && plateObjective > plateFocus && plateFocus > plateState && plateState > plateOrdinary) {
+		t.Fatal("priority order")
+	}
+	spear := p.EnemyState{Kind: p.Spearman, State: "thrust", PhaseTick: 100}
+	if !activeSpearPlate(spear, 102) || activeSpearPlate(spear, 99) || activeSpearPlate(spear, 1000) {
+		t.Fatal("spear priority outlived its real committed action window")
+	}
+}
+
+func TestEnemyPlateCameraHysteresis49C(t *testing.T) {
+	var l plateLayout
+	spec := enemyPlateSpec{id: 1, anchor: rl.Vector2{X: 401, Y: 270}, width: 100, above: 18, below: 7, priority: plateAction}
+	reserved := []rl.Rectangle{{X: 453, Y: 248, Width: 30, Height: 30}}
+	out := l.pack([]enemyPlateSpec{spec}, reserved, 800, 540, nil)
+	if len(out) != 1 || out[0].point == spec.anchor {
+		t.Fatal("fixture did not displace")
+	}
+	first := rl.Vector2Subtract(out[0].point, spec.anchor)
+	for i := range 80 {
+		spec.anchor.X = 399 + float32(i%2)*2
+		out = l.pack([]enemyPlateSpec{spec}, reserved, 800, 540, nil)
+		if len(out) != 1 || rl.Vector2Subtract(out[0].point, spec.anchor) != first || overlapPlate(out[0].box, reserved[0]) {
+			t.Fatalf("camera jitter changed slot at %d: %+v", i, out)
+		}
+	}
+	spec.anchor.X = 390 // the natural slot is now safely clear
+	out = l.pack([]enemyPlateSpec{spec}, reserved, 800, 540, nil)
+	if len(out) != 1 || out[0].point != spec.anchor {
+		t.Fatal("did not reclaim natural slot after clearing the obstacle")
+	}
+	l.pack(nil, reserved, 800, 540, nil)
+	if len(l.previous) != 0 || len(l.out) != 0 {
+		t.Fatal("absent ID still has a label")
+	}
+}
+
+func TestEnemyPlateViewportAndSeparateNumbers49C(t *testing.T) {
+	for _, size := range [][2]float32{{800, 540}, {1280, 720}} {
+		w, h := size[0], size[1]
+		for _, edge := range []rl.Vector2{{X: 0, Y: h / 2}, {X: w, Y: h / 2}, {X: w / 2, Y: 0}, {X: w / 2, Y: h}, {X: 0, Y: 0}} {
+			spec := enemyPlateSpec{id: 1, anchor: edge, width: 126, above: 18, below: 7, priority: plateState}
+			out := placeEnemyPlates([]enemyPlateSpec{spec}, nil, w, h)
+			if len(out) != 1 {
+				t.Fatalf("long label lost at visible edge %+v", edge)
+			}
+			assertPlateGeometry49C(t, out, w, h, nil)
+		}
+		// Clipping the tall label is allowed only for a body whose feet
+		// are still on-screen. It is not a new directional marker.
+		visible := visibleActorAnchor(rl.Vector2{X: w + 24, Y: 210}, rl.Vector2{X: w - 20, Y: 280}, w, h)
+		if visible.X != w || visible.Y <= 210 || visible.Y >= 280 {
+			t.Fatal("invalid body projection", visible)
+		}
+		hidden := visibleActorAnchor(rl.Vector2{X: w + 24, Y: 210}, rl.Vector2{X: w + 20, Y: 280}, w, h)
+		if onPlateScreen(hidden, w, h) {
+			t.Fatal("offscreen creature leaked")
+		}
+		center := rl.Vector2{X: w / 2, Y: h / 2}
+		world := []enemyPlateSpec{{id: 1, anchor: center, width: 134, above: 18, below: 7, priority: plateAction}, {id: 2, anchor: center, width: 134, above: 18, below: 7, priority: plateAction}}
+		var layout, numbers plateLayout
+		placed := layout.pack(world, nil, w, h, nil)
+		if len(placed) != 2 || placed[0].spec.id != 1 || placed[1].spec.id != 2 || placed[0].compact || placed[1].compact {
+			t.Fatal("distinct critical actions merged or lost", placed)
+		}
+		assertPlateGeometry49C(t, placed, w, h, nil)
+		feedback := []enemyPlateSpec{{id: 1, anchor: center, width: 29, below: 24, priority: plateHero}, {id: 2, anchor: center, width: 34, below: 30, leftExtra: 20, priority: plateFocus}, {id: 3, anchor: center, width: 34, below: 30, priority: plateOrdinary}}
+		shown := numbers.pack(feedback, layout.used, w, h, nil)
+		if len(shown) < 2 {
+			t.Fatal("available feedback hidden", shown)
+		}
+		assertPlateGeometry49C(t, shown, w, h, layout.used)
+		// Authoritative interruption updates priority on the next frame;
+		// an absent second ID cannot remain in the cache.
+		world[0].priority = plateState
+		layout.pack(world[:1], nil, w, h, nil)
+		if len(layout.previous) != 1 || layout.previous[1].spec.priority != plateState || len(layout.out) != 1 {
+			t.Fatal("stale action")
+		}
+	}
+}
+
+func assertPlateGeometry49C(t *testing.T, shown []enemyPlatePlacement, w, h float32, reserved []rl.Rectangle) {
+	t.Helper()
+	for i, a := range shown {
+		if a.box.X < 3.99 || a.box.Y < 3.99 || a.box.X+a.box.Width > w-3.99 || a.box.Y+a.box.Height > h-3.99 {
+			t.Fatalf("clipped label: %+v", a)
+		}
+		if rl.Vector2Distance(a.point, a.spec.anchor) > plateReach+.001 {
+			t.Fatalf("label detached: %+v", a)
+		}
+		for _, b := range reserved {
+			if overlapPlate(a.box, b) {
+				t.Fatalf("label overlaps HUD or prior label: %+v %+v", a, b)
+			}
+		}
+		for _, b := range shown[i+1:] {
+			if overlapPlate(a.box, b.box) {
+				t.Fatalf("label overlap: %+v %+v", a, b)
+			}
+		}
+	}
+}

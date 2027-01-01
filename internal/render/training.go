@@ -275,7 +275,17 @@ var trainingRooms = [...]p.RoomID{
 	"hub", "spring1", "spring2", "yard", "mimic",
 	"warrior", "archer", "cleric", "rat", "skull", "ghoul", "spirits", "spears", "necromancer",
 	"horde", "chest", "curse", "trail", "thunder", "command", "heal",
-	"king", "altar", "lich",
+	"king", "altar", "lich", "shieldbearer", "spider", "possessed_knight", "gargoyle", "bone_golem",
+}
+
+// Keep the full legend on one page at the minimum supported window size.
+// The numbered rooms and click targets are independent of this text layout.
+func trainingLegendFont(label string, height, count int32) int32 {
+	size := min(int32(17), max(int32(1), (height-66)/count-2))
+	for size > 1 && textWidth(label, size) > 246 {
+		size--
+	}
+	return size
 }
 
 func (r *Renderer) trainingMap(hero p.PlayerState) {
@@ -309,9 +319,10 @@ func (r *Renderer) trainingMap(hero p.PlayerState) {
 		}
 		top := 34 + int32(i)*(h-66)/int32(len(trainingRooms))
 		if id == "spring1" || id == "warrior" || id == "horde" || id == "king" {
-			rl.DrawRectangle(w-278, top-5, 246, 1, uiBronze)
+			rl.DrawRectangle(w-278, top-1, 246, 1, uiBronze)
 		}
-		drawText(fmt.Sprintf("%2d   %s", n, roomName(room.Name)), w-278, top, 17, tint)
+		label := fmt.Sprintf("%2d   %s", n, roomName(room.Name))
+		drawText(label, w-278, top, trainingLegendFont(label, h, int32(len(trainingRooms))), tint)
 	}
 	rl.DrawCircleV(m.point(hero.Position), 8, ink)
 	rl.DrawCircleV(m.point(hero.Position), 5, gold)

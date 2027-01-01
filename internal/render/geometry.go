@@ -21,8 +21,9 @@ type PrimitiveGeometry struct {
 	tides                                      tideShader
 	dark                                       map[protocol.EntityID]darkMotion
 	walks                                      map[protocol.EntityID]*groundWalk
+	golem                                      [2][]rl.Mesh
 	ghoul, spirit, spear, necromancer, regions [2][]rl.Mesh
-	mimic                                      [2][]rl.Mesh
+	mimic, spider, watch, knight, gargoyle     [2][]rl.Mesh
 	spearStances                               map[protocol.EntityID]spearPose
 	spearActions                               map[protocol.EntityID]spearAction
 	spearGaits                                 map[protocol.EntityID]spearGait
@@ -41,6 +42,7 @@ type PrimitiveGeometry struct {
 	waterTime                                  int32
 	skullGlow                                  int32
 	foregroundUniforms                         foregroundUniforms
+	focusUniform                               heroFocusUniform
 }
 
 func NewPrimitiveGeometry() *PrimitiveGeometry {
@@ -52,7 +54,7 @@ func NewPrimitiveGeometry() *PrimitiveGeometry {
 		material.Shader = shader
 	}
 	water := rl.LoadShaderFromMemory(waterVertexShader, waterFragmentShader)
-	return &PrimitiveGeometry{meshes: map[Shape]rl.Mesh{ShapeCube: rl.GenMeshCube(1, 1, 1), ShapeSphere: rl.GenMeshSphere(.5, 12, 16), ShapeCylinder: rl.GenMeshCylinder(.5, 1, 12)}, material: material, shader: shader, water: water, mask: newRoomMask(shader), waterTime: rl.GetShaderLocation(water, "seconds"), skullGlow: rl.GetShaderLocation(shader, "skullGlow"), foregroundUniforms: makeForegroundUniforms(shader)}
+	return &PrimitiveGeometry{meshes: map[Shape]rl.Mesh{ShapeCube: rl.GenMeshCube(1, 1, 1), ShapeSphere: rl.GenMeshSphere(.5, 12, 16), ShapeCylinder: rl.GenMeshCylinder(.5, 1, 12)}, material: material, shader: shader, water: water, mask: newRoomMask(shader), waterTime: rl.GetShaderLocation(water, "seconds"), skullGlow: rl.GetShaderLocation(shader, "skullGlow"), foregroundUniforms: makeForegroundUniforms(shader), focusUniform: makeHeroFocusUniform(shader)}
 }
 func (g *PrimitiveGeometry) drawWater(p point3) {
 	if g.waterTime < 0 {
@@ -85,7 +87,7 @@ func (g *PrimitiveGeometry) Close() {
 	if g.tides.shader.ID != 0 {
 		rl.UnloadShader(g.tides.shader)
 	}
-	for _, modes := range [][2][]rl.Mesh{g.ghoul, g.spirit, g.spear, g.necromancer, g.regions, g.mimic} {
+	for _, modes := range [][2][]rl.Mesh{g.golem, g.ghoul, g.spirit, g.spear, g.necromancer, g.regions, g.mimic, g.spider, g.watch, g.knight, g.gargoyle} {
 		for _, parts := range modes {
 			for _, m := range parts {
 				releaseSculpture(m)
@@ -148,7 +150,8 @@ uniform mat4 matNormal;
 out vec3 fragNormal;
 out vec4 fragColor;
 out vec3 fragWorldPosition;
-void main(){fragWorldPosition=vec3(matModel*vec4(vertexPosition,1.0));fragNormal=normalize(vec3(matNormal*vec4(vertexNormal,0.0)));fragColor=vertexColor;gl_Position=mvp*vec4(vertexPosition,1.0);}`
+out vec3 focusLocal;
+void main(){focusLocal=vertexPosition;fragWorldPosition=vec3(matModel*vec4(vertexPosition,1.0));fragNormal=normalize(vec3(matNormal*vec4(vertexNormal,0.0)));fragColor=vertexColor;gl_Position=mvp*vec4(vertexPosition,1.0);}`
 
 const roomDarknessGLSL = `
 uniform float thresholdCount;
@@ -175,6 +178,7 @@ vec3 roomLight(vec3 rgb) {
 `
 const lightFragmentShader = `#version 330
 in vec3 fragNormal;
+in vec3 focusLocal;
 in vec4 fragColor;
 uniform vec4 colDiffuse;
 uniform vec3 lightDirection;
@@ -182,7 +186,7 @@ uniform float skullGlow;
 uniform vec3 thunderLight[3];
 out vec4 finalColor;
 in vec3 fragWorldPosition;
-` + roomDarknessGLSL + masonryGLSL + stainGLSL + localLightGLSL + foregroundRevealGLSL + `
+` + roomDarknessGLSL + masonryGLSL + stainGLSL + localLightGLSL + foregroundRevealGLSL + heroRimGLSL + `
 void main(){if (foregroundHidden(0.0)) discard;
 float diffuse=max(dot(normalize(fragNormal),normalize(-lightDirection)),0.0);float light=0.42+0.58*diffuse;vec3 base=stained(regionalStone(colDiffuse.rgb*fragColor.rgb,fragNormal));
 float flash=0.;
@@ -191,4 +195,13 @@ for(int i=0;i<3;i++){
  flash=max(flash,bolt.z*max(0.,1.-distance(fragWorldPosition,vec3(bolt.x,2.4,bolt.y))/8.));
 }
 vec3 lit=base*(light+skullGlow)+vec3(.39,.71,1.)*flash*flash*(base+.18);
+if (focusEye.w > 0.5) {
+    // Faceted cubes lack a curved grazing band. Catch the outer bevel within
+    // about a pixel of their real edges; ignore the constant face coordinate.
+    vec3 fw = fwidth(focusLocal);
+    vec3 px = abs(abs(focusLocal)-0.5)/max(fw,vec3(0.00001)) + (1.-step(vec3(.00001),fw))*100.;
+    float bevel = 1.-smoothstep(.15,1.18,min(px.x,min(px.y,px.z)));
+    float rim = heroRim(fragNormal,fragWorldPosition);
+    lit += focusSilver * max(.68*bevel,.64*rim);
+}
 finalColor=vec4(roomLight(lit+localLight(fragWorldPosition,base)),colDiffuse.a*fragColor.a);}`

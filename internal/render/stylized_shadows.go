@@ -111,6 +111,7 @@ func (s *StylizedScene) RenderShadows(snapshot protocol.Snapshot, target rl.Vect
 			s.DrawFountain(fountain)
 		}
 	}
+	drawGargArchitecture(geometry, s, s.dungeon, target)
 	for _, enemy := range snapshot.Enemies {
 		if !s.visible(enemy.Position, 1, target) {
 			continue
@@ -129,6 +130,12 @@ func (s *StylizedScene) RenderShadows(snapshot protocol.Snapshot, target rl.Vect
 			if !enemy.Dead || enemy.Kind == protocol.BoneRat {
 				drawSwarm(geometry, enemy, swarmTime(snapshot), s)
 			}
+		} else if enemy.Kind == protocol.CaveSpider {
+			drawCaveSpider(geometry, enemy, swarmTime(snapshot), s)
+		} else if enemy.Kind == protocol.Gargoyle {
+			drawGargoyleInRoom(geometry, s, s.dungeon, enemy, swarmTime(snapshot))
+		} else if enemy.Kind == protocol.BoneGolem {
+			drawBoneGolem(geometry, enemy, swarmTime(snapshot), s)
 		} else if enemy.Kind == protocol.Necromancer {
 			drawNecromancer(geometry, enemy, swarmTime(snapshot), s)
 		} else if enemy.Kind == protocol.Mimic {
@@ -137,6 +144,10 @@ func (s *StylizedScene) RenderShadows(snapshot protocol.Snapshot, target rl.Vect
 			if !enemy.Dead && enemy.State != "veil" {
 				drawSpirit(geometry, enemy, swarmTime(snapshot), s)
 			}
+		} else if enemy.Kind == protocol.Shieldbearer {
+			drawShieldbearer(geometry, enemy, snapshot, s)
+		} else if enemy.Kind == protocol.PossessedKnight {
+			drawPossessedKnight(geometry, enemy, snapshot, s)
 		} else if enemy.Kind == protocol.Spearman {
 			drawSpearman(geometry, enemy, snapshot, s)
 		} else if enemy.Kind == protocol.Ghoul || enemy.Kind == protocol.Zombie {

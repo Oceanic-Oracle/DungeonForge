@@ -44,7 +44,7 @@ func TrainingLayout(seed int64) Layout {
 		l.Props = append(l.Props, Prop{Kind: Basin, Position: pos, Radius: 1.28})
 	}
 	add(north, "altar", "Алтарь пробуждения", -18, -36, 7, RoleAltar)
-	add(north, "yard", "Мишени и союзники", 0, -57, 10, RoleRest)
+	yard := add(north, "yard", "Мишени и союзники", 0, -57, 10, RoleRest)
 	w, a, c := p.SkeletonWarrior, p.SkeletonArcher, p.SkeletonCleric
 	east, south := hub, hub
 	for i := 0; i < 3; i++ {
@@ -89,6 +89,18 @@ func TrainingLayout(seed int64) Layout {
 	add(east, "spirits", "Два блуждающих духа", 103, 0, 9, RoleCombat, p.Spirit, p.Spirit)
 	add(south, "heal", "Клирик и раненый", 0, 99, 9, RoleCombat, c, w)
 	add(north, "mimic", "Мимик", 19, -36, 8, RoleRest).Mimic = true
+	// Append new rooms: previously recorded encounters and map numbers stay stable.
+	gallery1 := add(yard, "v20gallery1", "Северная галерея I", 0, -83, 5, RoleRest)
+	gallery2 := add(gallery1, "v20gallery2", "Северная галерея II", 0, -105, 5, RoleRest)
+	gallery3 := add(gallery2, "v20gallery3", "Северная галерея III", 0, -128, 5, RoleRest)
+	watch := add(gallery1, "shieldbearer", "Щитоносец и лучник", -20, -83, 9, RoleCombat, p.Shieldbearer, a)
+	center := watch.Bounds.Center()
+	watch.Spawns[0].Position = center.Add(p.Vec2{X: 1.6})
+	watch.Spawns[1].Position = center.Add(p.Vec2{X: -2.4})
+	add(gallery1, "spider", "Пещерный паук", 20, -83, 9, RoleCombat, p.CaveSpider)
+	add(gallery2, "possessed_knight", "Одержимый рыцарь", -20, -105, 9, RoleCombat, p.PossessedKnight)
+	styleGargoyleCourt(&l, add(gallery2, "gargoyle", "Горгулья", 20, -105, 9, RoleCombat, p.Gargoyle))
+	add(gallery3, "bone_golem", "Костяной голем", 0, -150, 11, RoleCombat, p.BoneGolem)
 	l.styleBossArenas()
 	return l
 }

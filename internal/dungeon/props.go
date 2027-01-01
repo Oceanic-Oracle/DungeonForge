@@ -29,6 +29,9 @@ type Prop struct {
 }
 
 func (p Prop) Overlaps(center protocol.Vec2, radius float32) bool {
+	if p.Kind == GargoyleDais {
+		return false
+	}
 	d := center.Sub(p.Position)
 	if p.Radius > 0 {
 		r := p.Radius + radius

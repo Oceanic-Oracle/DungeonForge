@@ -60,6 +60,10 @@ type Renderer struct {
 	reward             rewardSelection
 	rewardFX           rewardEffects
 	hud                hudMotion
+
+	worldPlates, numberPlates plateLayout
+	plateContext              combatPlateContext
+
 	// DialogDim is the world opacity reduction behind a choice, in [0,1].
 	DialogDim float32
 	gates     gateSet
@@ -215,6 +219,8 @@ func (r *Renderer) ResetSession() {
 	r.departedPoses = nil
 	r.shoutGround = shoutRippleFX{}
 	r.hud = hudMotion{}
+	r.worldPlates, r.numberPlates = plateLayout{}, plateLayout{}
+	r.plateContext = combatPlateContext{}
 	r.effects = skillFrame{}
 	r.flames.items = r.flames.items[:0]
 	r.flames.releaseTrails()
@@ -606,7 +612,8 @@ func (r *Renderer) DrawWithCompletion(snapshot protocol.Snapshot, localID protoc
 	r.drawTraps(snapshot, localID)
 	r.outline.reset(local.Position)
 	r.skillLight.begin(r.camera)
-	r.drawEntities(snapshot)
+	r.skillLight.combatants(snapshot, r.dungeon)
+	r.drawViewedEntities(snapshot, focusTarget(snapshot, local))
 	r.drawDarkMagic(snapshot)
 	r.drawCurseMist(snapshot, local)
 	r.drawSkills(snapshot)
@@ -628,11 +635,15 @@ func (r *Renderer) DrawWithCompletion(snapshot protocol.Snapshot, localID protoc
 	if !modal {
 		r.outline.draw(r.camera)
 	}
+	if modal {
+		r.worldPlates.reset()
+		r.numberPlates.reset()
+	}
 	if choosing && !r.HideRunDialogs {
 		r.drawUpgrade(local)
 	} else if !modal {
-		r.drawHealthBars(snapshot)
 		r.drawLightning(snapshot)
+		reserved := r.drawHealthBars(snapshot, localID)
 		if v := local.Relics; r.chest.room != "" && !r.chest.pending && v != nil {
 			u := swingEase((r.chest.progress(r.chest.room, r.chest.time()) - .56) / .36)
 			if u > 0 {
@@ -644,7 +655,7 @@ func (r *Renderer) DrawWithCompletion(snapshot protocol.Snapshot, localID protoc
 				}
 			}
 		}
-		r.drawDamageNumbers(snapshot, localID)
+		r.drawDamageNumbers(snapshot, localID, reserved)
 		r.drawHUDWithCompletion(snapshot, localID, messages, status, completion)
 		r.drawCryptKeyHUD(snapshot, local)
 		if !r.HideRunDialogs && !local.Dead && !snapshot.Victory && !snapshot.Defeat && snapshot.WaitingHost == 0 {
@@ -670,6 +681,7 @@ func (r *Renderer) DrawWithCompletion(snapshot protocol.Snapshot, localID protoc
 	finishFrame()
 }
 func (r *Renderer) drawDungeon(snapshot protocol.Snapshot) {
+	defer drawGargArchitecture(r.geometry, r.stylized, r.dungeon, r.cameraTarget)
 	if r.stylized != nil {
 		r.stylized.DrawDungeon(snapshot, r.cameraTarget)
 		return
@@ -863,8 +875,14 @@ func (r *Renderer) drawFountains(snapshot protocol.Snapshot, localID protocol.En
 func (r *Renderer) drawAim(aim protocol.Vec2) {
 	rl.DrawCircle3D(worldPosition(aim, .05), .3, rl.Vector3{X: 1}, 90, color.RGBA{R: 220, G: 230, B: 220, A: 190})
 }
-func (r *Renderer) drawEntities(snapshot protocol.Snapshot) {
+func (r *Renderer) drawEntities(snapshot protocol.Snapshot) { r.drawViewedEntities(snapshot, 0) }
+
+func (r *Renderer) drawViewedEntities(snapshot protocol.Snapshot, viewed protocol.EntityID) {
 	for _, projectile := range snapshot.Projectiles {
+		if projectile.Kind == protocol.SilkWad || projectile.Kind == protocol.FloorWeb {
+			drawSilk(projectile, swarmTime(snapshot), r.dungeon)
+			continue
+		}
 		if projectile.Kind == protocol.SoulSickle {
 			r.drawSickle(projectile, swarmTime(snapshot))
 			continue
@@ -882,6 +900,7 @@ func (r *Renderer) drawEntities(snapshot protocol.Snapshot) {
 			}
 		}
 		r.drawProjectile(projectile)
+		r.drawHostileArrowWake(projectile)
 	}
 	for _, enemy := range snapshot.Enemies {
 		if enemy.State == protocol.Emerging && enemy.Kind != protocol.Lich {
@@ -897,12 +916,22 @@ func (r *Renderer) drawEntities(snapshot protocol.Snapshot) {
 			}
 		} else if enemy.Kind == protocol.BoneRat || enemy.Kind == protocol.ExplodingSkull {
 			drawSwarm(r.geometry, enemy, swarmTime(snapshot), r.stylized)
+		} else if enemy.Kind == protocol.CaveSpider {
+			drawCaveSpider(r.geometry, enemy, swarmTime(snapshot), r.stylized)
+		} else if enemy.Kind == protocol.Gargoyle {
+			drawGargoyleInRoom(r.geometry, r.stylized, r.dungeon, enemy, swarmTime(snapshot))
+		} else if enemy.Kind == protocol.BoneGolem {
+			drawBoneGolem(r.geometry, enemy, swarmTime(snapshot), r.stylized)
 		} else if enemy.Kind == protocol.Necromancer {
 			drawNecromancer(r.geometry, enemy, swarmTime(snapshot), r.stylized)
 		} else if enemy.Kind == protocol.Mimic {
 			r.drawMimic(enemy, swarmTime(snapshot))
 		} else if enemy.Kind == protocol.Spirit {
 			drawSpirit(r.geometry, enemy, swarmTime(snapshot), r.stylized)
+		} else if enemy.Kind == protocol.Shieldbearer {
+			drawShieldbearer(r.geometry, enemy, snapshot, r.stylized)
+		} else if enemy.Kind == protocol.PossessedKnight {
+			drawPossessedKnight(r.geometry, enemy, snapshot, r.stylized)
 		} else if enemy.Kind == protocol.Spearman {
 			drawSpearman(r.geometry, enemy, snapshot, r.stylized)
 		} else if enemy.Kind == protocol.Ghoul || enemy.Kind == protocol.Zombie {
@@ -940,6 +969,15 @@ func (r *Renderer) drawEntities(snapshot protocol.Snapshot) {
 			continue
 		}
 		player = withoutPrisonNet(snapshot, player)
+		focused := viewed != 0 && player.ID == viewed && !player.Dead && !player.Decoy && r.dungeon.Lit(player.Position)
+		uniform := &r.geometry.focusUniform
+		if r.stylized != nil {
+			uniform = &r.stylized.focusUniform
+		}
+		if focused {
+			drawHeroClasp(player.Position, r.floorAxes())
+			uniform.set(r.camera.Position, true)
+		}
 		var outline *wardOutline
 		if r.effects.shields[player.ID] != nil && r.dungeon.Lit(player.Position) && r.dungeon.LineClear(r.outline.viewer, player.Position) {
 			outline = &r.outline
@@ -952,6 +990,9 @@ func (r *Renderer) drawEntities(snapshot protocol.Snapshot) {
 			r.geometry.outline = outline
 			r.drawPlayerModel(player, snapshot.Tick)
 			r.geometry.outline = nil
+		}
+		if focused {
+			uniform.set(r.camera.Position, false)
 		}
 	}
 }
@@ -996,6 +1037,10 @@ func (r *Renderer) drawProjectile(projectile protocol.ProjectileState) {
 	tail3, head3 := worldPosition(tail, height), worldPosition(head, height)
 	direction := rl.Vector3Normalize(rl.Vector3Subtract(head3, tail3))
 	rl.DrawCylinderEx(tail3, head3, appearance.ShaftRadius, appearance.ShaftRadius, 6, tint)
-	rl.DrawCylinderEx(head3, rl.Vector3Add(head3, rl.Vector3Scale(direction, appearance.HeadLength)), appearance.HeadRadius, 0, 6, tint)
+	headTint := tint
+	if projectile.Hostile && projectile.Kind == protocol.Arrow {
+		headTint = rgb(0xffc28e)
+	}
+	rl.DrawCylinderEx(head3, rl.Vector3Add(head3, rl.Vector3Scale(direction, appearance.HeadLength)), appearance.HeadRadius, 0, 6, headTint)
 }
 func DebugText(value interface{}) string { return fmt.Sprint(value) }

@@ -28,6 +28,10 @@ func (r *Renderer) drawVoxelProps() {
 		}
 		switch p.Kind {
 		case dungeon.Column:
+			if r.dungeon.CampaignGargoyleColumn(p) {
+				campaignGargoylePier(r.geometry, nil, p, r.dungeon.Room(r.dungeon.FindRoom(p.Position)), columnHeight(p.Position, r.cameraTarget, ModeVoxel))
+				continue
+			}
 			r.geometry.mask.withRoomStone(r.dungeon, p.Position, func() {
 				diameter := p.Radius * 2
 				height := columnHeight(p.Position, r.cameraTarget, ModeVoxel)

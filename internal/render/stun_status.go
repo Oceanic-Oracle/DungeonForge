@@ -85,6 +85,8 @@ func (r *Renderer) enemyStunHead(s p.Snapshot, e p.EnemyState) (point3, float32)
 	yaw := float32(math.Atan2(float64(e.Aim.X-e.Position.X), float64(e.Aim.Y-e.Position.Y)))
 	scale := float32(1)
 	switch e.Kind {
+	case p.CaveSpider:
+		return modelPoint(worldPosition(e.Position, .02), yaw, 0, .81, .24), .83
 	case p.BoneRat:
 		if pose, ok := r.geometry.poses[e.ID]; ok {
 			yaw = pose.yaw
@@ -93,12 +95,19 @@ func (r *Renderer) enemyStunHead(s p.Snapshot, e p.EnemyState) (point3, float32)
 	case p.ExplodingSkull:
 		phase := tick*.63 + float64(e.ID)
 		return worldPosition(e.Position, 1.56+.068*float32(math.Sin(phase*.23))+hordeLift(e, tick)), .84
-	case p.Spearman:
+	case p.PossessedKnight:
+		k := knightPoseHit(e, tick, enemyReaction(s, e).local(yaw))
+		root := jointAt(worldPosition(e.Position, hordeLift(e, tick)), yaw, 0)
+		return rl.Vector3Transform(jointPoint(k.head, 0, .365, 0), root), scale
+	case p.Spearman, p.Shieldbearer:
 		if pose, ok := r.geometry.spearStances[e.ID]; ok {
 			root := jointAt(worldPosition(e.Position, hordeLift(e, tick)), yaw, 0)
 			return rl.Vector3Transform(jointPoint(pose.head, 0, .38, 0), root), scale
 		}
 		return worldPosition(e.Position, 2.0+hordeLift(e, tick)), scale
+	case p.BoneGolem:
+		return worldPosition(e.Position, 3.06+hordeLift(e, tick)), 1.12
+
 	case p.Ghoul:
 		face := r.geometry.poses[e.ID]
 		m := ghoulMotionAt(e, tick)

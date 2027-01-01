@@ -48,28 +48,51 @@ func (r *Renderer) playerBarPoint(snapshot protocol.Snapshot, player protocol.Pl
 	return point
 }
 
-func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
+// Reserve the opaque HUD first; the combat planner then packs the drawn
+// labels and bars around it. The numbers use that same occupancy below.
+func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot, localIDs ...protocol.EntityID) []rl.Rectangle {
 	w, h := float32(rl.GetScreenWidth()), float32(rl.GetScreenHeight())
+	localID := protocol.EntityID(0)
+	if len(localIDs) != 0 {
+		localID = localIDs[0]
+	} else if len(snapshot.Players) != 0 {
+		localID = snapshot.Players[0].ID
+	}
+	local, _ := LocalPlayer(snapshot, localID)
+	viewed := spectator(snapshot, local)
+	context := combatPlateContext{run: snapshot.RunID, epoch: snapshot.Training.Epoch, viewed: viewed.ID, room: viewed.RoomID, w: w, h: h}
+	if context != r.plateContext {
+		r.worldPlates.reset()
+		r.numberPlates.reset()
+		r.plateContext = context
+	}
 	reserved := plateHUDReserved(snapshot, w, h)
-	for _, player := range snapshot.Players {
-		if player.Dead {
-			continue
-		}
-		point := r.playerBarPoint(snapshot, player)
-		if player.Conditions.Active(protocol.Fear, snapshot.Tick) {
-			// Keep the affected hero identifiable even behind a foreground wall.
-			badgeIcon(protocol.Fear, int32(point.X)-49, int32(point.Y)+4, rgb(0xe9a7ff))
-		}
-		r.hud.healthBar(player, int32(point.X)-35, int32(point.Y), 70, 8, color.RGBA{R: 65, G: 190, B: 85, A: 255})
-		reserved = append(reserved, rl.Rectangle{X: point.X - 39, Y: point.Y - 3, Width: 78, Height: 14})
-		if player.Conditions.Active(protocol.Fear, snapshot.Tick) {
-			reserved = append(reserved, rl.Rectangle{X: point.X - 62, Y: point.Y - 9, Width: 24, Height: 26})
+	if !local.Dead {
+		reserved = append(reserved, effectBoxes(badges(local, frameTime(snapshot), snapshot))...)
+	}
+	if status, ok := r.campaignHordeHUD(snapshot, viewed.RoomID); ok {
+		reserved = append(reserved, status.bounds(int32(w)))
+	}
+	if snapshot.King == nil && snapshot.Lich == nil {
+		if label := visitedRoomLabel(snapshot, viewed.RoomID); label != "" {
+			roomW := max(textWidth(label, 18), textWidth(r.regionLabel(viewed.RoomID), 14)) + 36
+			reserved = append(reserved, rl.Rectangle{X: w - float32(roomW) - 16, Y: 14, Width: float32(roomW), Height: 46})
 		}
 	}
-	for _, g := range snapshot.Ghosts {
-		point := rl.GetWorldToScreen(worldPosition(g.Position, 2.25), r.camera)
-		bar(int32(point.X)-21, int32(point.Y), 42, 5, g.Resources.HP, g.Resources.MaxHP, white)
-		reserved = append(reserved, rl.Rectangle{X: point.X - 25, Y: point.Y - 3, Width: 50, Height: 11})
+	if !r.HideRunDialogs && !r.HideInteraction && !r.chart.open && !UIBlocksAttack() {
+		for _, mark := range lichWardMarks(snapshot, viewed, r.camera, w, h) {
+			reserved = append(reserved, rl.Rectangle{X: mark.at.X - 20, Y: mark.at.Y - 20, Width: 40, Height: 40})
+		}
+	}
+	if cryptKeyCollected(snapshot) && snapshot.Training.Epoch == 0 {
+		y := float32(112 + 42*max(0, len(snapshot.Players)-1))
+		if runSeed(r.Run, snapshot.WaitingHost != 0 && !r.WaitingWithoutCopy) != "" {
+			y += 20
+		}
+		reserved = append(reserved, rl.Rectangle{X: 15, Y: y, Width: 292, Height: 31})
+	}
+	if local.Dead && !snapshot.Victory && !snapshot.Defeat {
+		reserved = append(reserved, rl.Rectangle{X: w/2 - 340, Y: h - 90, Width: 680, Height: 76})
 	}
 	type plateVisual struct {
 		enemy   protocol.EnemyState
@@ -78,10 +101,31 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 		focused bool
 	}
 	visuals := map[protocol.EntityID]plateVisual{}
-	specs := make([]enemyPlateSpec, 0, len(snapshot.Enemies))
+	players := map[protocol.EntityID]protocol.PlayerState{}
+	ghosts := map[protocol.EntityID]protocol.PlayerState{}
+	specs := make([]enemyPlateSpec, 0, len(snapshot.Enemies)+len(snapshot.Players)+len(snapshot.Ghosts))
+	for _, player := range snapshot.Players {
+		if player.Dead {
+			continue
+		}
+		point := visibleActorAnchor(r.playerBarPoint(snapshot, player), rl.GetWorldToScreen(worldPosition(player.Position, 0), r.camera), w, h)
+		spec := enemyPlateSpec{id: player.ID, anchor: point, width: 70, below: 8, priority: plateHero}
+		if player.Conditions.Active(protocol.Fear, snapshot.Tick) {
+			// The fear badge is a real warning, not decoration. Keep it with
+			// its hero's health bar and account for its asymmetric footprint.
+			spec.leftExtra, spec.above, spec.below, spec.priority = 25, 6, 14, plateAction
+		}
+		specs = append(specs, spec)
+		players[player.ID] = player
+	}
+	for _, g := range snapshot.Ghosts {
+		point := rl.GetWorldToScreen(worldPosition(g.Position, 2.25), r.camera)
+		specs = append(specs, enemyPlateSpec{id: g.ID, anchor: point, width: 42, below: 5, priority: plateHero})
+		ghosts[g.ID] = g
+	}
 	near := map[protocol.EntityID]rl.Vector2{}
 	for _, enemy := range snapshot.Enemies {
-		if enemy.Dead || enemy.State == protocol.Emerging {
+		if enemy.Dead || enemy.State == protocol.Emerging || enemy.State == protocol.MimicSleeping || !gargoyleHasPlate(enemy) {
 			continue
 		}
 		height := float32(2.1)
@@ -112,9 +156,37 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 		case protocol.SummonAltar:
 			label = ""
 			height = 1.65
+		case protocol.CaveSpider:
+			label = altarText("Cave spider", "Пещерный паук")
+			height = 1.18
+			if enemy.Spider != nil {
+				height += enemy.Spider.Lift
+			}
+			switch enemy.State {
+			case protocol.SpiderCrouch:
+				label = altarText("Pounce!", "Прыжок!")
+			case protocol.SpiderSpit:
+				label = altarText("Silk!", "Паутина!")
+			}
 		case protocol.BoneRat:
 			height = .85
 			label = Text("Bone rat")
+		case protocol.Shieldbearer:
+			label = altarText("Shieldbearer", "Щитоносец")
+			switch enemy.State {
+			case config.GuardBash:
+				label = altarText("Shield bash!", "Удар щитом!")
+			case config.GuardBreak:
+				label = altarText("Guard broken", "Стойка сломана")
+			case config.GuardOpen:
+				label = altarText("Shield down", "Щит опущен")
+			}
+		case protocol.PossessedKnight:
+			height = 2.61
+			label = knightLabel(enemy, swarmTime(snapshot))
+		case protocol.Gargoyle:
+			height = 2.8
+			label = gargLabel(enemy.State)
 		case protocol.Spearman:
 			label = spearHUDLabel(enemy, swarmTime(snapshot))
 		case protocol.Necromancer, protocol.Mimic:
@@ -133,6 +205,14 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 			case "cast_orb":
 				label = altarText("Orb", "Сгусток")
 			}
+		case protocol.BoneGolem:
+			height = 3.36
+			label = altarText("Bone golem", "Костяной голем")
+			if enemy.State == config.GolemSweep {
+				label = altarText("Sweep!", "Размах!")
+			} else if enemy.State == config.GolemSlam {
+				label = altarText("Crush!", "Обвал!")
+			}
 		case protocol.Ghoul:
 			height = 1.86 + ghoulMotionAt(enemy, swarmTime(snapshot)).lift
 			label = altarText("Ghoul", "Гуль")
@@ -143,7 +223,7 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 				label = altarText("Devouring", "Пожирание")
 			}
 		case protocol.Zombie:
-			label = altarText("Zombie · ", "Зомби · ") + enemy.FormerName
+			label = zombiePlateLabel(enemy.FormerName, 116)
 		case protocol.ExplodingSkull:
 			label = Text("Exploding skull")
 		}
@@ -165,9 +245,18 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 		}
 		priority, tint := enemyPlateStyle(enemy)
 		if fixed {
-			priority = 5
+			priority = max(priority, plateObjective)
+		}
+		if activeSpearPlate(enemy, swarmTime(snapshot)) {
+			priority = plateThreat
 		}
 		spec := enemyPlateSpec{id: enemy.ID, anchor: point, width: 56, below: 7, priority: priority, canCompact: priority == 0, fixed: fixed}
+		// Only the confirmed, visible creature at the edge may have a
+		// clamped label when its elevated anchor projects outside. Keep
+		// the old special limits for Lich objectives.
+		if !fixed && !onPlateScreen(point, w, h) && enemy.RoomID == viewed.RoomID {
+			spec.anchor = visibleActorAnchor(point, rl.GetWorldToScreen(worldPosition(enemy.Position, 0), r.camera), w, h)
+		}
 		if label != "" {
 			spec.width = max(spec.width, float32(textWidth(label, 13)+10))
 			spec.above = 18
@@ -201,7 +290,7 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 			visuals[id] = v
 			for i := range specs {
 				if specs[i].id == id {
-					specs[i].priority = max(specs[i].priority, 4)
+					specs[i].priority = max(specs[i].priority, plateFocus)
 					specs[i].canCompact = false
 					if v.label != "" {
 						specs[i].width = max(specs[i].width, float32(textWidth(v.label, 13)+10))
@@ -214,15 +303,35 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 			}
 		}
 	}
-	for _, placement := range placeEnemyPlatesChecked(specs, reserved, w, h, func(spec enemyPlateSpec, point rl.Vector2) bool {
+	placements := r.worldPlates.pack(specs, reserved, w, h, func(spec enemyPlateSpec, point rl.Vector2) bool {
 		return visibleLichObjectBar(snapshot, point, float32(textWidth(visuals[spec.id].label, 13)), w, h)
-	}) {
+	})
+	// Leaders run under every backing plate, so a displaced warning cannot
+	// scratch through another warning's text or obscure a fear icon.
+	for _, placement := range placements {
+		tint := visuals[placement.spec.id].tint
+		if _, ok := players[placement.spec.id]; ok {
+			tint = rgb(0x9debd3)
+		}
+		if _, ok := ghosts[placement.spec.id]; ok {
+			tint = white
+		}
+		drawPlateLeader(placement, tint)
+	}
+	for _, placement := range placements {
 		v := visuals[placement.spec.id]
 		point := placement.point
 		x, y := int32(point.X), int32(point.Y)
-		if point != placement.spec.anchor {
-			rl.DrawLineEx(placement.spec.anchor, rl.Vector2{X: point.X, Y: point.Y + 7}, 1.4, rl.Fade(ink, .85))
-			rl.DrawLineEx(placement.spec.anchor, rl.Vector2{X: point.X, Y: point.Y + 7}, .8, rl.Fade(v.tint, .65))
+		if player, ok := players[placement.spec.id]; ok {
+			if player.Conditions.Active(protocol.Fear, snapshot.Tick) {
+				badgeIcon(protocol.Fear, x-49, y+4, rgb(0xe9a7ff))
+			}
+			r.hud.healthBar(player, x-35, y, 70, 8, rgb(0x41be55))
+			continue
+		}
+		if g, ok := ghosts[placement.spec.id]; ok {
+			bar(x-21, y, 42, 5, g.Resources.HP, g.Resources.MaxHP, white)
+			continue
 		}
 		width := int32(56)
 		if placement.compact {
@@ -252,6 +361,21 @@ func (r *Renderer) drawHealthBars(snapshot protocol.Snapshot) {
 			rl.DrawRectangleLines(x-width/2, y, width, 7, rgb(0x9debd3))
 		}
 	}
+	return r.worldPlates.used
+}
+
+func drawPlateLeader(placement enemyPlatePlacement, tint color.RGBA) {
+	if rl.Vector2Distance(placement.point, placement.spec.anchor) < 1 {
+		return
+	}
+	end := rl.Vector2{X: placement.point.X, Y: placement.point.Y + min(7, placement.spec.below)}
+	rl.DrawLineEx(placement.spec.anchor, end, 1.4, rl.Fade(ink, .85))
+	rl.DrawLineEx(placement.spec.anchor, end, .8, rl.Fade(tint, .75))
+	if placement.spec.priority >= plateAction && rl.Vector2Distance(placement.point, placement.spec.anchor) >= 12 {
+		rl.DrawCircleV(placement.spec.anchor, 2.4, rl.Fade(ink, .92))
+		rl.DrawCircleV(placement.spec.anchor, 1.3, tint)
+	}
+
 }
 func visitedRoomLabel(snapshot protocol.Snapshot, id protocol.RoomID) string {
 	for _, room := range snapshot.Rooms {

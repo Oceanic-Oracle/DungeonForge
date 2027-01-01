@@ -101,8 +101,7 @@ func (i *Interpolator) Sample(localID protocol.EntityID, now time.Time) protocol
 			break
 		}
 	}
-	result.Projectiles = interpolateProjectiles(i.previous.Projectiles, i.latest.Projectiles, alpha, i.previous.Players, i.previous.Enemies)
-	sampleLichBolts(i.previous, i.latest, &result)
+	result.Projectiles = interpolateProjectilesAt(i.previous.Projectiles, i.latest.Projectiles, alpha, i.previous.Players, i.previous.Enemies, &i.latest, result.SwarmTick)
 	sampleShoutAreas(i.previous, &result)
 	anchorBells(&result)
 	return result
@@ -134,8 +133,24 @@ func interpolateEnemies(old, current []protocol.EnemyState, alpha float32, start
 		for _, before := range old {
 			if before.ID == result[index].ID {
 				e := &result[index]
-				if (e.Kind == protocol.Mimic || e.Kind == protocol.Necromancer) && before.Kind == e.Kind && end > start && !before.Dead {
+				if e.Kind == protocol.CaveSpider && before.Kind == e.Kind && before.Spider != nil && e.Spider != nil && end > start && !before.Dead {
+					sampleSpider50B(before, e, alpha, start, end)
+					break
+				}
+				if (e.Kind == protocol.Mimic || e.Kind == protocol.Necromancer || e.Kind == protocol.Gargoyle) && before.Kind == e.Kind && end > start && !before.Dead {
 					sampleDarkCast(before, e, alpha, start, end)
+					break
+				}
+				if e.Kind == protocol.Shieldbearer && before.Kind == e.Kind && end > start && !before.Dead {
+					now := float64(start) + float64(alpha)*float64(end-start)
+					// Do not show a lowered or broken shield before the authoritative
+					// contact tick, or a fresh corpse in the middle of its last windup.
+					if e.PhaseTick >= start && e.PhaseTick <= end && now < float64(e.PhaseTick) && (e.State != before.State || e.Dead) {
+						e.State, e.PhaseTick, e.Dead, e.HP = before.State, before.PhaseTick, before.Dead, before.HP
+					}
+				}
+				if e.Kind == protocol.PossessedKnight && before.Kind == e.Kind && end > start && !before.Dead {
+					sampleKnight(before, e, alpha, start, end)
 					break
 				}
 				if e.Kind == protocol.Spearman && before.Kind == e.Kind && end > start && !before.Dead {
@@ -164,10 +179,16 @@ func interpolateEnemies(old, current []protocol.EnemyState, alpha float32, start
 			}
 		}
 	}
-	// A completed meal removes the corpse from the next server snapshot.
-	// Retain it only while rendering the preceding ticks of that meal.
+	// A completed meal or corpse blast removes the corpse from the next
+	// snapshot. Retain it only during the sampled, still active cast.
 	for _, g := range result {
-		if g.State != "devour" || g.Dead || g.HealTargetID == 0 {
+		meal := g.State == "devour"
+		blast := g.State == protocol.CorpseBlast && g.Kind == protocol.Necromancer &&
+			g.ImpactTick > 0 && float64(start)+float64(alpha)*float64(end-start) < float64(g.ImpactTick) &&
+			slices.ContainsFunc(current, func(e protocol.EnemyState) bool {
+				return e.ID == g.ID && e.State == protocol.CorpseBlast+"_end" && e.PhaseTick == g.ImpactTick
+			})
+		if (!meal && !blast) || g.Dead || g.HealTargetID == 0 {
 			continue
 		}
 		target := func(c protocol.EnemyState) bool { return c.ID == g.HealTargetID }
@@ -185,8 +206,15 @@ func interpolateEnemies(old, current []protocol.EnemyState, alpha float32, start
 func sampleDarkCast(old protocol.EnemyState, e *protocol.EnemyState, a float32, start, end uint64) {
 	now := float64(start) + float64(a)*float64(end-start)
 	t := a
-	if old.State == protocol.MimicLeap && old.ImpactTick >= config.MimicAirTicks {
-		from, to := max(start, old.ImpactTick-config.MimicAirTicks), min(end, old.ImpactTick)
+	air := uint64(0)
+	switch old.State {
+	case protocol.MimicLeap:
+		air = config.MimicAirTicks
+	case protocol.GargoyleLeap:
+		air = config.GargoyleFlightTicks
+	}
+	if air != 0 && old.ImpactTick >= air {
+		from, to := max(start, old.ImpactTick-air), min(end, old.ImpactTick)
 		if to > from {
 			t = float32(max(0, min(1, (now-float64(from))/float64(to-from))))
 		}
@@ -195,6 +223,7 @@ func sampleDarkCast(old protocol.EnemyState, e *protocol.EnemyState, a float32, 
 	e.Velocity = lerp(old.Velocity, e.Velocity, a)
 	if e.State != old.State && now < float64(e.PhaseTick) && !e.Dead {
 		e.State, e.PhaseTick, e.ImpactTick, e.SwarmPoint, e.Aim = old.State, old.PhaseTick, old.ImpactTick, old.SwarmPoint, old.Aim
+		e.HealTargetID = old.HealTargetID
 	} else if e.State == old.State && (e.ImpactTick == 0 || e.State == protocol.LifeDrain || e.State == protocol.MimicReel) {
 		e.Aim = lerp(old.Aim, e.Aim, a)
 	}
@@ -236,11 +265,23 @@ func sampleUndead(before protocol.EnemyState, e *protocol.EnemyState, alpha floa
 }
 
 func interpolateProjectiles(old, current []protocol.ProjectileState, alpha float32, players []protocol.PlayerState, enemies []protocol.EnemyState) []protocol.ProjectileState {
+	return interpolateProjectilesAt(old, current, alpha, players, enemies, nil, 0)
+}
+
+// Match each live ID only in the original interpolation pass. Newly observed
+// timed threats are sampled using the same latest entry, then compacted once.
+func interpolateProjectilesAt(old, current []protocol.ProjectileState, alpha float32, players []protocol.PlayerState, enemies []protocol.EnemyState, latest *protocol.Snapshot, now float64) []protocol.ProjectileState {
 	result := append([]protocol.ProjectileState(nil), current...)
+	w := 0
 	for index := range result {
 		found := false
 		for _, before := range old {
 			if before.ID == result[index].ID {
+				if before.Kind == protocol.SilkWad && result[index].Kind == protocol.FloorWeb {
+					sampleSilkLanding50B(before, &result[index], alpha, latest, now)
+					found = true
+					break
+				}
 				result[index].Position = lerp(before.Position, result[index].Position, alpha)
 				result[index].Height = before.Height + (result[index].Height-before.Height)*alpha
 				result[index].Life = before.Life + (result[index].Life-before.Life)*alpha
@@ -249,6 +290,15 @@ func interpolateProjectiles(old, current []protocol.ProjectileState, alpha float
 			}
 		}
 		if !found {
+			if latest != nil {
+				if q, visible, handled := sampleNewThreat(result[index], *latest, now); handled {
+					if visible {
+						result[w] = q
+						w++
+					}
+					continue
+				}
+			}
 			origin := result[index].SpawnPosition
 			if result[index].Kind == protocol.Net {
 				p := &result[index]
@@ -279,8 +329,10 @@ func interpolateProjectiles(old, current []protocol.ProjectileState, alpha float
 			}
 			result[index].Position = lerp(origin, result[index].Position, alpha)
 		}
+		result[w] = result[index]
+		w++
 	}
-	return result
+	return result[:w]
 }
 func projectileOwnerPosition(id protocol.EntityID, players []protocol.PlayerState, enemies []protocol.EnemyState) (protocol.Vec2, bool) {
 	for _, player := range players {

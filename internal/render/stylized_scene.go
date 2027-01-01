@@ -89,6 +89,7 @@ type StylizedScene struct {
 
 	foreground         foregroundReveal
 	foregroundUniforms foregroundUniforms
+	focusUniform       heroFocusUniform
 	// Optional diagnostic observer of final crypt mesh submissions (nil in play).
 	observeCryptPart func(name string, shadow bool, part int, world, base rl.Matrix)
 }
@@ -119,6 +120,7 @@ func newStylizedScene(d *dungeon.Dungeon, root string, gates *gateSet, disableSh
 	fragment := strings.ReplaceAll(styledFragmentShader, "TORCH_CAPACITY", strconv.Itoa(dungeon.MaxTorches+5))
 	s.shader = rl.LoadShaderFromMemory(styledVertexShader, fragment)
 	s.foregroundUniforms = makeForegroundUniforms(s.shader)
+	s.focusUniform = makeHeroFocusUniform(s.shader)
 	s.mask = newRoomMask(s.shader)
 	if rl.IsShaderValid(s.shader) {
 		s.shader.UpdateLocation(rl.ShaderLocMapNormal, rl.GetShaderLocation(s.shader, "texture1"))

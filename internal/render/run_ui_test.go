@@ -300,7 +300,7 @@ func TestTrainingHallFrames(t *testing.T) {
 	r := New()
 	defer r.Close()
 	r.Run.Mode = "training"
-	if len(trainingRooms) != 24 {
+	if len(trainingRooms) != 29 {
 		t.Fatal(len(trainingRooms))
 	}
 	for i, id := range trainingRooms {
@@ -345,8 +345,7 @@ func TestTrainingHallFrames(t *testing.T) {
 		s.RunID = run
 		for range 2 {
 			for _, size := range [][2]int{{800, 540}, {1280, 720}} {
-				rl.SetWindowSize(size[0], size[1])
-				rl.PollInputEvents()
+				resizeCaptureWindow(t, size[0], size[1])
 				r.UpdateCamera(s, 1, 1)
 				for _, lang := range []string{"ru", "en"} {
 					SetLanguage(lang)

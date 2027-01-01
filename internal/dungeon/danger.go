@@ -33,7 +33,7 @@ func ceilPoints(n, divisor int) int { return (n + divisor - 1) / divisor }
 func groupDanger(spawns []Spawn) (GroupDanger, error) {
 	var g GroupDanger
 	var warriors int
-	var archer, cleric bool
+	var archer, cleric, board bool
 	for _, s := range spawns {
 		base, ok := config.DangerBase(s.Kind)
 		if !ok {
@@ -46,8 +46,11 @@ func groupDanger(spawns []Spawn) (GroupDanger, error) {
 		if s.Trait != "" {
 			g.Trait += config.DangerTrait
 		}
+		if s.Kind == protocol.Shieldbearer {
+			board = true
+		}
 		switch s.Kind {
-		case protocol.SkeletonWarrior:
+		case protocol.SkeletonWarrior, protocol.Shieldbearer:
 			warriors++
 		case protocol.SkeletonArcher:
 			archer = true
@@ -57,6 +60,11 @@ func groupDanger(spawns []Spawn) (GroupDanger, error) {
 	}
 	if warriors > 0 && archer {
 		g.Pair = config.DangerPair
+		// Shooting past a physical board is substantially stronger than an
+		// ordinary frontliner. Pay for that protection instead of adding bodies.
+		if board {
+			g.Pair += config.DangerBoardCover
+		}
 		if warriors == 2 && len(spawns) == 3 {
 			g.Pair++
 		}

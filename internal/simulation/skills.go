@@ -40,6 +40,13 @@ func (w *World) sanctuaryAt(p *Player) *zone {
 }
 func (w *World) sanctified(p *Player) bool { return w.sanctuaryAt(p) != nil }
 func (e *Enemy) interrupt(tick uint64) {
+	if e.gargoyleSleeping {
+		return
+	}
+	if e.Kind == protocol.PossessedKnight {
+		e.PhaseTick = tick
+		clear(e.knightHits)
+	}
 	if e.ImpactTick != 0 {
 		e.ImpactTick = 0
 		e.PhaseTick = tick

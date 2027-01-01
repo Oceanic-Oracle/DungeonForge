@@ -85,10 +85,22 @@ func (a *actionSounds) observe(s p.Snapshot, emit func(actionCue)) {
 			switch e.State {
 			case p.LifeDrain, p.RaiseDead:
 				emit(actionCue{threadPulseCue, e.Position, .39})
+			case config.KnightRiposte:
+				emit(actionCue{scrapeCue, e.Position, .34})
+			case config.GuardBash:
+				emit(actionCue{scrapeCue, e.Position, .35})
+			case config.GuardBreak:
+				emit(actionCue{stoneImpactCue, e.Position, .39})
 			case p.SickleCast:
 				emit(actionCue{scrapeCue, e.Position, .42})
 			case p.SickleCast + "_end":
 				emit(actionCue{"swing", e.Position, .51})
+			case p.SpiderLand:
+				emit(actionCue{crushCue, e.Position, .36})
+			case p.SpiderClimb:
+				emit(actionCue{scrapeCue, e.Position, .25})
+			case p.SpiderSpit:
+				emit(actionCue{threadPulseCue, e.Position, .24})
 			case p.MimicLeap:
 				emit(actionCue{hostileCue, e.Position, .4})
 			case p.CorpseBlast:
@@ -109,7 +121,7 @@ func (a *actionSounds) observe(s p.Snapshot, emit func(actionCue)) {
 		emit(actionCue{scrapeCue, s.Lure.Position, .115})
 	}
 	for _, shot := range s.Projectiles {
-		if !shot.Hostile {
+		if !shot.Hostile || shot.Kind == p.FloorWeb {
 			continue
 		}
 		fresh := true
@@ -249,6 +261,14 @@ func weaponImpact(e p.EnemyState) uint64 {
 			return e.PhaseTick + uint64(math.Ceil(.85*.6*p.TickRate))
 		case "lunge":
 			return e.PhaseTick + uint64(math.Ceil(float64(config.LungeImpact*p.TickRate)))
+		}
+	case p.PossessedKnight:
+		if wind, active, _ := config.KnightTiming(e.State); active > 0 {
+			return e.PhaseTick + uint64(wind+1)
+		}
+	case p.Shieldbearer:
+		if e.State == config.GuardBash {
+			return e.PhaseTick + config.GuardWindTicks + config.GuardDriveTicks - 1
 		}
 	case p.Spearman:
 		if wind, active := config.SpearTiming(e.State); active > 0 {

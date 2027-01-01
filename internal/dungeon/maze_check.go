@@ -107,7 +107,7 @@ func CheckMaze(l Layout) (MazeStats, error) {
 					return s, fmt.Errorf("invalid maze modifier %s", r.ID)
 				}
 				switch spawn.Kind {
-				case W, rat, skull:
+				case W, rat, skull, protocol.Shieldbearer, protocol.CaveSpider, protocol.PossessedKnight, protocol.Gargoyle, protocol.BoneGolem:
 				case A:
 					a++
 				case C:
@@ -124,11 +124,16 @@ func CheckMaze(l Layout) (MazeStats, error) {
 					return s, fmt.Errorf("invalid maze group %s", r.ID)
 				}
 			}
-			soloScout := len(r.Spawns) == 1 && (spears == 1 || a == 1 || r.Spawns[0].Kind == W)
+			soloScout := len(r.Spawns) == 1 && (spears == 1 || a == 1 || r.Spawns[0].Kind == W || campaignRole(r.Spawns[0].Kind))
 			pair := len(r.Spawns) == 2 && spears == 2
 			if err != nil || danger.Score == 0 || len(r.Spawns) > len(slots) || (len(r.Spawns) < 2 && !soloScout) ||
 				c > 1 || a > 2 || ghouls > 2 || necromancers > 1 || (spears+spirits > 1 && !pair) {
 				return s, fmt.Errorf("invalid maze group %s", r.ID)
+			}
+		}
+		for sz := 1; sz <= protocol.MaxParty; sz++ {
+			if !validRoleGroup(r, sz) {
+				return s, fmt.Errorf("unsafe specialist formation %s/%d", r.ID, sz)
 			}
 		}
 		if err := checkArena(d, r); err != nil {

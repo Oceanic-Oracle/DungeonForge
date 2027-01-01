@@ -84,6 +84,16 @@ type Player struct {
 }
 
 type Enemy struct {
+	golemBreaks                      uint8
+	golemMantleTick, golemBreastTick uint64
+	golemHurt                        map[*Player]bool
+	golemShard                       bool
+
+	guardOpenUntil uint64 // an interrupt cannot shorten a frontal counter window
+	guardWasBroken bool
+	guardWear      float32 // resets only after an open stance
+	spider         *caveSpider
+	gargoyleFight
 	boneShield                float32
 	shieldUsed                bool
 	raisedBy                  protocol.EntityID
@@ -91,6 +101,8 @@ type Enemy struct {
 	captive                   *Player
 	former                    *Player // Stable identity across disconnect and reconnect.
 	consumed                  bool
+	knightHits                map[*Player]bool
+	knightNextGuard           uint64
 	spearHit                  map[*Player]bool
 	spearLast                 string
 	spearTarget               *Player
@@ -151,6 +163,7 @@ type Enemy struct {
 }
 
 type Projectile struct {
+	silkRoom                                 protocol.RoomID
 	sickle                                   *sickleFlight
 	summoner                                 *Player
 	lichVolley                               uint64 // Lich fan cast tick, one contact per hero per fan
@@ -183,6 +196,7 @@ type Trap struct {
 }
 
 type World struct {
+	hasSpiderSilk       bool // Old encounters never scan shots for contact surfaces.
 	portalReady         [4]uint64
 	runStart            float32
 	totals              protocol.RunStats
@@ -364,7 +378,7 @@ func (w *World) AddPlayer(id protocol.EntityID, name string, classID protocol.Cl
 					delete(enemy.Threat, oldID)
 				}
 			}
-			if enemy.TargetID == oldID && (enemy.Kind == protocol.BoneRat || enemy.Kind == protocol.ExplodingSkull || enemy.Kind == protocol.Ghoul || enemy.Kind == protocol.Zombie || enemy.Kind == protocol.Spearman || enemy.Kind == protocol.Spirit || enemy.Kind == protocol.Mimic || enemy.Kind == protocol.Necromancer) {
+			if enemy.TargetID == oldID && (enemy.Kind == protocol.Gargoyle || enemy.Kind == protocol.CaveSpider || enemy.Kind == protocol.BoneRat || enemy.Kind == protocol.ExplodingSkull || enemy.Kind == protocol.Ghoul || enemy.Kind == protocol.Zombie || enemy.Kind == protocol.Spearman || enemy.Kind == protocol.PossessedKnight || enemy.Kind == protocol.Shieldbearer || enemy.Kind == protocol.Spirit || enemy.Kind == protocol.Mimic || enemy.Kind == protocol.Necromancer) {
 				enemy.TargetID = id
 			}
 			if enemy.Burner == oldID {
@@ -522,6 +536,7 @@ func (w *World) Step(dt float32) {
 	// A lethal shot on the impact tick still cancels a pending bite or blast.
 	w.resolveSwarmAttacks()
 	w.resolveUndead()
+	w.resolveGolems()
 	w.resolveDarkCasts()
 	w.resolveSpears(spearMotionStart)
 	w.resolveSpirits()
@@ -623,6 +638,9 @@ func (w *World) updatePlayers(dt float32) {
 		}
 		if p.HasteUntil > w.Time {
 			speed *= 1.3
+		}
+		if w.inSpiderWeb(p) {
+			speed *= config.SpiderWebSpeed
 		}
 		if p.SlowUntil > w.Time {
 			speed *= .45
@@ -816,6 +834,9 @@ func (w *World) spawnEnemy(room *dungeon.Room, spawn dungeon.Spawn) *Enemy {
 		Damage: definition.Damage, Radius: definition.Radius, Elite: spawn.Elite, Threat: make(map[protocol.EntityID]float32), State: string(ai.SelectTarget)}
 	if spawn.Elite {
 		e.Damage *= 1.35
+	}
+	if e.Kind == protocol.Gargoyle {
+		w.initGargoyle(e, room)
 	}
 	if spawn.Kind == protocol.Spirit {
 		e.DodgeCooldown = 3
@@ -1044,6 +1065,17 @@ func (w *World) Snapshot() protocol.Snapshot {
 			}
 		}
 		state := protocol.EnemyState{Trait: trait, CommandedBy: commander, ImpactTick: e.ImpactTick, PhaseTick: e.PhaseTick, SwarmPoint: e.SwarmPoint, RootUntil: e.RootUntil, BurnUntil: e.BurnUntil, TauntUntil: e.TauntUntil, LungeLeft: left, ID: e.ID, RoomID: e.RoomID, Kind: e.Kind, Position: e.Position, Velocity: e.Velocity, Aim: e.Aim, HP: e.HP, MaxHP: e.MaxHP, State: e.State, TargetID: e.TargetID, HealTargetID: e.HealTargetID, Dead: e.Dead, SlowUntil: e.SlowUntil}
+		if e.Kind == protocol.CaveSpider {
+			state.Spider = e.spiderPose()
+		}
+		if e.Kind == protocol.PossessedKnight && !e.Dead && e.State != config.KnightAdvance && e.StrikeDirection.Length() > .001 {
+			state.Aim = e.Position.Add(e.StrikeDirection)
+		}
+		if e.gargoyleSleeping {
+			state.State = protocol.GargoyleStone
+			state.TargetID = 0
+		}
+		state.GolemBreaks, state.GolemMantleTick, state.GolemBreastTick = e.golemBreaks, e.golemMantleTick, e.golemBreastTick
 		state.BoneShield, state.RaisedBy = e.boneShield, e.raisedBy
 		if h := e.former; h != nil {
 			state.FormerID, state.FormerName, state.FormerClass = h.ID, h.Name, h.Class
@@ -1066,7 +1098,7 @@ func (w *World) Snapshot() protocol.Snapshot {
 	for _, room := range w.Dungeon.AllRooms() {
 		left := 0
 		for _, e := range w.Enemies {
-			if e.RoomID == room.ID && !e.Dead {
+			if e.RoomID == room.ID && !e.Dead && !e.gargoyleSleeping {
 				left++
 			}
 		}
@@ -1249,8 +1281,24 @@ func (w *World) skillDamage(e *Enemy, damage float32, source protocol.EntityID, 
 	w.dealHit(e, damage, source, skill, w.contributor(source))
 }
 func (w *World) dealHit(e *Enemy, damage float32, source protocol.EntityID, skill protocol.SkillID, credit *Player) {
+	w.dealDirectionalHit(e, damage, source, skill, credit, protocol.Vec2{}, false)
+}
+
+// A zero direction denotes an area, ongoing effect or undirected damage. Do not
+// derive its angle from the caster: a blast remains a blast even in front.
+func (w *World) dealDirectionalHit(e *Enemy, damage float32, source protocol.EntityID, skill protocol.SkillID, credit *Player, from protocol.Vec2, intercepted bool) {
 	if !e.targetable() {
 		return
+	}
+	if e.gargoyleSleeping && damage > 0 {
+		at := e.Aim
+		if attacker := w.Players[source]; attacker != nil {
+			at = attacker.Position
+		}
+		w.wakeGargoyle(e, at, true)
+	} else if e.Kind == protocol.Gargoyle && e.State == protocol.GargoyleWake && e.PhaseTick == w.Tick && damage > 0 {
+		e.ImpactTick = e.PhaseTick + config.GargoyleWakeTicks + config.GargoyleFirstHitTicks
+		e.gargoyleGrace = e.ImpactTick
 	}
 	if e.Kind == protocol.Lich && w.lich != nil && w.lich.boss == e && w.lichShield() {
 		return
@@ -1261,11 +1309,16 @@ func (w *World) dealHit(e *Enemy, damage float32, source protocol.EntityID, skil
 	if e.Kind == protocol.Morgrave && w.king != nil && w.king.Action == protocol.Exposed && w.Tick < w.king.End {
 		damage *= config.KingMultiplier
 	}
+	guarded := w.absorbGuard(e, damage, from, intercepted)
+	damage -= guarded
 	absorbed := min(e.boneShield, max(0, damage))
 	e.boneShield -= absorbed
 	damage -= absorbed
 	before := e.HP
 	e.HP = max32(0, e.HP-damage)
+	if e.Kind == protocol.BoneGolem && before > e.HP {
+		w.splitGolem(e)
+	}
 	if e.Kind == protocol.Mimic && e.captive != nil && (e.HP == 0 || e.healStartHP-e.HP >= config.MimicReleaseDamage) {
 		w.releaseCaptive(e)
 		e.interrupt(w.Tick)
@@ -1283,11 +1336,11 @@ func (w *World) dealHit(e *Enemy, damage float32, source protocol.EntityID, skil
 		e.interrupt(w.Tick)
 	}
 	credit.creditHit(e, skill, before-e.HP)
-	w.recordHit(e.ID, e.Position, before-e.HP, absorbed, protocol.Vec2{})
+	w.recordHit(e.ID, e.Position, before-e.HP, absorbed+guarded, protocol.Vec2{})
 	if e.Threat == nil {
 		e.Threat = make(map[protocol.EntityID]float32)
 	}
-	e.Threat[source] += damage
+	e.Threat[source] += damage + guarded
 	if p := w.Players[source]; p != nil {
 		p.LastTarget = e.ID
 	}

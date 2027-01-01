@@ -44,7 +44,7 @@ func TestAvatarDashCopies(t *testing.T) {
 		t.Fatalf("copies wrote sockets or emitted %d flames", len(r.flames.items))
 	}
 	r.stylized.DrawPlayer(h, s.Tick)
-	r.effects.aura.draw(h, frameTime(s), false, &r.flames)
+	r.effects.aura.draw(h, frameTime(s), false, &r.flames, 1)
 	if !r.effects.aura.ready || len(r.flames.items) != 9 || r.flames.items[0].palette != bladeFire {
 		t.Fatalf("one sword and eight armor sockets expected, got %d", len(r.flames.items))
 	}

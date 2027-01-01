@@ -46,7 +46,7 @@ func contactSound(s p.Snapshot, hit p.HitEffect) meleeSound {
 		switch e.Kind {
 		case p.SkeletonWarrior, p.Morgrave:
 			return metalSound
-		case p.BoneRat:
+		case p.CaveSpider, p.BoneRat:
 			return fleshSound
 		}
 		break

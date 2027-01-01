@@ -16,7 +16,25 @@ func (e *Enemy) targetable() bool {
 // Even in the veil, slide along scenery and stay inside the arena.
 // This also applies to knockback and crowd separation at open doors.
 func (w *World) moveEnemy(e *Enemy, delta p.Vec2) p.Vec2 {
+	if e.spiderFixed() {
+		return e.Position
+	}
 	next := w.Dungeon.Move(e.Position, delta, e.Radius)
+	if e.Kind == p.CaveSpider {
+		r := w.Dungeon.Room(e.RoomID)
+		if r == nil || !r.Bounds.Contains(next) {
+			return e.Position
+		}
+	}
+	if e.gargoyleSleeping {
+		return e.Position
+	}
+	if e.Kind == p.Gargoyle {
+		r := w.Dungeon.Room(e.RoomID)
+		if r == nil || !w.gargoyleSite(r, next, e.Radius) {
+			return e.Position
+		}
+	}
 	if e.Kind == p.Spirit {
 		r := w.Dungeon.Room(e.RoomID)
 		// A lethal knockback must not displace the cold wave's origin.

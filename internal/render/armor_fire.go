@@ -76,7 +76,7 @@ func hadTeleport(s p.Snapshot, id p.EntityID) bool {
 	return false
 }
 
-func (a *armorFire) draw(h p.PlayerState, t float32, voxel bool, b *flameBatch) {
+func (a *armorFire) draw(h p.PlayerState, t float32, voxel bool, b *flameBatch, opacity float32) {
 	power := armorHeat(h, t)
 	if !a.ready || a.owner != h.ID || power <= 0 {
 		return
@@ -97,6 +97,6 @@ func (a *armorFire) draw(h p.PlayerState, t float32, voxel bool, b *flameBatch) 
 		}
 		height *= power * (1 + .11*float32(math.Sin(phase)) + .08*float32(math.Cos(phase*1.67)))
 		drift := worldPosition(a.wind.Mul(-.036*height), 0)
-		b.add(flame{root, drift, width, height, float32(i) * 3.79, power, ember})
+		b.add(flame{root, drift, width, height, float32(i) * 3.79, power * opacity, ember})
 	}
 }

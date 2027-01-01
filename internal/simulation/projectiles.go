@@ -5,6 +5,7 @@ import (
 	"dungeonforge/internal/config"
 	"dungeonforge/internal/protocol"
 	"math"
+	"slices"
 )
 
 func (w *World) spawnProjectile(kind protocol.ProjectileKind, owner protocol.EntityID, hostile bool, position, direction protocol.Vec2, speed, damage, radius, life float32) *Projectile {
@@ -15,6 +16,15 @@ func (w *World) spawnProjectile(kind protocol.ProjectileKind, owner protocol.Ent
 	// A close target can be between the hero and the bow or staff muzzle.
 	if player := w.Players[owner]; !hostile && player != nil {
 		for _, e := range w.Enemies {
+			// A bow can protrude through the physical board at point blank.
+			// Start at the hero so the normal nearest-contact solver resolves
+			// the intervening board/body/wall, not an instant through-shot.
+			if kind == protocol.Arrow && e.Kind == protocol.Shieldbearer {
+				if _, crosses := shieldCrossing(e, player.Position, position); crosses {
+					position = player.Position
+					break
+				}
+			}
 			if e.Dead || (e.Kind != protocol.BoneRat && e.Kind != protocol.ExplodingSkull && e.Kind != protocol.LichPrison && e.Kind != protocol.LichAnchor) {
 				continue
 			}
@@ -87,35 +97,39 @@ func (w *World) updateProjectiles(dt float32, movement ...map[*Player]protocol.V
 	if len(movement) > 0 {
 		before = movement[0]
 	}
-	for id, p := range w.Projectiles {
+	advance := func(id protocol.EntityID, p *Projectile) {
+		if p.Kind == protocol.SilkWad || p.Kind == protocol.FloorWeb {
+			w.advanceSilk(p, dt)
+			return
+		}
 		if p.Kind == protocol.LichBolt && (w.lich == nil || w.lich.boss.Dead || p.OwnerID != w.lich.ID) {
 			delete(w.Projectiles, id)
-			continue
+			return
 		}
 		if p.Kind == protocol.Net {
 			if p.NetFlight <= 0 {
 				delete(w.Projectiles, id)
-				continue
+				return
 			}
 			w.advanceNet(p, dt)
-			continue
+			return
 		}
 		p.Life -= dt
 		if p.Life <= 0 {
 			delete(w.Projectiles, id)
-			continue
+			return
 		}
 		if p.Kind == protocol.SoulSickle {
 			if w.sickleStep(p, dt, before) {
 				delete(w.Projectiles, id)
 			}
-			continue
+			return
 		}
 		if p.Kind == protocol.LichBolt {
 			if w.lichBoltStep(p, dt, before) {
 				delete(w.Projectiles, id)
 			}
-			continue
+			return
 		}
 		w.guideSpiritOrb(p)
 		next := p.Position.Add(p.Velocity.Mul(dt))
@@ -123,7 +137,7 @@ func (w *World) updateProjectiles(dt float32, movement ...map[*Player]protocol.V
 		if blocked {
 			if p.Hostile {
 				delete(w.Projectiles, id)
-				continue
+				return
 			}
 			next = w.clipSegment(p.Position, next)
 		}
@@ -166,16 +180,21 @@ func (w *World) updateProjectiles(dt float32, movement ...map[*Player]protocol.V
 				if contact.moving {
 					enemy.Position = contact.position
 				}
+				from := p.Velocity.Mul(-1)
+				if w.knightParry(enemy, from, damage) {
+					hit = true
+					break
+				}
 				firstHitEffect := len(w.HitEffects)
 				switch {
 				case p.summoner != nil:
-					w.dealHit(enemy, damage, p.OwnerID, protocol.Hunters, p.summoner)
+					w.dealDirectionalHit(enemy, damage, p.OwnerID, protocol.Hunters, p.summoner, from, contact.shield)
 				case p.Kind == protocol.PowerArrow:
-					w.skillDamage(enemy, damage, p.OwnerID, protocol.PowerShot)
+					w.dealDirectionalHit(enemy, damage, p.OwnerID, protocol.PowerShot, w.contributor(p.OwnerID), from, false)
 				case p.Kind == protocol.FireBolt:
-					w.skillDamage(enemy, damage, p.OwnerID, protocol.HolyFire)
+					w.dealDirectionalHit(enemy, damage, p.OwnerID, protocol.HolyFire, w.contributor(p.OwnerID), from, false)
 				default:
-					w.damageEnemy(enemy, damage, p.OwnerID)
+					w.dealDirectionalHit(enemy, damage, p.OwnerID, protocol.BasicAttack, w.contributor(p.OwnerID), from, contact.shield)
 				}
 				if contact.moving {
 					for i := firstHitEffect; i < len(w.HitEffects); i++ {
@@ -198,6 +217,13 @@ func (w *World) updateProjectiles(dt float32, movement ...map[*Player]protocol.V
 						enemy.Position = origin
 					}
 				}
+				if contact.shield {
+					if len(w.HitEffects) > firstHitEffect {
+						w.HitEffects[firstHitEffect].Position = contact.position
+					}
+					hit = true
+					break
+				} // the board stopped this arrow, even if it could pierce flesh
 				if p.BasicBolt {
 					w.boltHit(w.Players[p.OwnerID], enemy)
 				}
@@ -243,9 +269,32 @@ func (w *World) updateProjectiles(dt float32, movement ...map[*Player]protocol.V
 		}
 		if hit || blocked {
 			delete(w.Projectiles, id)
-			continue
+			return
 		}
 		p.Position = next
+	}
+	// Only guard encounters need stable simultaneous depletion; the normal
+	// traversal is unchanged and does not allocate/sort projectile IDs.
+	if len(w.Projectiles) > 1 {
+		for _, e := range w.Enemies {
+			if (e.Kind != protocol.Shieldbearer || e.Dead || e.State != config.GuardRaised) && !e.knightWindow(w.Tick) {
+				continue
+			}
+			ids := make([]protocol.EntityID, 0, len(w.Projectiles))
+			for id := range w.Projectiles {
+				ids = append(ids, id)
+			}
+			slices.Sort(ids)
+			for _, id := range ids {
+				if shot := w.Projectiles[id]; shot != nil {
+					advance(id, shot)
+				}
+			}
+			return
+		}
+	}
+	for id, p := range w.Projectiles {
+		advance(id, p)
 	}
 }
 
@@ -282,6 +331,7 @@ func (w *World) clipSegment(start, end protocol.Vec2) protocol.Vec2 {
 // Moving-target hit metadata is only needed for Morgrave. Ordinary
 // enemies keep their established static-circle test and hit order.
 type projectileContact struct {
+	shield   bool
 	moving   bool
 	position protocol.Vec2
 	lead     float32
@@ -332,6 +382,12 @@ func (w *World) firstContactAt(p *Projectile, end protocol.Vec2, dt float32) (*E
 	for _, e := range w.Enemies {
 		if !e.targetable() || e == p.FirstHit {
 			continue
+		}
+		if p.Kind == protocol.Arrow && e.Kind == protocol.Shieldbearer {
+			if entry, ok := shieldCrossing(e, p.Position, end); ok && (entry < best || entry == best && (first == nil || e.ID < first.ID)) &&
+				w.Dungeon.LineClear(p.Position.Add(dir.Mul(entry)), e.Position) {
+				first, best, contact = e, entry, projectileContact{shield: true, position: p.Position.Add(dir.Mul(entry))}
+			}
 		}
 		r := p.Radius + e.Radius
 		if w.king != nil && e == w.king.boss {

@@ -4,6 +4,7 @@ import "dungeonforge/internal/protocol"
 
 const (
 	DangerPair         = 2
+	DangerBoardCover   = 5
 	DangerSupport      = 2
 	DangerEliteDivisor = 2
 	DangerTrait        = 3
@@ -18,11 +19,15 @@ func DangerBase(kind protocol.EnemyKind) (int, bool) {
 		return DangerHigh, true
 	case protocol.Lich:
 		return DangerHigh * 2, true
-	case protocol.SkeletonWarrior:
+	case protocol.BoneGolem:
+		return 20, true // body and two full-health warriors
+	case protocol.PossessedKnight:
+		return 7, true
+	case protocol.Shieldbearer, protocol.SkeletonWarrior:
 		return 4, true
 	case protocol.SkeletonArcher:
 		return 5, true
-	case protocol.Ghoul, protocol.Spirit, protocol.Spearman:
+	case protocol.Ghoul, protocol.Spirit, protocol.Spearman, protocol.Gargoyle, protocol.CaveSpider:
 		return 5, true
 	case protocol.SkeletonCleric:
 		return 4, true

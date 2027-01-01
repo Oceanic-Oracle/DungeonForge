@@ -55,10 +55,15 @@ func impactAt(s protocol.Snapshot, hit protocol.HitEffect) swordImpact {
 			continue
 		}
 		switch e.Kind {
-		case protocol.SkeletonWarrior, protocol.Spearman:
+		case protocol.SkeletonWarrior, protocol.Spearman, protocol.Shieldbearer, protocol.PossessedKnight:
 			metal, height, radius = true, 1.29, .33
 		case protocol.Morgrave:
 			metal, height, radius = true, 1.55, .52
+		case protocol.CaveSpider:
+			height, radius = .49, .27
+			if e.Spider != nil {
+				height += e.Spider.Lift
+			}
 		case protocol.ExplodingSkull:
 			height = .85
 		}
@@ -151,7 +156,19 @@ func (r *Renderer) drawHitEffects3D(snapshot protocol.Snapshot) {
 	}
 }
 func angle32(value float64) float32 { return float32(value) }
-func (r *Renderer) drawDamageNumbers(snapshot protocol.Snapshot, localID protocol.EntityID) {
+func (r *Renderer) drawDamageNumbers(snapshot protocol.Snapshot, localID protocol.EntityID, reserved []rl.Rectangle) {
+	type numberVisual struct {
+		text             string
+		size             int32
+		tint             color.RGBA
+		player, absorbed bool
+	}
+	if len(snapshot.Hits) == 0 {
+		r.numberPlates.reset()
+		return
+	}
+	visuals := make(map[protocol.EntityID]numberVisual, len(snapshot.Hits))
+	specs := make([]enemyPlateSpec, 0, len(snapshot.Hits))
 	for _, hit := range snapshot.Hits {
 		age := combatHitAge(snapshot, hit)
 		if age < 0 || age > .6 {
@@ -209,13 +226,33 @@ func (r *Renderer) drawDamageNumbers(snapshot protocol.Snapshot, localID protoco
 		if player && amount > 0 && amount < .5 {
 			text = fmt.Sprintf("%s%.1g", sign, amount)
 		}
-		x := int32(point.X) - rl.MeasureText(text, size)/2
-		if absorbed {
-			drawAbsorbShield(float32(x)-12, point.Y+10, tint)
-		}
+		priority := plateOrdinary
 		if player {
-			rl.DrawText(text, x+1, int32(point.Y)+2, size, rl.Fade(rl.Black, float32(tint.A)/255))
+			priority = plateFocus
 		}
-		rl.DrawText(text, x, int32(point.Y), size, tint)
+		if hit.TargetID == localID {
+			priority = plateHero
+		}
+		spec := enemyPlateSpec{id: hit.ID, anchor: point, width: float32(rl.MeasureText(text, size)) + 2, below: float32(size + 2), priority: priority}
+		if absorbed {
+			spec.leftExtra = 20
+		}
+		specs = append(specs, spec)
+		visuals[hit.ID] = numberVisual{text: text, size: size, tint: tint, player: player, absorbed: absorbed}
+	}
+	// All numbers receive actual text extents, including a blocked hit's
+	// icon and player shadow. They yield to action and health plates; no
+	// arithmetic or source changes to the confirmed hit packets.
+	for _, placement := range r.numberPlates.pack(specs, reserved, float32(rl.GetScreenWidth()), float32(rl.GetScreenHeight()), nil) {
+		v := visuals[placement.spec.id]
+		point := placement.point
+		x := int32(point.X) - rl.MeasureText(v.text, v.size)/2
+		if v.absorbed {
+			drawAbsorbShield(float32(x)-12, point.Y+10, v.tint)
+		}
+		if v.player {
+			rl.DrawText(v.text, x+1, int32(point.Y)+2, v.size, rl.Fade(rl.Black, float32(v.tint.A)/255))
+		}
+		rl.DrawText(v.text, x, int32(point.Y), v.size, v.tint)
 	}
 }

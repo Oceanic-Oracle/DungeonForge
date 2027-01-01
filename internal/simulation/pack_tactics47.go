@@ -9,7 +9,7 @@ import (
 // formation. Ranged support counts as pressure but never needs to rush in.
 func fieldFighter(kind p.EnemyKind) bool {
 	switch kind {
-	case p.SkeletonWarrior, p.Spearman, p.Zombie, p.Ghoul, p.SkeletonArcher, p.SkeletonCleric:
+	case p.SkeletonWarrior, p.Spearman, p.Shieldbearer, p.Zombie, p.Ghoul, p.SkeletonArcher, p.SkeletonCleric:
 		return true
 	}
 	return false

@@ -81,7 +81,7 @@ func (c *Enemy) edibleBy(e *Enemy) bool {
 		return false
 	}
 	switch c.Kind {
-	case p.BoneRat, p.Ghoul, p.Spearman, p.SkeletonWarrior, p.SkeletonArcher, p.SkeletonCleric:
+	case p.BoneRat, p.Ghoul, p.Spearman, p.Shieldbearer, p.SkeletonWarrior, p.SkeletonArcher, p.SkeletonCleric:
 		return true
 	}
 	return false

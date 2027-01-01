@@ -20,8 +20,7 @@ func TestLichBoltAppearsAtRealContact(t *testing.T) {
 	}{{40.5, 2, 0}, {41, 3, 1}, {41.5, 3, 1.5}, {42, 3, 2}} {
 		out := next
 		out.SwarmTick = tc.tick
-		out.Projectiles = interpolateProjectiles(old.Projectiles, next.Projectiles, float32((tc.tick-40)/2), nil, nil)
-		sampleLichBolts(old, next, &out)
+		out.Projectiles = interpolateProjectilesAt(old.Projectiles, next.Projectiles, float32((tc.tick-40)/2), nil, nil, &next, tc.tick)
 		if len(out.Projectiles) != tc.n {
 			t.Fatalf("tick %g: %+v", tc.tick, out.Projectiles)
 		}
@@ -49,8 +48,7 @@ func TestLichBoltMissingRecoveryUsesActualFlightDistance(t *testing.T) {
 	}{{49.5, false, 0}, {50, true, 4}, {55, true, 6.5}, {70, true, 14}} {
 		out := next
 		out.SwarmTick = tc.tick
-		out.Projectiles = interpolateProjectiles(nil, next.Projectiles, float32((tc.tick-30)/40), nil, nil)
-		sampleLichBolts(old, next, &out)
+		out.Projectiles = interpolateProjectilesAt(old.Projectiles, next.Projectiles, float32((tc.tick-30)/40), nil, nil, &next, tc.tick)
 		if (len(out.Projectiles) > 0) != tc.visible {
 			t.Fatalf("tick %g: %+v", tc.tick, out.Projectiles)
 		}

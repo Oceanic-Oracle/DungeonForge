@@ -128,7 +128,7 @@ func (d *Dungeon) validateWaves(r *Room) error {
 					return fmt.Errorf("invalid party roster %s/%d", r.ID, i)
 				}
 			}
-			if !validMazeWavePack(w.Kinds) {
+			if !validMazeWavePack(w.Kinds) || i < 2 && slices.ContainsFunc(w.Kinds, campaignRole) {
 				return fmt.Errorf("invalid maze wave %s/%d", r.ID, i)
 			}
 		} else {

@@ -1,6 +1,7 @@
 package render
 
 import (
+	"dungeonforge/internal/dungeon"
 	p "dungeonforge/internal/protocol"
 	rl "github.com/gen2brain/raylib-go/raylib"
 	"image/color"
@@ -76,6 +77,8 @@ type skillLightBatch struct {
 	quads          []skillLightQuad
 	mat            rl.Material
 	right, up, eye point3
+	nearBodies     [3]p.Vec2
+	bodyCount      int
 }
 
 func (b *skillLightBatch) init() {
@@ -85,10 +88,41 @@ func (b *skillLightBatch) init() {
 
 func (b *skillLightBatch) begin(camera rl.Camera3D) {
 	b.quads = b.quads[:0]
+	b.bodyCount = 0
 	b.eye = rl.Vector3Normalize(rl.Vector3Subtract(camera.Position, camera.Target))
 	b.right = rl.Vector3Normalize(rl.Vector3CrossProduct(camera.Up, b.eye))
 	b.up = rl.Vector3CrossProduct(b.eye, b.right)
 }
+
+// Soften local decorative particles around living party members, regardless
+// of hidden enemy presence. The existing seal/ripple, shield, beams and
+// impact star silhouettes are not altered. Bounded by the three hero slots.
+func (b *skillLightBatch) combatants(s p.Snapshot, d *dungeon.Dungeon) {
+	b.bodyCount = 0
+	for _, h := range s.Players {
+		if h.Dead || (d != nil && !d.Lit(h.Position)) || b.bodyCount == len(b.nearBodies) {
+			continue
+		}
+		b.nearBodies[b.bodyCount] = h.Position
+		b.bodyCount++
+	}
+}
+
+func (b *skillLightBatch) decorativeOpacity(at point3) float32 {
+	if at.Y < .22 || at.Y > 2.45 {
+		return 1
+	}
+	scale := float32(1)
+	for _, h := range b.nearBodies[:b.bodyCount] {
+		delta := p.Vec2{X: at.X, Y: at.Z}.Sub(h)
+		d2 := delta.Dot(delta)
+		if d2 < 2.25 {
+			scale = min(scale, .54+.46*d2/2.25)
+		}
+	}
+	return scale
+}
+
 func (b *skillLightBatch) close() {
 	if b.mat.Maps != nil {
 		rl.UnloadMaterial(b.mat)
@@ -129,6 +163,10 @@ func (b *skillLightBatch) draw(stream *flameBatch) {
 func (b *skillLightBatch) quad(mask int, a, c, d, e point3, hex uint32, alpha float32) {
 	if alpha <= .004 {
 		return
+	}
+	if mask == lightBloom || mask == lightSpark {
+		center := rvScale(rvAdd(rvAdd(a, c), rvAdd(d, e)), .25)
+		alpha *= b.decorativeOpacity(center)
 	}
 	b.quads = append(b.quads, skillLightQuad{[4]point3{a, c, d, e}, mask, rvPaint(hex, alpha)})
 }

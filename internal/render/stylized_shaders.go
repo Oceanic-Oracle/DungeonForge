@@ -24,7 +24,7 @@ void main() {
 
 const styledFragmentShader = `#version 330
 in vec3 fragWorldPosition;
-` + roomDarknessGLSL + masonryGLSL + stainGLSL + localLightGLSL + foregroundRevealGLSL + `
+` + roomDarknessGLSL + masonryGLSL + stainGLSL + localLightGLSL + foregroundRevealGLSL + heroRimGLSL + `
 in vec3 localPosition;
 in vec3 fragNormal;
 in vec2 fragTexCoord;
@@ -158,6 +158,8 @@ void main() {
         color += armorHeat * (vec3(1.,.16,.012)*(.13+.72*rim+.66*smoothstep(.43,.75,heat))
             + vec3(1.,.66,.08)*smoothstep(.65,.86,heat));
     }
+    if (focusEye.w > 0.5)
+        color += focusSilver * heroRim(fragNormal,fragWorldPosition);
     color += swarmGlow * fragColor.rgb * colDiffuse.rgb;
     color = mix(color, fogColor, fog);
     color = max(vec3(0.0),color - .013);

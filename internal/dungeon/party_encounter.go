@@ -73,7 +73,7 @@ func partyTarget(base, depth, size int) int {
 func (l *Layout) placePartyEncounters(seed int64, attempt int) {
 	depths := l.encounterDepths()
 	for _, r := range l.Rooms[6:] { // both paths to the first fountain are authored
-		if r.Role != RoleCombat || len(r.Waves) != 0 || len(r.Spawns) == 0 {
+		if r.Role != RoleCombat || len(r.Waves) != 0 || len(r.Spawns) == 0 || campaignRole(r.Spawns[0].Kind) {
 			continue
 		}
 		rng := stream(seed, attempt, 14, "maze/party/"+string(r.ID))

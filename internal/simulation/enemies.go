@@ -13,6 +13,9 @@ func (e *Enemy) groundStep() bool {
 	if e.AttackPending || e.ImpactTick != 0 || e.State == "leap" || e.State == "pounce" || e.State == "dive" {
 		return false
 	}
+	if e.Kind == protocol.PossessedKnight && e.State == config.KnightRiposte {
+		return false
+	} // the committed drive is not a walking step
 	if e.Kind == protocol.Spearman {
 		_, strike := config.SpearTiming(e.State)
 		return strike == 0
@@ -40,6 +43,10 @@ func (w *World) updateEnemies(dt float32) {
 				continue
 			}
 			e.State = ""
+		}
+		if e.gargoyleSleeping {
+			w.stirGargoyle(e)
+			continue
 		}
 		if e.AttackCooldown > 0 {
 			e.AttackCooldown -= dt
@@ -69,13 +76,21 @@ func (w *World) updateEnemies(dt float32) {
 			continue
 		}
 		target := w.selectTarget(e)
-		if target == nil {
+		if e.Kind == protocol.CaveSpider {
+			w.updateCaveSpider(e, target, dt)
+			continue
+		}
+		if target == nil && e.Kind != protocol.PossessedKnight {
 			e.Velocity = protocol.Vec2{}
 			continue
 		}
 		old := e.Position
 		stepping := e.groundStep()
 		switch e.Kind {
+		case protocol.Gargoyle:
+			w.updateGargoyle(e, target, dt)
+		case protocol.BoneGolem:
+			w.updateGolem(e, target, dt)
 		case protocol.Necromancer:
 			w.updateNecromancer(e, target, dt)
 		case protocol.Mimic:
@@ -90,6 +105,10 @@ func (w *World) updateEnemies(dt float32) {
 			w.updateCleric(e, target, dt)
 		case protocol.BoneRat, protocol.ExplodingSkull:
 			w.updateSwarm(e, target, dt)
+		case protocol.Shieldbearer:
+			w.updateShieldbearer(e, target, dt)
+		case protocol.PossessedKnight:
+			w.updateKnight(e, target, dt)
 		case protocol.Spearman:
 			w.updateSpear(e, target, dt)
 		case protocol.SkeletonWarrior:
@@ -116,6 +135,9 @@ func (w *World) updateEnemies(dt float32) {
 		} else if e.trait == protocol.BurningTrail {
 			e.leaveTrail(old, w.Tick)
 		}
+		if e.Kind == protocol.Shieldbearer && e.StrikeDirection != (protocol.Vec2{}) {
+			e.Aim = e.Position.Add(e.StrikeDirection) // terrain/root adjusted the actual step
+		}
 	}
 }
 
@@ -123,7 +145,7 @@ func (w *World) selectTarget(e *Enemy) *Player {
 	// An active Morgrave encounter owns one arena. Apply that bound at
 	// every selection path, including a cached target, taunt, and decoys.
 	eligible := func(h *Player) bool {
-		return h != nil && !h.Dead && ((e.Kind != protocol.Morgrave && e.Kind != protocol.Lich && e.Kind != protocol.Mimic && e.Kind != protocol.Necromancer && !w.lichOwns(e)) || h.RoomID == e.RoomID)
+		return h != nil && !h.Dead && ((e.Kind != protocol.BoneGolem && e.Kind != protocol.Gargoyle && e.Kind != protocol.CaveSpider && e.Kind != protocol.PossessedKnight && e.Kind != protocol.Shieldbearer && e.Kind != protocol.Morgrave && e.Kind != protocol.Lich && e.Kind != protocol.Mimic && e.Kind != protocol.Necromancer && !w.lichOwns(e)) || h.RoomID == e.RoomID)
 	}
 	if e.TauntUntil > w.Time {
 		if p := w.Players[e.Taunter]; eligible(p) {

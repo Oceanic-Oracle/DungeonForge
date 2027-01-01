@@ -122,7 +122,10 @@ func guardian46aCast(w *World, h *Player, id p.SkillID, d, pt p.Vec2, a config.A
 				damage += a.BonusDamage
 				z.StrongFinal = true
 			}
-			w.skillDamage(e, damage, h.ID, id)
+			if w.knightParry(e, h.Position.Sub(e.Position), damage) {
+				continue
+			}
+			w.dealDirectionalHit(e, damage, h.ID, id, h, pos.Sub(e.Position), false)
 			if e.Dead || e.immovable() {
 				continue
 			}
@@ -232,7 +235,7 @@ func (w *World) guardian46aReel(z *zone) {
 				damage += st.a.BonusDamage
 				z.StrongFinal = true
 			}
-			w.skillDamage(e, damage, z.owner, z.Skill)
+			w.dealDirectionalHit(e, damage, z.owner, z.Skill, w.contributor(z.owner), z.Center.Sub(e.Position), false)
 			if e.Dead || e.immovable() {
 				continue
 			}
@@ -367,7 +370,7 @@ func (w *World) guardian46aGuard(h *Player, damage float32, incoming p.Vec2) flo
 		}
 		h.Resources.Mana = min(h.Resources.MaxMana, h.Resources.Mana+refund)
 		for _, e := range foes {
-			w.skillDamage(e, base, h.ID, z.Skill)
+			w.dealDirectionalHit(e, base, h.ID, z.Skill, h, h.Position.Sub(e.Position), false)
 		}
 		h.credit(z.Skill, p.SkillStats{Blocked: damage * reduction})
 		return damage * (1 - reduction)

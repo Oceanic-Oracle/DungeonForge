@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version       = 58 // Maze v18 campaign balance and solo class previews
+	Version       = 59 // v20 training enemy kinds; v58 clients cannot present them
 	TickRate      = 30
 	SnapshotEvery = 2
 )
@@ -269,8 +269,11 @@ const (
 	BoneRat         EnemyKind = "bone_rat"
 	Ghoul           EnemyKind = "ghoul"
 	Spirit          EnemyKind = "spirit"
+	BoneGolem       EnemyKind = "bone_golem"
 	Zombie          EnemyKind = "zombie"
 	ExplodingSkull  EnemyKind = "exploding_skull"
+	Shieldbearer    EnemyKind = "shieldbearer"
+	PossessedKnight EnemyKind = "possessed_knight"
 	Spearman        EnemyKind = "spearman"
 	SkeletonWarrior EnemyKind = "warrior"
 	SkeletonArcher  EnemyKind = "archer"
@@ -307,11 +310,14 @@ type TraitArea struct {
 }
 
 type EnemyState struct {
-	BoneShield                       float32  `json:",omitempty"`
-	RaisedBy                         EntityID `json:",omitempty"`
-	FormerID                         EntityID `json:",omitempty"`
-	FormerClass                      ClassID  `json:",omitempty"`
-	FormerName                       string   `json:",omitempty"`
+	GolemBreaks                      uint8       `json:",omitempty"` // 1: mantle lost, 2: breastplate lost. Never derived from healed HP.
+	GolemMantleTick, GolemBreastTick uint64      `json:",omitempty"`
+	Spider                           *SpiderPose `json:",omitempty"`
+	BoneShield                       float32     `json:",omitempty"`
+	RaisedBy                         EntityID    `json:",omitempty"`
+	FormerID                         EntityID    `json:",omitempty"`
+	FormerClass                      ClassID     `json:",omitempty"`
+	FormerName                       string      `json:",omitempty"`
 	Trait                            Trait
 	CommandedBy                      EntityID
 	SwarmPoint                       Vec2

@@ -3,7 +3,7 @@ package config
 import "dungeonforge/internal/protocol"
 
 // GameVersion is the release label shared by the main menu and distribution archives.
-const GameVersion = "v18"
+const GameVersion = "v20"
 
 const (
 	// Local release points shared by the simulation and character poses.
@@ -168,15 +168,20 @@ var Monsters = map[protocol.EnemyKind]Monster{
 	protocol.LichAnchor:      {MaxHP: LichAnchorHP, Radius: LichAnchorRadius},
 	protocol.Morgrave:        {MaxHP: KingHP, Radius: .56, Speed: KingSpeed},
 	protocol.SummonAltar:     {MaxHP: AltarHP, Radius: .52},
+	protocol.CaveSpider:      {MaxHP: 52, Speed: 3.85, Damage: 10, Radius: .54},
 	protocol.BoneRat:         {MaxHP: 15, Speed: 6.4, Damage: 4, Radius: .28},
 	protocol.Spirit:          {MaxHP: 45, Speed: 3.3, Damage: 9, Radius: .46},
 	protocol.Ghoul:           {MaxHP: 55, Speed: 4.8, Damage: 8, Radius: .48},
 	protocol.Zombie:          {MaxHP: 48, Speed: 3.2, Damage: 12, Radius: .48},
 	protocol.ExplodingSkull:  {MaxHP: 25, Speed: 6.9, Damage: 30, Radius: .38},
+	protocol.Shieldbearer:    {MaxHP: 82, Speed: 2.45, Damage: 11, Radius: .42},
+	protocol.PossessedKnight: {MaxHP: 104, Speed: 2.64, Damage: 13, Radius: .52},
 	protocol.Spearman:        {MaxHP: 70, Speed: 3.3, Damage: 15, Radius: .48},
+	protocol.BoneGolem:       {MaxHP: 270, Speed: 2.45, Damage: 17, Radius: .90},
 	protocol.SkeletonWarrior: {MaxHP: 120, Speed: 4.5, Damage: 20, Radius: .55},
 	protocol.SkeletonArcher:  {MaxHP: 90, Speed: 3.7, Damage: 15, Radius: .5},
 	protocol.SkeletonCleric:  {MaxHP: 95, Speed: 3.3, Damage: 11, Radius: .5},
 	protocol.Necromancer:     {MaxHP: 148, Speed: 4.7, Damage: 17, Radius: .5},
+	protocol.Gargoyle:        {MaxHP: 88, Speed: 3.6, Damage: 13, Radius: .62},
 	protocol.Mimic:           {MaxHP: 290, Speed: 6.9, Damage: 22, Radius: .72},
 }

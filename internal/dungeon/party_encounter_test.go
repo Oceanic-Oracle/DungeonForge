@@ -116,7 +116,20 @@ func TestPartyEncounterBudgets(t *testing.T) {
 				plan := r.PartySpawns(n + 1)
 				// Only a full trio formation can stop short of the target.
 				missing := expected - z.Score
-				if err != nil || missing != 0 && (n != 2 || len(plan) != 10 || missing < 0 || missing > 7) {
+				// A compact, more expensive replacement may inherit an existing
+				// shortfall. Verify the ORIGINAL full formation on this very seed
+				// instead of inferring its cap from the new actor count.
+				originalAtCap := len(plan) == 10
+				if !originalAtCap && n == 2 && missing > 0 && len(plan) > 0 && campaignRole(plan[0].Kind) {
+					old, genErr := generateMaze(seed, legacyRoleLayout)
+					if genErr != nil {
+						t.Fatal(genErr)
+					}
+					previous := (*Dungeon)(&old.Layout).Room(r.ID)
+					original, priceErr := previous.PartyDanger(3)
+					originalAtCap = priceErr == nil && len(previous.PartySpawns(3)) == 10 && original.Score == z.Score
+				}
+				if err != nil || missing != 0 && (n != 2 || !originalAtCap || missing < 0 || missing > 7) {
 					t.Fatal(seed, r.ID, n, z.Score, expected, err)
 				}
 				actorKinds := map[p.EnemyKind]int{}
